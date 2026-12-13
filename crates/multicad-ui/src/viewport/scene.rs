@@ -165,6 +165,22 @@ impl Bounds {
             self.max[i] = self.max[i].max(value);
         }
     }
+    fn include_box(&mut self, local: Self, transform: Transform) {
+        for corner in 0..8 {
+            self.include(transform.point(std::array::from_fn(|i| {
+                if corner & (1 << i) == 0 {
+                    local.min[i]
+                } else {
+                    local.max[i]
+                }
+            })));
+        }
+    }
+    fn transformed(self, transform: Transform) -> [Point; 2] {
+        let mut world = Self::empty();
+        world.include_box(self, transform);
+        [world.min, world.max]
+    }
     fn hit(self, ray: Ray, limit: f64) -> Option<f64> {
         let mut near = 0_f64;
         let mut far = limit;
@@ -700,6 +716,7 @@ pub struct Scene {
     display_origin: Option<(SceneStamp, multicad_core::project_file::ContentHash)>,
     cut_meshes: BTreeMap<EntityId, Arc<Geometry>>,
     import_preview_roots: Arc<BTreeSet<EntityId>>,
+    pub(super) false_color: bool,
 }
 /// A display-only element drawn with a host instance (CAD-429): a door or
 /// window inside its wall opening. It shares the host's visibility, is
@@ -740,6 +757,7 @@ pub struct Hit {
 pub(crate) struct DisplayLeafHit {
     pub display_instance: EntityId,
     pub path: multicad_core::model::OccurrencePath,
+    pub point_mm: Point,
 }
 impl Scene {
     /// Rebind immutable geometry and its receipts after the feed has proved
@@ -850,15 +868,7 @@ impl Scene {
         let mut world = Bounds::empty();
         for instance in &instances {
             let local = map[&instance.geometry].picking_index().nodes[0].bounds;
-            for corner in 0..8 {
-                world.include(instance.transform.point(std::array::from_fn(|i| {
-                    if corner & (1 << i) == 0 {
-                        local.min[i]
-                    } else {
-                        local.max[i]
-                    }
-                })));
-            }
+            world.include_box(local, instance.transform);
         }
         let world_bounds = (!instances.is_empty()).then_some([world.min, world.max]);
         let instances: Arc<[Instance]> = instances.into();
@@ -893,6 +903,7 @@ impl Scene {
             display_origin: None,
             cut_meshes: BTreeMap::new(),
             import_preview_roots: Arc::default(),
+            false_color: false,
         })
     }
     /// Attach immutable results from this exact source evaluation. Structural
@@ -1498,6 +1509,54 @@ impl Scene {
         view.reference_aliases = self.reference_aliases.clone();
         Ok(Arc::new(view))
     }
+    // Stable display-only IDs keep a highlight attached across frames.
+    // Selection always returns the original path from the native receipt.
+    fn display_leaf_id(path: &multicad_core::model::OccurrencePath) -> Result<EntityId, String> {
+        let mut identity = b"multicad.presentation.leaf/1\0".to_vec();
+        identity.extend(serde_json::to_vec(path).map_err(|e| e.to_string())?);
+        let digest = multicad_core::project_file::ContentHash::of(&identity).to_string();
+        EntityId::parse(&digest[..32]).map_err(|e| e.to_string())
+    }
+
+    /// Show just the requested physical occurrences. The native receipt
+    /// supplies both the producer mesh and the pose, including nested members.
+    pub(crate) fn force_presentation(
+        &self,
+        colors: &BTreeMap<multicad_core::model::OccurrencePath, [u8; 4]>,
+    ) -> Result<Arc<Self>, String> {
+        let receipt = self
+            .assembly_evaluation()
+            .ok_or("Forces require current native leaf geometry")?;
+        let mut instances = Vec::with_capacity(colors.len().min(receipt.leaves.len()));
+        let mut paths = BTreeMap::new();
+        for leaf in &receipt.leaves {
+            let Some(&color) = colors.get(&leaf.path) else {
+                continue;
+            };
+            let id = Self::display_leaf_id(&leaf.path)?;
+            paths.insert(id, leaf.path.clone());
+            instances.push(Instance {
+                id,
+                geometry: leaf.producer,
+                transform: Transform::from_rigid_pose(leaf.pose)?,
+                color,
+            });
+        }
+        if instances.len() != colors.len() {
+            return Err("Forces display contains an unknown native occurrence path".into());
+        }
+        let mut view = Self::new(
+            self.stamp,
+            self.geometries.values().cloned().collect(),
+            instances,
+        )?;
+        view.scope = SceneScope::Presentation;
+        view.display_leaf_paths = paths;
+        view.display_origin = Some((self.stamp, receipt.source_hash));
+        view.false_color = true;
+        Ok(Arc::new(view))
+    }
+
     /// Expand selected native leaf paths into an exploded illustration. View
     /// object IDs are ephemeral and never enter the canonical document.
     pub fn presentation_leaf_offsets(
@@ -1557,13 +1616,7 @@ impl Scene {
                 }
             }
             let transform = Transform::from_rigid_pose(pose)?;
-            // Stable display-only IDs keep a selected highlight attached across
-            // frames. The exact canonical path comes from the native receipt,
-            // never from this derived ID or an unsaved document lookup.
-            let mut identity = b"multicad.presentation.leaf/1\0".to_vec();
-            identity.extend(serde_json::to_vec(path).map_err(|e| e.to_string())?);
-            let digest = multicad_core::project_file::ContentHash::of(&identity).to_string();
-            let display_id = EntityId::parse(&digest[..32]).map_err(|e| e.to_string())?;
+            let display_id = Self::display_leaf_id(path)?;
             display_leaf_paths.insert(display_id, path.clone());
             instances.push(Instance {
                 id: display_id,
@@ -1617,6 +1670,7 @@ impl Scene {
         Some(DisplayLeafHit {
             path: self.display_leaf_paths.get(&display_instance)?.clone(),
             display_instance,
+            point_mm: ray.point(limit),
         })
     }
     pub(crate) fn display_origin_matches(&self, source: &Scene) -> bool {
@@ -1966,17 +2020,16 @@ impl Scene {
             .find(|leaf| &leaf.path == path)?;
         let local = self.geometries.get(&leaf.producer)?.bounds();
         let transform = Transform::from_rigid_pose(leaf.pose).ok()?;
-        let mut world = Bounds::empty();
-        for corner in 0..8 {
-            world.include(transform.point(std::array::from_fn(|i| {
-                if corner & (1 << i) == 0 {
-                    local.min[i]
-                } else {
-                    local.max[i]
-                }
-            })));
-        }
-        Some([world.min, world.max])
+        Some(local.transformed(transform))
+    }
+    /// World envelope of the native producer box. A rotated box can enclose
+    /// more than the solid, so this is not an exact contact surface.
+    pub(crate) fn native_leaf_bounds(
+        &self,
+        leaf: &multicad_core::model::AssemblyLeafReceipt,
+    ) -> Option<[Point; 2]> {
+        let [min, max] = self.native_instance_bounds(leaf.producer)?;
+        Some(Bounds { min, max }.transformed(Transform::from_rigid_pose(leaf.pose).ok()?))
     }
     /// Whether this view currently draws the canonical root instance.
     pub fn displays_instance(&self, id: EntityId) -> bool {
@@ -1988,17 +2041,7 @@ impl Scene {
     }
     fn display_instance_bounds(&self, instance: &Instance) -> [Point; 2] {
         let local = self.geometries[&instance.geometry].bounds();
-        let mut world = Bounds::empty();
-        for corner in 0..8 {
-            world.include(instance.transform.point(std::array::from_fn(|i| {
-                if corner & (1 << i) == 0 {
-                    local.min[i]
-                } else {
-                    local.max[i]
-                }
-            })));
-        }
-        [world.min, world.max]
+        local.transformed(instance.transform)
     }
     /// Exact analytic element for a key already resolved by a native receipt
     /// on this source stamp. Check the captured provenance and use the current

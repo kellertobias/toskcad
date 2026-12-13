@@ -19,6 +19,20 @@ mod presentation;
 #[cfg(test)]
 mod rename_tests;
 use presentation::{Catalog, Presentation};
+pub(crate) fn source_panel(ui: &egui::Ui) -> egui::Panel {
+    egui::Panel::left("source-tree")
+        .default_size(225.)
+        .size_range(160. ..=(ui.available_width() * 0.35).max(160.))
+        .resizable(true)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum TreeUse {
+    Model,
+    Targets,
+    Study,
+}
+
 #[derive(Clone, Copy)]
 pub struct TreeOptions {
     pub enabled: bool,
@@ -813,6 +827,16 @@ impl ModelTree {
     fn locate_source(&mut self, document: &Document, id: EntityId) {
         self.set_show_sources(true);
         self.raw_feature = Some(id);
+        self.reveal_row(document, id);
+    }
+
+    pub(crate) fn reveal_row(&mut self, document: &Document, id: EntityId) {
+        let id = self
+            .view
+            .as_ref()
+            .and_then(|view| view.occurrence_aliases.get(&id))
+            .copied()
+            .unwrap_or(id);
         self.history_selection = None;
         self.selected_references.remove(&id);
         self.scroll_to_source = Some(id);
@@ -1027,7 +1051,7 @@ impl ModelTree {
         selected: &BTreeSet<EntityId>,
         options: TreeOptions,
     ) -> TreeEvents {
-        self.show_internal(ui, session, selected, options, false)
+        self.show_internal(ui, session, selected, options, TreeUse::Model)
     }
     /// Select targets for a host-owned tool without changing the document or
     /// opening tree tools. The caller validates compatibility before accepting
@@ -1039,16 +1063,42 @@ impl ModelTree {
         selected: &BTreeSet<EntityId>,
         options: TreeOptions,
     ) -> TreeEvents {
-        self.show_internal(ui, session, selected, options, true)
+        self.show_internal(ui, session, selected, options, TreeUse::Targets)
     }
+    /// Study tools own selection. Only visibility changes may edit the model.
+    pub(crate) fn show_study(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &mut Session,
+        selected: &BTreeSet<EntityId>,
+        can_edit: bool,
+    ) -> TreeEvents {
+        self.show_internal(
+            ui,
+            session,
+            selected,
+            TreeOptions {
+                enabled: true,
+                allow_open_sketch: false,
+                allow_edit_joint: false,
+            },
+            if can_edit {
+                TreeUse::Study
+            } else {
+                TreeUse::Targets
+            },
+        )
+    }
+
     fn show_internal(
         &mut self,
         ui: &mut egui::Ui,
         session: &mut Session,
         selected: &BTreeSet<EntityId>,
         options: TreeOptions,
-        targets_only: bool,
+        purpose: TreeUse,
     ) -> TreeEvents {
+        let targets_only = purpose != TreeUse::Model;
         let mutations_enabled = options.enabled && !targets_only;
         if let Err(error) = self.ensure_view(session) {
             return TreeEvents {
@@ -1247,7 +1297,7 @@ impl ModelTree {
                                 ui.add_space(trailing);
                             } else {
                             let mut visible = row.local_visible;
-                            let visibility = ui.add_enabled(mutations_enabled && !matches!(row.kind, NodeKind::Plane | NodeKind::Feature | NodeKind::Joint),
+                            let visibility = ui.add_enabled((mutations_enabled || purpose == TreeUse::Study) && !matches!(row.kind, NodeKind::Plane | NodeKind::Feature | NodeKind::Joint),
                                 egui::Checkbox::new(&mut visible, "").indeterminate(row.local_visible && !row.effective_visible));
                             let hint = if row.kind == NodeKind::Joint {
                                 "A joint is shown through the cuts in its panels; show or hide the panels"

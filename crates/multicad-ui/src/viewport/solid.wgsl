@@ -52,6 +52,7 @@ fn solid_vertex(v: Vertex, stock: vec4<f32>) -> Fragment {
     // View-only cap and hatch colors remain readable on selected bodies.
     if v.face >= 100000u && v.face < 0x10000000u {out.color=v.material; out.emphasis=0u;}
     if v.selection.w == 1u && v.selection.x != v.face {out.emphasis=3u;}
+    if v.selection.y == 3u {out.color = v.color; out.emphasis = 6u;}
     return out;
 }
 @vertex fn vertex(v: Vertex) -> Fragment {
@@ -91,6 +92,7 @@ struct AxisFragment {
     let stock_dy = dpdy(v.stock_mm);
     if dot(camera.section.xyz, v.world) < camera.section.w { discard; }
     if v.emphasis==3u { discard; }
+    if v.emphasis==6u {return v.color;}
     var light = 0.28 + 0.72 * abs(dot(normal,normalize(vec3(0.4,0.6,1.0))));
     var color = v.color.rgb;
     if v.emphasis == 0u && (v.stock_code & 7u) != 0u {

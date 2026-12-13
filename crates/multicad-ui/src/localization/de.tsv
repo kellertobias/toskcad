@@ -5394,3 +5394,159 @@ Show this view in a saved pose without moving the model	Diese Ansicht in einer g
 Total force (X, Y, Z)	Gesamtkraft (X, Y, Z)
 Total mass	Gesamtmasse
 Totals unavailable. Parts requiring attention	Keine Summe möglich. Zu prüfende Bauteile
+A force input, support or link is outside the study scope.	Eine Kraft, ein Auflager oder eine Verbindung liegt außerhalb des Studienbereichs.
+A one-part assembly is no longer available.	Eine als ein Bauteil behandelte Baugruppe ist nicht mehr verfügbar.
+A rigid connection needs two different parts.	Eine starre Verbindung erfordert zwei unterschiedliche Bauteile.
+Adjust forces	Kräfte anpassen
+Adjust this part’s mass, density and applied force in the study. Reset removes these overrides.	Masse, Dichte und äußere Kraft dieses Bauteils in der Studie anpassen. Zurücksetzen entfernt die Anpassungen.
+Adjustable	Anpassbar
+Assembly behavior	Verhalten der Baugruppen
+Assembly or group	Baugruppe oder Gruppe
+Cancel link	Verbinden abbrechen
+Cannot locate the joint from these bounds.	Die Verbindungsstelle lässt sich aus diesen Bauteilgrenzen nicht ermitteln.
+Check solid part bounds.	Die Abmessungen der Volumenkörper prüfen.
+Checked assemblies move as one part. Others use separate parts.	Markierte Baugruppen bewegen sich als ein Bauteil. Bei den übrigen bewegen sich die Bauteile einzeln.
+Choose a current assembly or group.	Eine vorhandene Baugruppe oder Gruppe wählen.
+Choose a scope	Bereich wählen
+Choose a supported saved force study.	Eine unterstützte gespeicherte Kraftstudie wählen.
+Choose one-part assemblies within the study scope.	Nur Baugruppen im Studienbereich als ein Bauteil behandeln.
+Connect rigidly	Starr verbinden
+Deformation	Verformung
+Deformation outside calculation range.	Die Verformung liegt außerhalb des Berechnungsbereichs.
+Disconnect	Verbindung lösen
+Duplicate force input	Doppelte Krafteingabe
+Each rigid link needs a distinct pair of parts.	Jedes Bauteilpaar kann nur einmal starr verbunden werden.
+Empty one-part group.	Die als ein Bauteil behandelte Gruppe ist leer.
+Enter a positive elastic modulus and finite acceleration.	Einen positiven Elastizitätsmodul und endliche Beschleunigungswerte eingeben.
+Enter valid acceleration values.	Gültige Beschleunigungswerte eingeben.
+Estimated displacement	Geschätzte Verschiebung
+Fix part	Bauteil fixieren
+Force X	Kraft X
+Force Y	Kraft Y
+Force Z	Kraft Z
+Invalid or oversized force study.	Die Kraftstudie ist ungültig oder zu groß.
+Limit a connected branch to 256 free parts or groups.	Pro verbundenem Zweig höchstens 256 freie Bauteile oder Gruppen verwenden.
+Load table	Lasttabelle
+Mark adjustable	Als anpassbar markieren
+Mass	Masse
+Missing load data.	Lastdaten fehlen.
+New force study	Neue Kraftstudie
+No path to a fixed support.	Keine Verbindung zu einem festen Auflager.
+Part centers · rectangular beam estimate. No contact, stress or failure analysis.	Bauteilmitten · Näherung für Rechteckbalken. Keine Kontakt-, Spannungs- oder Versagensanalyse.
+Project assembly	Projektbaugruppe
+Reference modulus	Referenz-E-Modul
+Reset adjustable	Anpassung zurücksetzen
+Review missing or repeated one-part members.	Die Gruppierung auf fehlende oder doppelte Bauteile prüfen.
+Save study	Studie speichern
+Select a part and mark it adjustable to change its load.	Um die Last zu ändern, ein Bauteil auswählen und als anpassbar markieren.
+Select a part to connect.	Ein Bauteil zum Verbinden auswählen.
+Select a second part to create a rigid connection.	Ein zweites Bauteil für die starre Verbindung auswählen.
+Select one part.	Ein Bauteil auswählen.
+Select parts for the deformation preview.	Bauteile für die Verformungsvorschau auswählen.
+Select the second part to connect.	Das zweite Bauteil zum Verbinden auswählen.
+Set a positive elastic modulus.	Einen positiven Elastizitätsmodul festlegen.
+Shift-click to select two parts.	Mit Umschalt+Klick zwei Bauteile auswählen.
+Study name	Studienname
+Study saved	Studie gespeichert
+The saved force study was removed.	Die gespeicherte Kraftstudie wurde entfernt.
+Unfix part	Fixierung lösen
+Update study	Studie aktualisieren
+Use either a positive mass or a positive density and enter finite forces.	Eine positive Masse oder Dichte wählen und endliche Kraftwerte eingeben.
+Used only when the project material has no elastic modulus.	Gilt nur, wenn für das Projektmaterial kein Elastizitätsmodul hinterlegt ist.
+Waiting for the current model geometry…	Warten auf die aktuelle Modellgeometrie…
+in gray · no estimate	grau · keine Schätzung
+parts have no path to a fixed support.	Bauteile ohne Verbindung zu einem festen Auflager
+parts use the reference modulus.	Bauteile mit Referenz-E-Modul
+A motion study needs a joint, occurrence pairs and valid clearance settings	Eine Bewegungsstudie erfordert ein Gelenk, Instanzpaare und gültige Abstandseinstellungen
+About local Z	Um die lokale Z-Achse
+Assembly inspection belongs to stale source	Die Baugruppenprüfung beruht auf einer veralteten Modellversion
+Check the current candidate using the native geometry engine	Die aktuelle Variante mit dem nativen Geometriekern prüfen
+Checking native assembly…	Baugruppe wird nativ geprüft…
+Choose a saved motion study	Eine gespeicherte Bewegungsstudie wählen
+Choose a supported saved motion study	Eine unterstützte gespeicherte Bewegungsstudie wählen
+Choose physical occurrence…	Physische Instanz wählen…
+Choose two distinct physical occurrence paths	Zwei unterschiedliche physische Instanzen wählen
+Close these controls and discard uncommitted edits	Bedienelemente schließen und ausstehende Änderungen verwerfen
+Commit this checked assembly transaction	Geprüfte Änderungen an der Baugruppe übernehmen
+Component	Komponente
+Contact tolerance	Kontakttoleranz
+Contact within tolerance	Kontakt innerhalb der Toleranz
+Contact · meets required clearance	Kontakt · Mindestabstand eingehalten
+Definition-only Parts	Bauteile ohne Instanz
+Driven relationship	Angetriebene Beziehung
+Edit assembly definition	Baugruppendefinition bearbeiten
+Edit motion study	Bewegungsstudie bearbeiten
+Edit relationship	Beziehung bearbeiten
+End (included)	Ende (einschließlich)
+Enter a value or an expression beginning with = and reference a parameter with $name	Einen Wert oder einen mit = beginnenden Ausdruck eingeben. Parameter mit $name referenzieren.
+Exact native solid overlap and finite-BRep minimum clearance at the current assembled pose.	Der native Geometriekern berechnet für die aktuelle Baugruppenpose die exakte Überschneidung der Volumenkörper und den Mindestabstand ihrer begrenzten Flächen.
+Explicit step	Feste Schrittweite
+First	Erste
+First occurrence	Erste Instanz
+Fixed relationship: no motion coordinates	Feste Beziehung ohne Bewegungskoordinaten
+Frame directions	Achsenrichtungen
+Inclusive motion limits	Bewegungsgrenzen (einschließlich)
+Inspection contains a duplicate occurrence pair	Die Prüfung enthält ein doppeltes Instanzpaar
+Interference	Kollision
+Invalid limit	Ungültige Grenze
+Local X	Lokale X-Achse
+Local Y	Lokale Y-Achse
+Local Z	Lokale Z-Achse
+Maximum	Maximum
+Meets required clearance	Mindestabstand eingehalten
+Minimum	Minimum
+Missing item	Fehlendes Element
+Motion range was cleared	Der Bewegungsbereich wurde zurückgesetzt
+Motion study	Bewegungsstudie
+Motion study inputs disagree with its saved source	Die Eingaben weichen von der gespeicherten Bewegungsstudie ab
+Moving local anchor	Lokaler beweglicher Anker
+Native assembly inspection provider unavailable	Die native Baugruppenprüfung ist nicht verfügbar
+No motion range is available	Kein Bewegungsbereich verfügbar
+Open assembly controls	Baugruppensteuerung öffnen
+Origin	Ursprung
+Position is outside this motion range	Die Position liegt außerhalb dieses Bewegungsbereichs
+Range arithmetic overflowed	Bei der Berechnung des Bewegungsbereichs ist ein Zahlenüberlauf aufgetreten
+Range endpoint exceeds the 256-sample budget	Mit dem Endpunkt wären es mehr als 256 Prüfpositionen
+Range exceeds the 4096 native pair-check budget	Der Bereich erfordert mehr als 4096 native Paarprüfungen
+Range needs a joint and finite start/end/nonzero step in mm or radians	Für den Bereich ein Gelenk und endliche Start- und Endwerte sowie eine Schrittweite ungleich null in mm oder Radiant angeben
+Range step direction/count exceeds the 256-sample budget	Schrittrichtung und Schrittweite so wählen, dass höchstens 256 Prüfpositionen entstehen
+Range step is too small for these coordinates	Die Schrittweite ist für diese Koordinaten zu klein
+Relative to	Relativ zu
+Required minimum clearance	Erforderlicher Mindestabstand
+Rotation axis	Drehachse
+Rotation pivot	Drehpunkt
+Sample index is outside this range	Die Prüfposition liegt außerhalb dieses Bereichs
+Second	Zweite
+Second occurrence	Zweite Instanz
+Select a motion study	Eine Bewegungsstudie auswählen
+Separated	Getrennt
+Target local anchor	Lokaler Zielanker
+The saved motion study coordinate is unavailable on its joint	Das Gelenk unterstützt die gespeicherte Koordinate der Bewegungsstudie nicht
+The selected joint kind does not drive this coordinate	Der gewählte Gelenktyp steuert diese Koordinate nicht
+The source session changed; cancel and reopen this assembly tool	Die Ausgangssitzung hat sich geändert. Abbrechen und das Baugruppenwerkzeug erneut öffnen.
+Translation	Verschiebung
+Unknown: invalid clearance requirement or measurement	Unbekannt · Ungültiger Soll- oder Messwert für den Abstand
+X direction	X-Richtung
+X travel	Verfahrweg X
+Y direction	Y-Richtung
+Y travel	Verfahrweg Y
+Z travel	Verfahrweg Z
+Cabinet example · doors and drawers open, empty cabinet with a heavy drawer load	Schrankbeispiel · Türen und Schubladen offen, schwere Last in einer Schublade, Schrank sonst leer
+Choose a horizontal panel in the Inspector to place supports and a load.	Im Inspektor eine waagerechte Platte wählen, um Auflager und eine Last zu platzieren.
+Choose what to place, then click along the panel diagram.	Zuerst ein Element wählen, dann im Plattendiagramm auf die gewünschte Position klicken.
+Doors and drawers open. The drawer load is part of the study.	Türen und Schubladen sind offen. Die Schubladenlast ist Teil der Studie.
+Enter both support capacities to check both connections.	Die Tragfähigkeit beider Auflager eingeben, um beide Verbindungen zu prüfen.
+Estimated material demand reaches or exceeds the entered strength.	Die geschätzte Beanspruchung erreicht oder überschreitet die angegebene Festigkeit.
+Finish the current project edits first.	Zuerst die laufende Projektbearbeitung abschließen.
+Footprint and drawer travel come from the example. Mass and center of mass are illustrative inputs.	Standfläche und Schubladenauszug stammen aus dem Beispiel. Masse und Schwerpunkt sind beispielhafte Annahmen.
+Force	Kraft
+Prototype · rectangular beam estimate with two simple supports	Prototyp · Näherung für einen Rechteckbalken auf zwei einfachen Auflagern
+Prototype · rigid-body estimate on a level floor	Prototyp · Näherung für einen starren Körper auf ebenem Boden
+Results assume a solid rectangular section. Local joints, holes and progressive failure are outside this model.	Die Berechnung setzt einen massiven Rechteckquerschnitt voraus. Lokale Verbindungen, Bohrungen und fortschreitendes Versagen bleiben unberücksichtigt.
+The estimate covers tipping. It does not evaluate sliding or anchor capacity.	Die Schätzung erfasst die Kippgefahr. Rutschen und die Tragfähigkeit der Verankerung bleiben unberücksichtigt.
+The load requires restraint. Anchor capacity has not been evaluated.	Die Last erfordert eine Sicherung. Die Tragfähigkeit der Verankerung wurde nicht geprüft.
+The side-load plot shows lateral response. Panel weight acts downward.	Das Diagramm zeigt die Wirkung der Seitenlast. Das Eigengewicht der Platte wirkt nach unten.
+Yellow ring: payload · colored dot: floor resultant. Click the plan to move the payload.	Der gelbe Ring zeigt die Nutzlast, der farbige Punkt die resultierende Bodenkraft. In die Draufsicht klicken, um die Nutzlast zu verschieben.
+Select a part in the current study.	Ein Bauteil der aktuellen Studie auswählen.
+Select a specific part in the viewport or expand the assembly.	Ein bestimmtes Bauteil in der Ansicht auswählen oder die Baugruppe aufklappen.
+Show a part in the Model tree to see it here.	Ein Bauteil im Modellbaum einblenden, um es hier zu sehen.

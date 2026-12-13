@@ -92,8 +92,12 @@ impl Workspace {
         ui: &mut egui::Ui,
         session: &mut Session,
         scene: &crate::viewport::SceneFeed,
+        tree: &mut crate::model_tree::ModelTree,
         can_edit: bool,
     ) {
+        if self.analysis == Analysis::Body {
+            self.body.prepare(ui, session, scene, tree, can_edit);
+        }
         egui::Panel::right("force-study-inspector")
             .default_size(320.)
             .size_range(255. ..=420.)
@@ -136,7 +140,7 @@ impl Workspace {
                         ui.separator();
                     }
                     match self.analysis {
-                        Analysis::Body => self.body.controls(ui, session, scene),
+                        Analysis::Body => self.body.controls(ui, session, scene, can_edit),
                         Analysis::Panel => self.panel_controls(ui, session, can_edit),
                         Analysis::Stability => self.floor.controls(ui),
                     }

@@ -1,22 +1,7 @@
 //! Static body loads use the complete model, independent of viewport visibility.
 use super::{NumericField, Session, controls, egui, text};
 use crate::viewport::{Scene, SceneFeed, SceneStamp};
-use multicad_core::{
-    document::Document,
-    model::AssemblyLeafReceipt,
-    simulation::{BodyResult, BodyStudy, GRAVITY_M_S2},
-};
-
-#[derive(Default)]
-pub(super) struct Workspace {
-    study: BodyStudy,
-    custom: bool,
-    malformed: [Option<String>; 3],
-    filter: String,
-    stamp: Option<SceneStamp>,
-    rows: Vec<(usize, String)>,
-    result: Option<Result<BodyResult, String>>,
-}
+use multicad_core::{document::Document, model::AssemblyLeafReceipt, simulation::GRAVITY_M_S2};
 
 fn current<'a>(session: &Session, feed: &'a SceneFeed) -> Option<&'a Scene> {
     feed.visible()
@@ -53,89 +38,240 @@ fn vector(values: [f64; 3]) -> String {
     values.map(number).join("   ")
 }
 
+mod canvas;
+mod inspector;
+mod preview;
+mod tools;
+use multicad_core::{
+    document::EntityId,
+    model::OccurrencePath,
+    simulation::{self, ForceResult, ForceScope, ForceStudy},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default, Copy, Clone, PartialEq, Eq)]
+enum View {
+    #[default]
+    Adjust,
+    Deformation,
+    Table,
+}
+
+#[derive(Default)]
+pub(super) struct Workspace {
+    study: ForceStudy,
+    saved: Option<(EntityId, ForceStudy)>,
+    title: String,
+    notice: Option<String>,
+    scopes: Vec<ForceScope>,
+    view: View,
+    canvas: canvas::Canvas,
+    preview: preview::Preview,
+    selected: BTreeSet<OccurrencePath>,
+    connecting: bool,
+    custom: bool,
+    malformed: [Option<String>; 3],
+    filter: String,
+    stamp: Option<SceneStamp>,
+    rows: Vec<(usize, String)>,
+    names: BTreeMap<OccurrencePath, String>,
+    hidden: BTreeSet<OccurrencePath>,
+    reveal: bool,
+    last: Option<ForceStudy>,
+    result: Option<Result<ForceResult, String>>,
+}
+
 impl Workspace {
-    pub(super) fn controls(&mut self, ui: &mut egui::Ui, session: &Session, feed: &SceneFeed) {
-        controls::form_section(ui, "Acceleration", None);
-        let before = self.study.acceleration_m_s2;
-        ui.radio_value(&mut self.custom, false, text("Earth gravity"));
-        ui.radio_value(&mut self.custom, true, text("Custom acceleration"));
-        if self.custom {
-            ui.label(text("Enter signed components along the world axes."));
-            for ((axis, value), malformed) in ["Acceleration X", "Acceleration Y", "Acceleration Z"]
-                .into_iter()
-                .zip(&mut self.study.acceleration_m_s2)
-                .zip(&mut self.malformed)
-            {
-                NumericField::new(text(axis), "m/s²").draft_value(ui, value, malformed);
-            }
+    fn single(&self) -> Option<&OccurrencePath> {
+        if self.selected.len() == 1 {
+            self.selected.first()
         } else {
-            self.study.acceleration_m_s2 = [0., 0., -GRAVITY_M_S2];
-            self.malformed = Default::default();
-            ui.label(format!("−{GRAVITY_M_S2} m/s² · Z"));
+            None
         }
+    }
 
-        controls::form_section(
-            ui,
-            &format!("{}  ({})", text("Fixed parts"), self.study.fixed.len()),
-            None,
-        );
-        ui.label(text(
-            "Check a part in the table to hold it fixed, for example a floor.",
-        ));
+    fn paths(&self) -> Option<BTreeSet<OccurrencePath>> {
+        Some(
+            self.scopes
+                .iter()
+                .find(|s| s.id == self.study.scope)?
+                .paths
+                .iter()
+                .cloned()
+                .collect(),
+        )
+    }
 
-        if !self.study.fixed.is_empty()
-            && controls::inspector_action(ui, text("Clear fixed parts"), true).clicked()
-        {
-            self.study.fixed.clear();
-            self.result = None;
-        }
+    fn reset_selection(&mut self) {
+        self.select(None, false);
+        self.canvas = Default::default();
+        self.filter.clear();
+        self.malformed = Default::default();
+        self.last = None;
+    }
+
+    pub(super) fn prepare(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &mut Session,
+        feed: &SceneFeed,
+        tree: &mut crate::model_tree::ModelTree,
+        can_edit: bool,
+    ) {
         let scene = current(session, feed);
-        let changed = self.stamp != scene.map(Scene::stamp);
-        if changed {
+        if self.stamp != scene.map(Scene::stamp) {
+            self.last = None;
+            self.result = None;
+            self.preview = Default::default();
             self.stamp = scene.map(Scene::stamp);
             self.rows.clear();
-            if let Some(info) = scene.and_then(Scene::assembly_evaluation) {
-                self.rows = info
-                    .leaves
-                    .iter()
-                    .enumerate()
-                    .map(|(index, leaf)| (index, name(session.document(), leaf)))
-                    .collect();
-                self.rows.sort_by(|a, b| a.1.cmp(&b.1));
-                // Repeated placements can share both the definition and its
-                // display name. Number equal paths in canonical receipt order.
-                for group in self
-                    .rows
-                    .chunk_by_mut(|a, b| a.1 == b.1)
-                    .filter(|g| g.len() > 1)
-                {
-                    for (n, (_, label)) in group.iter_mut().enumerate() {
-                        label.push_str(&format!(" · {}", n + 1));
+            self.names.clear();
+            self.scopes.clear();
+            if let Some((id, original)) = &self.saved {
+                let restored = session
+                    .document()
+                    .get(*id)
+                    .and_then(simulation::force_study);
+                if restored.as_ref() != Some(original) {
+                    if self.study == *original {
+                        self.study = restored.clone().unwrap_or_default();
+                        self.custom =
+                            self.study.acceleration_m_s2 != ForceStudy::default().acceleration_m_s2;
+                        self.title = session
+                            .document()
+                            .get(*id)
+                            .map_or(String::new(), |e| e.name.clone());
+                        self.saved = restored.map(|s| (*id, s));
+                    } else {
+                        self.saved = None;
+                        self.notice = Some(
+                            text("The saved study changed. Your inputs are now a new study.")
+                                .into(),
+                        );
                     }
+                    self.reset_selection();
+                }
+            }
+            if let Some(info) = scene.and_then(Scene::assembly_evaluation) {
+                match simulation::force_scopes(session.document(), info) {
+                    Ok(scopes) => self.scopes = scopes,
+                    Err(e) => self.notice = Some(e),
                 }
             }
         }
-        let valid = self.malformed.iter().all(Option::is_none);
-        if changed || !valid || before != self.study.acceleration_m_s2 {
-            self.result = None;
+        if let Some(scene) = scene {
+            self.update(session, scene);
         }
-        ui.add_space(8.);
-        let enabled = valid && !self.rows.is_empty();
-        let run = controls::inspector_action(ui, text("Run study"), enabled).clicked();
-        if enabled
-            && (run || changed)
-            && let Some(scene) = scene
-            && let Some(assembly) = scene.assembly_evaluation()
-        {
-            self.result = Some(self.study.solve(session.document(), assembly, |producer| {
-                scene.native_volume_mm3(producer)
-            }));
+        self.strip(ui);
+        if self.view != View::Table {
+            self.tree(ui, session, scene, tree, can_edit);
         }
-        ui.label(text("Loads use each solid’s volume and material density. Fixed parts keep their own weight."));
     }
 
+    fn update(&mut self, session: &Session, scene: &Scene) {
+        let Some(info) = scene.assembly_evaluation() else {
+            return;
+        };
+        if self.malformed.iter().any(Option::is_some) {
+            self.result = None;
+            self.last = None;
+            self.preview = Default::default();
+            return;
+        }
+        if self.notice.as_deref() == Some(text("Study saved"))
+            && self
+                .saved
+                .as_ref()
+                .is_some_and(|(_, original)| original != &self.study)
+        {
+            self.notice = None;
+        }
+        if self.last.as_ref() == Some(&self.study) {
+            return;
+        }
+        if self
+            .last
+            .as_ref()
+            .is_none_or(|s| s.scope != self.study.scope)
+        {
+            let paths = self.paths().unwrap_or_default();
+            self.selected.retain(|p| paths.contains(p));
+            self.rows = info
+                .leaves
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| paths.contains(&l.path))
+                .map(|(i, l)| (i, name(session.document(), l)))
+                .collect();
+            self.rows.sort_by(|a, b| a.1.cmp(&b.1));
+            for group in self
+                .rows
+                .chunk_by_mut(|a, b| a.1 == b.1)
+                .filter(|g| g.len() > 1)
+            {
+                for (n, (_, label)) in group.iter_mut().enumerate() {
+                    label.push_str(&format!(" · {}", n + 1));
+                }
+            }
+            self.hidden.clear();
+            if let Ok(index) = multicad_core::hierarchy::Index::new(session.document()) {
+                for (i, _) in &self.rows {
+                    let leaf = &info.leaves[*i];
+                    let hidden = std::iter::once(leaf.path.root)
+                        .chain(leaf.path.members.iter().copied())
+                        .chain([leaf.component])
+                        .any(|id| matches!(index.effective_visibility(id), Ok(false)));
+                    if hidden {
+                        self.hidden.insert(leaf.path.clone());
+                    }
+                }
+            }
+            self.names = self
+                .rows
+                .iter()
+                .map(|(i, s)| (info.leaves[*i].path.clone(), s.clone()))
+                .collect();
+        }
+        let result = self
+            .study
+            .solve(session.document(), info, |id| scene.native_volume_mm3(id));
+        self.preview = result
+            .as_ref()
+            .map(|r| preview::Preview::evaluate(session, scene, &self.study, r))
+            .unwrap_or_default();
+        self.result = Some(result);
+        self.last = Some(self.study.clone());
+    }
+
+    fn colors(&self) -> BTreeMap<OccurrencePath, [u8; 4]> {
+        let report = self.result.as_ref().and_then(|r| r.as_ref().ok());
+        self.names
+            .keys()
+            .filter(|path| !self.hidden.contains(*path))
+            .map(|path| {
+                let color = if self.view == View::Deformation {
+                    self.preview.color(path)
+                } else if self.selected.contains(path) {
+                    [255, 175, 53, 255]
+                } else if report.is_some_and(|r| r.fixed.contains(path)) {
+                    [70, 152, 239, 255]
+                } else if self.study.inputs.contains_key(path) {
+                    [83, 208, 156, 255]
+                } else if self
+                    .study
+                    .rigid_links
+                    .iter()
+                    .any(|pair| pair.contains(path))
+                {
+                    [161, 139, 220, 255]
+                } else {
+                    [171, 186, 202, 255]
+                };
+                (path.clone(), color)
+            })
+            .collect()
+    }
     pub(super) fn view(&mut self, ui: &mut egui::Ui, session: &Session, feed: &SceneFeed) {
-        ui.heading(text("Forces"));
         if let Some(error) = feed.error() {
             ui.colored_label(ui.visuals().error_fg_color, text(error));
             return;
@@ -152,8 +288,36 @@ impl Workspace {
             ui.label(text("Add a solid part to calculate loads."));
             return;
         }
+        if self.view != View::Table {
+            let colors = self.colors();
+            if colors.is_empty() {
+                ui.label(text("Show a part in the Model tree to see it here."));
+                return;
+            }
+            match self.canvas.show(ui, scene, &colors) {
+                Ok(Some(choice)) => {
+                    self.select(choice, tools::multiple(ui));
+                    self.reveal = true;
+                    ui.ctx().request_repaint();
+                }
+                Err(e) => {
+                    ui.colored_label(ui.visuals().error_fg_color, text(&e));
+                }
+                _ => {}
+            }
+            return;
+        }
+        let loads: BTreeMap<_, _> = self
+            .result
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .into_iter()
+            .flat_map(|r| r.body.loads.iter())
+            .map(|r| (&r.path, r))
+            .collect();
         match &self.result {
-            Some(Ok(report)) => {
+            Some(Ok(r)) => {
+                let report = &r.body;
                 if let (Some(mass), Some(force)) = (report.total_mass_kg, report.total_force_n) {
                     ui.strong(format!(
                         "{}  {} kg     ·     {}  {} N",
@@ -185,7 +349,7 @@ impl Workspace {
                 ui.colored_label(ui.visuals().error_fg_color, text(message));
             }
             None => {
-                ui.label(text("Run the study to update the loads."));
+                ui.label(text("Enter valid acceleration values."));
             }
         }
         ui.add_space(8.);
@@ -258,10 +422,10 @@ impl Workspace {
                             }
                             edited = true;
                         }
-                        let Some(Ok(report)) = &self.result else {
+                        let Some(entry) = loads.get(&leaf.path) else {
                             return;
                         };
-                        let entry = &report.loads[*i];
+
                         let material = entry.material.and_then(|id| session.document().get(id));
                         cell(ui, 130., material.map_or("—", |e| e.name.as_str()));
                         match &entry.load {
@@ -278,7 +442,7 @@ impl Workspace {
                 }
             });
         if edited {
-            self.result = None;
+            self.last = None;
         }
     }
 }
@@ -319,8 +483,13 @@ mod tests {
             app.current().simulation.body.result.is_some()
         });
         let body = &h.app.current().simulation.body;
-        let gravity = body.result.as_ref().unwrap().as_ref().unwrap();
+        let gravity = &body.result.as_ref().unwrap().as_ref().unwrap().body;
         assert!((gravity.total_mass_kg.unwrap() - 1.5).abs() < 1e-8);
+        h.click_label("Floor");
+        h.click_label("Connect rigidly");
+        h.click_label("Side");
+        assert_eq!(h.app.current().simulation.body.study.rigid_links.len(), 1);
+        h.click_label("Load table");
         let output = h.render(vec![]);
         let x = |label: &str| {
             output
@@ -340,10 +509,9 @@ mod tests {
         h.click_label("Custom acceleration");
         h.type_into_field("Acceleration X", "-4");
         h.type_into_field("Acceleration Z", "0");
-        assert!(h.app.current().simulation.body.result.is_none());
-        h.click_label("Run study");
+
         let body = &h.app.current().simulation.body;
-        let result = body.result.as_ref().unwrap().as_ref().unwrap();
+        let result = &body.result.as_ref().unwrap().as_ref().unwrap().body;
         assert_eq!(body.study.fixed.first().unwrap().root, floor);
         assert!((result.support_force_n.unwrap()[0] - 2.).abs() < 1e-8);
         assert!((result.total_force_n.unwrap()[0] + 6.).abs() < 1e-8);
@@ -352,7 +520,7 @@ mod tests {
         assert!(h.app.current().simulation.body.result.is_none());
         h.click_label("Earth gravity");
         h.click_label("Clear fixed parts");
-        h.click_label("Run study");
+        h.frame(vec![]);
         let body = &h.app.current().simulation.body;
         assert!(
             body.result
@@ -360,9 +528,113 @@ mod tests {
                 .unwrap()
                 .as_ref()
                 .unwrap()
+                .body
                 .support_force_n
                 .is_none()
         );
         assert_eq!(h.revision(), 0);
+
+        h.click_label("Adjust forces");
+        h.click_label("Floor");
+        h.click_label("Fix part");
+        h.click_label("Side");
+        h.click_label("Mark adjustable");
+        h.click_label("Density");
+        h.type_into_field("Density", "750");
+        let body = &h.app.current().simulation.body;
+        assert_eq!(
+            body.study.inputs.values().next().unwrap().density_kg_m3,
+            Some(750.)
+        );
+        h.click_label("Mass");
+        h.type_into_field("Mass", "12.5");
+        h.type_into_field("Force Z", "-150");
+        h.click_label("Deformation");
+        let body = &h.app.current().simulation.body;
+        let side = body.single().unwrap();
+        let adjusted = body.study.inputs[side];
+        assert_eq!(adjusted.mass_kg, Some(12.5));
+        assert_eq!(adjusted.density_kg_m3, None);
+        assert_eq!(adjusted.force_n, [0., 0., -150.]);
+        let colors = body.colors();
+        assert_eq!(colors[side], [242, 83, 60, 255]);
+        assert_eq!(
+            colors[body.study.fixed.first().unwrap()],
+            [47, 116, 232, 255]
+        );
+        let saved = body.study.clone();
+        h.click_label("Save study");
+        h.until("saved study rebuilt", |app| {
+            app.current().simulation.body.result.is_some()
+        });
+        assert_eq!(h.revision(), 1);
+        assert_eq!(
+            h.app
+                .current()
+                .session
+                .document()
+                .entities()
+                .find_map(multicad_core::simulation::force_study),
+            Some(saved)
+        );
+    }
+
+    #[test]
+    fn forces_share_model_tree_visibility_without_removing_mass() {
+        let (session, [floor, _]) = wood_joint_panels(
+            20.,
+            [
+                ("Floor", PanelPlane::Xy, [0.; 3], 500., 200.),
+                ("Side", PanelPlane::Yz, [0., 0., 20.], 200., 250.),
+            ],
+        );
+        let mut h = Harness::with_size(session.document().clone(), egui::vec2(1440., 1000.));
+        h.click_label("Simulation");
+        h.click_label("Forces");
+        h.until("current model tree", |app| {
+            app.current().simulation.body.result.is_some()
+        });
+        h.click_label("Show sources");
+        let out = h.render(vec![]);
+        let row = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(_, n)| (n.label() == Some("Floor")).then(|| n.bounds()).flatten());
+        out.drop_without_applying_deltas();
+        let row = row.expect("Floor in regular tree");
+        h.click_at(egui::pos2(
+            row.x1 as f32 + 12.,
+            ((row.y0 + row.y1) * 0.5) as f32,
+        ));
+        assert!(
+            h.app
+                .current()
+                .session
+                .document()
+                .hierarchy()
+                .hidden
+                .contains(&floor)
+        );
+        h.until("hidden geometry rebuilt", |app| {
+            app.current().simulation.body.colors().len() == 1
+        });
+        let body = &h.app.current().simulation.body;
+        assert_eq!(
+            body.result
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .body
+                .loads
+                .len(),
+            2
+        );
+        h.click_label("Model");
+        assert!(h.app.current_mut().sketch.model_tree_mut().show_sources());
     }
 }

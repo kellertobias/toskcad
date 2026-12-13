@@ -541,6 +541,11 @@ impl Renderer {
                     if scene.is_import_preview_instance(instance.id) {
                         emphasis = [u32::MAX, 2, u32::MAX, 0];
                         extra.clear();
+                    } else if scene.false_color {
+                        // Identical values must agree with the legend even
+                        // across STEP face materials and patterned stock.
+                        emphasis = [u32::MAX, 3, u32::MAX, 0];
+                        extra.clear();
                     }
                     words(&mut bytes, emphasis);
                     // Further faces of one instance are highlight-only overlay

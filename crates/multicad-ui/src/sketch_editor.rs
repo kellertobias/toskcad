@@ -1510,6 +1510,10 @@ impl SketchEditor {
     pub(crate) fn model_for_tests_mut(&mut self) -> &mut crate::modeling::ModelToolController {
         &mut self.model
     }
+    pub(crate) fn model_tree_mut(&mut self) -> &mut crate::model_tree::ModelTree {
+        &mut self.tree
+    }
+
     #[cfg(test)]
     pub(crate) fn tree_rows_for_tests(
         &mut self,
@@ -4629,56 +4633,51 @@ impl SketchEditor {
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
         if self.show_source_tree {
-            egui::Panel::left("source-tree")
-                .default_size(225.)
-                .size_range(160. ..=(ui.available_width() * 0.35).max(160.))
-                .resizable(true)
-                .show(ui, |ui| {
-                    crate::theme::sidebar_buttons(ui);
-                    // CAD-415: while a sketch is open, Model and Sketch tabs;
-                    // the Sketch tab opens with the sketch.
-                    let tab = self.sidebar_tabs(ui);
-                    self.architecture_panel(ui, session, resources, feed, scene.as_deref());
-                    if tab == sketch_tree::SidebarTab::Sketch {
-                        self.sketch_tree(ui, session);
-                        return;
-                    }
-                    if tab == sketch_tree::SidebarTab::Constraints {
-                        self.constraint_panel(ui, session);
-                        return;
-                    }
-                    if let Some(info) = scene
-                        .as_ref()
-                        .filter(|scene| {
-                            scene.is_full_model()
-                                && scene.stamp().document == session.document().id()
-                        })
-                        .and_then(|scene| scene.model_evaluation())
-                    {
-                        self.tree.set_consumed_bodies(&info.consumed_bodies);
-                    }
-                    let options = crate::model_tree::TreeOptions {
-                        enabled: (!self.has_pending_edits() || self.acquisition.is_some())
-                            && !self.measurement.active()
-                            && self.gizmo_reference_pick.is_none(),
-                        allow_open_sketch: self.acquisition.is_none(),
-                        allow_edit_joint: self.model_workspace && !sketch_mode && !self.editing,
-                    };
-                    let events = if self.acquisition.is_some() {
-                        self.tree
-                            .show_targets(ui, session, &self.tree_selection, options)
-                    } else {
-                        self.tree.show(ui, session, &self.tree_selection, options)
-                    };
-                    let edit_joint = events.edit_joint;
-                    self.handle_tree_events(session, scene.as_deref(), events);
-                    if let Some(joint) = edit_joint
-                        && let Err(error) =
-                            self.begin_feature_edit(session, resources, feed, joint, Channel::Ui)
-                    {
-                        self.message = error;
-                    }
-                });
+            crate::model_tree::source_panel(ui).show(ui, |ui| {
+                crate::theme::sidebar_buttons(ui);
+                // CAD-415: while a sketch is open, Model and Sketch tabs;
+                // the Sketch tab opens with the sketch.
+                let tab = self.sidebar_tabs(ui);
+                self.architecture_panel(ui, session, resources, feed, scene.as_deref());
+                if tab == sketch_tree::SidebarTab::Sketch {
+                    self.sketch_tree(ui, session);
+                    return;
+                }
+                if tab == sketch_tree::SidebarTab::Constraints {
+                    self.constraint_panel(ui, session);
+                    return;
+                }
+                if let Some(info) = scene
+                    .as_ref()
+                    .filter(|scene| {
+                        scene.is_full_model() && scene.stamp().document == session.document().id()
+                    })
+                    .and_then(|scene| scene.model_evaluation())
+                {
+                    self.tree.set_consumed_bodies(&info.consumed_bodies);
+                }
+                let options = crate::model_tree::TreeOptions {
+                    enabled: (!self.has_pending_edits() || self.acquisition.is_some())
+                        && !self.measurement.active()
+                        && self.gizmo_reference_pick.is_none(),
+                    allow_open_sketch: self.acquisition.is_none(),
+                    allow_edit_joint: self.model_workspace && !sketch_mode && !self.editing,
+                };
+                let events = if self.acquisition.is_some() {
+                    self.tree
+                        .show_targets(ui, session, &self.tree_selection, options)
+                } else {
+                    self.tree.show(ui, session, &self.tree_selection, options)
+                };
+                let edit_joint = events.edit_joint;
+                self.handle_tree_events(session, scene.as_deref(), events);
+                if let Some(joint) = edit_joint
+                    && let Err(error) =
+                        self.begin_feature_edit(session, resources, feed, joint, Channel::Ui)
+                {
+                    self.message = error;
+                }
+            });
         }
         if !self.measurement.active() {
             self.advance_model_targets(session, resources, feed, false);

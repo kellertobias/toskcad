@@ -3915,9 +3915,13 @@ impl Application {
                 } else if self.force_workspace_active() {
                     let project = self.current_mut();
                     let can_edit = !project.pending_edits();
-                    project
-                        .simulation
-                        .show(ui, &mut project.session, &project.scene, can_edit);
+                    project.simulation.show(
+                        ui,
+                        &mut project.session,
+                        &project.scene,
+                        project.sketch.model_tree_mut(),
+                        can_edit,
+                    );
                 } else if self.mode == Mode::Drawings {
                     let p = self.current_mut();
                     let before = p.session.revision();
