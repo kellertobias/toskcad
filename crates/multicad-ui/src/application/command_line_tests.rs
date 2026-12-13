@@ -1043,3 +1043,43 @@ fn command_places_equipment_on_floor_without_a_viewport_click() {
     run(&mut h, "apply");
     assert_eq!(h.revision(), 1);
 }
+
+#[test]
+fn command_sets_panel_force_positions_and_load_without_using_the_diagram() {
+    use multicad_core::model::PanelPlane;
+    let (source, _) = super::frame_tests::wood_joint_panels(
+        18.,
+        [
+            ("Shelf", PanelPlane::Xy, [2.; 3], 341., 231.),
+            ("Side", PanelPlane::Yz, [2.; 3], 231., 300.),
+        ],
+    );
+    let mut h = Harness::with_size(source.document().clone(), egui::vec2(1440., 1600.));
+    run(&mut h, "simulation");
+    control(&mut h, "press Forces").unwrap();
+    assert!(h.app.force_workspace_active());
+    control(&mut h, "choose Choose a horizontal panel = Shelf").unwrap();
+    for field in [
+        "Force position = 35",
+        "Point load = 150",
+        "Density = 650",
+        "Elastic modulus = 7000",
+        "Bending strength = 30",
+        "Shear strength = 2",
+    ] {
+        control(&mut h, &format!("set {field}")).unwrap();
+    }
+    let before = h.revision();
+    control(&mut h, "press Save force study").unwrap();
+    assert_eq!(h.revision(), before + 1);
+    let study = h
+        .app
+        .current()
+        .session
+        .document()
+        .entities()
+        .find_map(multicad_core::simulation::panel_study)
+        .unwrap();
+    assert!((study.load_position - 0.35).abs() < 1e-6);
+    assert_eq!(study.load_n, 150.);
+}
