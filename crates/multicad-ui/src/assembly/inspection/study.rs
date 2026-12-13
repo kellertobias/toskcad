@@ -372,13 +372,20 @@ impl InspectionPanel {
             ui.push_id(joint.id, |ui| {
                 controls::inspector_collapsing_open(ui, "motion-link", &joint.label, true, |ui| {
                     changed |= link.show(ui, joint.kind, self.coordinate);
-                    if controls::inspector_action(
+                    let remove_link = controls::inspector_action(
                         ui,
                         localized_format!("Remove follower", "Mitnehmer entfernen"),
                         true,
-                    )
-                    .clicked()
-                    {
+                    );
+                    // Each expanded section has its own action. Make the target
+                    // unambiguous to keyboard and accessibility clients.
+                    let label = &joint.label;
+                    let description =
+                        localized_format!("Unlink {label}", "Kopplung von {label} lösen");
+                    ui.ctx().accesskit_node_builder(remove_link.id, |node| {
+                        node.set_label(description.clone());
+                    });
+                    if remove_link.on_hover_text(description).clicked() {
                         remove = Some(index);
                     }
                 });

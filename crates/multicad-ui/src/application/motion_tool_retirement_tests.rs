@@ -299,7 +299,7 @@ fn linked_motion_study_saves_multiple_sliders_restores_and_removes_a_follower() 
     assert!(labels.contains(&format!("{} · 1 ×", crate::preferences::format_mm(8.))));
     h.click_label("Edit study");
     h.click_label("Links");
-    h.click_label("Remove follower");
+    h.click_label("Unlink Rail midpoint · Slider");
     h.click_label("Apply");
     let session = &mut h.app.current_mut().session;
     let updated = read_saved_motion_study(session.document(), id).unwrap();
