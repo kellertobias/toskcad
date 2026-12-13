@@ -2,6 +2,7 @@
 //! Scale drag step and each mode's ribbon workbenches. Preferences
 //! are never part of a project, Undo or MCP document state; they change
 //! presentation and input defaults only.
+pub mod portable;
 use crate::{
     localization::LanguagePreference,
     registry::{Mode, Registry},
