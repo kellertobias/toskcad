@@ -1246,6 +1246,21 @@ impl Registry {
         let tool = self
             .resolve(name)
             .ok_or_else(|| format!("Unknown command '{name}'"))?;
+        // A path consumes the entire tail, including consecutive spaces.
+        if tool.action.file_destination()
+            || matches!(
+                tool.action,
+                Command::Export(
+                    crate::exchange::ExportTool::Run | crate::exchange::ExportTool::ScheduleCsv
+                )
+            )
+        {
+            let path = line.trim_start()[name.len()..].trim();
+            return Ok((
+                tool.action,
+                (!path.is_empty()).then_some(path).into_iter().collect(),
+            ));
+        }
         Ok((tool.action, tokens.collect()))
     }
 }

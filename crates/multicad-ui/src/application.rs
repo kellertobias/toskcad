@@ -1043,6 +1043,9 @@ impl Application {
                 "Apply or cancel the modeling tool before changing workspace or parameters".into(),
             );
         }
+        if channel == Channel::CommandLine && command.file_destination() && !args.is_empty() {
+            return self.invoke_file_path(command, args);
+        }
         if !args.is_empty()
             && !matches!(
                 command,

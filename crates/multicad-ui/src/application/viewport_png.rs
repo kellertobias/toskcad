@@ -14,6 +14,7 @@ pub(super) enum State {
         source: SessionStamp,
         frame: Option<(egui::Rect, f32)>,
         deadline: Instant,
+        destination: Option<PathBuf>,
     },
     Choose(egui::ColorImage),
 }
@@ -44,10 +45,14 @@ impl Application {
         if !args.is_empty() {
             return Err("Choose the PNG destination in the save dialog".into());
         }
+        self.capture_to(None)
+    }
+
+    pub(super) fn capture_to(&mut self, destination: Option<PathBuf>) -> Result<(), String> {
         if !self.has_exportable_viewport() {
             return Err("Open a Model 3D viewport to export a PNG".into());
         }
-        if self.file_picker.is_none() {
+        if destination.is_none() && self.file_picker.is_none() {
             return Err("Native file dialogs are unavailable in this host".into());
         }
         if self.file_busy() || self.file_action.is_some() {
@@ -59,6 +64,7 @@ impl Application {
             project: current.local_id,
             source: current.session.stamp(),
             frame: None,
+            destination,
             deadline: Instant::now() + Duration::from_secs(3),
         };
         self.message = "Capturing the 3D viewport…".into();
@@ -79,6 +85,7 @@ impl Application {
             source,
             frame,
             deadline,
+            destination,
         } = &self.viewport_png
         else {
             return;
@@ -96,7 +103,14 @@ impl Application {
             if let Some(screenshot) = preview_capture::window_screenshot(ctx, *tag) {
                 match preview_capture::crop(&screenshot, rect, scale) {
                     Ok(image) => {
+                        let destination = destination.clone();
                         self.viewport_png = State::Choose(image);
+                        if let Some(path) = destination {
+                            if let Err(error) = self.write_viewport_png(path) {
+                                self.fail_viewport_png(error);
+                            }
+                            return;
+                        }
                         self.file_action = Some(FileAction::ViewportPng);
                         self.file_document = Some(self.current().local_id);
                         self.file_path.clear();
@@ -209,6 +223,10 @@ mod tests {
         h.app
             .invoke(Command::ExportViewportPng, &[], Channel::Ui)
             .unwrap();
+        screenshot_request(h)
+    }
+
+    fn screenshot_request(h: &mut Harness) -> egui::UserData {
         let output = h.render(vec![]);
         let tag = output
             .viewport_output
@@ -241,6 +259,27 @@ mod tests {
             Some("Viewport proof.png")
         );
         request.clone()
+    }
+
+    #[test]
+    fn command_writes_captured_png_to_typed_path_without_picker() {
+        let (mut h, picker) = fixture();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("view  with spaces.png");
+        h.app
+            .submit_line(format!("viewport-png {}", path.display()));
+        assert!(!h.app.message_error, "{}", h.app.message);
+        let tag = screenshot_request(&mut h);
+        inject(
+            &mut h,
+            tag,
+            egui::ColorImage::filled([SIZE.x as usize, SIZE.y as usize], Color32::BLUE),
+        );
+        h.until("typed viewport export", |app| {
+            app.status().0.starts_with("Exported viewport PNG")
+        });
+        assert!(path.is_file());
+        assert!(picker.0.lock().unwrap().is_empty());
     }
 
     #[test]

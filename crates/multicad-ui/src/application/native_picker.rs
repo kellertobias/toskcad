@@ -157,34 +157,7 @@ impl Application {
             return;
         }
         let result = match reply.result {
-            Ok(Some(path)) => {
-                self.file_path = path.to_string_lossy().into_owned();
-                match scope.action {
-                    FileAction::Open => self.load_path(path),
-                    FileAction::Import => self.submit_picker_import(path),
-                    FileAction::Save => self.save_to(path),
-                    FileAction::SymbolOpen => self.load_symbol_library(path),
-                    FileAction::SymbolSave(id) => self.save_symbol_library(path, id),
-                    FileAction::Artwork => self.begin_artwork_import(path),
-                    FileAction::PlaceMesh => self.begin_mesh_import(path),
-                    FileAction::PlaceProject(channel) => {
-                        self.begin_project_reference(path, channel)
-                    }
-                    FileAction::Mechanical(kind, target) => {
-                        self.begin_mechanical_import(kind, target, path)
-                    }
-                    FileAction::PreviewImage => self.read_preview_image(path),
-                    FileAction::SurfaceHeightMap(stamp) => {
-                        self.read_surface_height_map(path, stamp)
-                    }
-                    FileAction::PrintPackage => self.submit_print_package(path),
-                    FileAction::PrintPlate(id) => self.submit_print_plate(id, path),
-                    FileAction::ScheduleCsv => self.write_schedule_csv(path),
-                    FileAction::ViewportPng => self.write_viewport_png(path),
-                    FileAction::ExportArchive => self.write_export_archive(path),
-                    FileAction::ExportFolder => self.use_export_folder(path),
-                }
-            }
+            Ok(Some(path)) => self.dispatch_file_path(scope.action, path),
             Ok(None) => {
                 self.file_action = None;
                 self.file_document = None;

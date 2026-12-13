@@ -208,15 +208,48 @@ impl Application {
         self.message_error = false;
         Ok(())
     }
-    #[cfg(test)]
-    pub(super) fn complete_file_action(&mut self) {
-        let Some(action) = self.file_action else {
-            return;
+    pub(super) fn invoke_file_path(
+        &mut self,
+        command: Command,
+        args: &[&str],
+    ) -> Result<(), String> {
+        let [path] = args else {
+            return Err("Supply one absolute file path".into());
         };
-        let path = PathBuf::from(&self.file_path);
-        let result = match action {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() || path.file_name().is_none() {
+            return Err("Supply an absolute path including the file name".into());
+        }
+        if self.file_busy() || self.file_action.is_some() || self.picker_scope.is_some() {
+            return Err("Complete the current file operation first".into());
+        }
+        if command == Command::ExportViewportPng {
+            return self.capture_to(Some(path));
+        }
+        // Run all the usual command guards, then deliver the path before
+        // the next frame can open a platform dialog.
+        self.invoke_command(command, &[], Channel::CommandLine)?;
+        let action = self
+            .file_action
+            .ok_or("This action requires a file dialog")?;
+        self.picker_started = true;
+        let result = self.dispatch_file_path(action, path);
+        if result.is_err() {
+            self.file_action = None;
+            self.file_document = None;
+        }
+        result
+    }
+
+    pub(super) fn dispatch_file_path(
+        &mut self,
+        action: FileAction,
+        path: PathBuf,
+    ) -> Result<(), String> {
+        self.file_path = path.to_string_lossy().into_owned();
+        match action {
             FileAction::Open => self.load_path(path),
-            FileAction::Import => self.submit_load(path, true),
+            FileAction::Import => self.submit_picker_import(path),
             FileAction::Save => self.save_to(path),
             FileAction::SymbolOpen => self.load_symbol_library(path),
             FileAction::SymbolSave(id) => self.save_symbol_library(path, id),
@@ -234,7 +267,15 @@ impl Application {
             FileAction::ViewportPng => self.write_viewport_png(path),
             FileAction::ExportArchive => self.write_export_archive(path),
             FileAction::ExportFolder => self.use_export_folder(path),
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn complete_file_action(&mut self) {
+        let Some(action) = self.file_action else {
+            return;
         };
+        let path = PathBuf::from(&self.file_path);
+        let result = self.dispatch_file_path(action, path);
         if let Err(error) = result {
             self.message = error;
             self.message_error = true;
@@ -1000,6 +1041,31 @@ mod tests {
             state,
         )
     }
+    #[test]
+    fn command_paths_keep_spaces_skip_dialog_and_respect_busy_files() {
+        let (store, state) = fixture();
+        let expected = store.project.resources.clone();
+        let mut app = Application::new(Box::new(store)).unwrap();
+        drain(&mut app);
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Bench  1.tcd");
+        let target = dir.path().join("Copy  1.tcd");
+        app.submit_line("open relative.tcd".into());
+        assert!(app.message_error && app.file_action.is_none());
+        app.submit_line(format!("open {}", source.display()));
+        assert!(!app.message_error, "{}", app.message);
+        app.submit_line(format!("open {}", target.display()));
+        assert!(app.message_error);
+        drain(&mut app);
+        assert_eq!(app.current().path.as_ref(), Some(&source));
+        app.submit_line(format!("save-as {}", target.display()));
+        assert!(!app.message_error, "{}", app.message);
+        drain(&mut app);
+        assert_eq!(app.current().path.as_ref(), Some(&target));
+        assert_eq!(state.lock().unwrap().saved[0].resources, expected);
+        assert!(app.file_action.is_none() && app.picker_scope.is_none());
+    }
+
     #[test]
     fn native_open_edit_saveas_preserves_payloads_and_recovery_restore_is_unsaved() {
         let (store, state) = fixture();

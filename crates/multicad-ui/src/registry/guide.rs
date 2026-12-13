@@ -2,10 +2,31 @@
 use super::{Command, DrawTool, ModelingTool, Tool};
 use crate::exchange::ExportTool;
 
+impl Command {
+    pub(crate) fn file_destination(self) -> bool {
+        matches!(
+            self,
+            Self::Open
+                | Self::SaveAs
+                | Self::ImportSource
+                | Self::ImportArtwork
+                | Self::ExportViewportPng
+                | Self::Extension(
+                    "place-from-file"
+                        | "place-project"
+                        | "import-step"
+                        | "import-kicad"
+                        | "import-update"
+                )
+        )
+    }
+}
+
 impl Tool {
     /// Distinguish an operation accepting values from an interactive launcher.
     pub fn syntax(&self) -> String {
         match self.action {
+            action if action.file_destination() => format!("{} [ABSOLUTE_PATH]", self.id),
             Command::Draw(tool) => tool.usage().into(),
             Command::Modeling(tool) => tool.usage().trim_start_matches("Usage: ").into(),
             Command::SketchOperation(tool) => tool.usage(),
@@ -50,6 +71,7 @@ impl Tool {
 
     pub fn accepts_values(&self) -> bool {
         match self.action {
+            action if action.file_destination() => true,
             Command::Draw(tool) => {
                 !matches!(tool, DrawTool::Fillet | DrawTool::Chamfer | DrawTool::Text)
             }
