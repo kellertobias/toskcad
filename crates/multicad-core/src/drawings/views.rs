@@ -264,6 +264,9 @@ pub fn has_paper_dimensions(book: &super::DrawingBook) -> bool {
             )
         })
 }
+pub fn has_hole_callouts(book: &super::DrawingBook) -> bool {
+    book.pages.iter().flat_map(|p|&p.annotations).any(|a|matches!(&a.kind,super::AnnotationKind::Dimension{measure,..} if matches!(measure.as_ref(),super::DimensionMeasure::HoleCallout{..})))
+}
 pub fn has_geometry_dimensions(book: &super::DrawingBook) -> bool {
     use super::{AnnotationKind, DimensionMeasure};
     book.pages
@@ -408,6 +411,8 @@ pub const MODEL_DIMENSION_POINT_BUDGET: usize = 512;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelDimensionEdge {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole: Option<super::HoleDetails>,
     pub reference: crate::inspection::GeometryReference,
     /// Exact model geometry in world millimeters, independent of view scale.
     pub geometry: crate::references::AnalyticGeometry,

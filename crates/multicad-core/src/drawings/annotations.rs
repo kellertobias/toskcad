@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub const ANNOTATION_CAPABILITY: &str = "drawings.annotations.1";
 pub const TRUE_LENGTH_CAPABILITY: &str = "drawings.true_length.1";
 pub const PAPER_DIMENSION_CAPABILITY: &str = "drawings.paper_dimension.1";
+pub const HOLE_CALLOUT_CAPABILITY: &str = "drawings.hole_callout.1";
 pub const GEOMETRY_DIMENSION_CAPABILITY: &str = "drawings.geometry_dimension.1";
 pub const MAX_ANNOTATIONS: usize = 2048;
 /// Paper text height of annotation text, in mm.
@@ -102,6 +103,13 @@ pub enum DimensionMeasure {
         vertex: DimensionPoint,
         b: DimensionPoint,
     },
+    /// The feature is retained in addition to the selected rim so a removed
+    /// thread cannot silently turn into a plain hole on rebuild.
+    HoleCallout {
+        edge: GeometryReference,
+        feature: EntityId,
+        parameter_rad: f64,
+    },
     /// Callout ray in the circular edge's local analytic frame.
     RadialAt {
         edge: GeometryReference,
@@ -113,7 +121,10 @@ impl DimensionMeasure {
     pub fn references(&self) -> Vec<&GeometryReference> {
         match self {
             Self::Linear { a, b, .. } | Self::Angle { a, b } => vec![a, b],
-            Self::Radius { edge } | Self::Diameter { edge } | Self::RadialAt { edge, .. } => {
+            Self::HoleCallout { edge, .. }
+            | Self::Radius { edge }
+            | Self::Diameter { edge }
+            | Self::RadialAt { edge, .. } => {
                 vec![edge]
             }
             Self::PointDistance { a, b } => vec![a.reference(), b.reference()],
@@ -133,7 +144,13 @@ impl DimensionMeasure {
             Self::ThreePointAngle { a, vertex, b } => [a, vertex, b]
                 .into_iter()
                 .all(DimensionPoint::has_expected_kind),
-            Self::RadialAt {
+            Self::HoleCallout { feature, .. } if feature.is_nil() => false,
+            Self::HoleCallout {
+                edge,
+                parameter_rad,
+                ..
+            }
+            | Self::RadialAt {
                 edge,
                 parameter_rad,
                 ..
@@ -818,6 +835,43 @@ pub fn circular_rim(
 ) -> [f64; 3] {
     let (s, c) = circular_trim(start_rad, sweep_rad, parameter_rad).portable_sin_cos();
     std::array::from_fn(|i| frame.origin_mm[i] + radius_mm * (c * frame.u[i] + s * frame.v[i]))
+}
+
+/// Derived from the current native model. A saved callout stores only the
+/// feature and rim identities, never a copy of the label.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoleDetails {
+    pub feature: EntityId,
+    pub diameter_mm: f64,
+    pub text: String,
+}
+impl HoleDetails {
+    pub fn graphic(
+        &self,
+        view: &DrawingView,
+        center: [f64; 3],
+        rim: [f64; 3],
+        offset: f64,
+        reference: bool,
+    ) -> AnnotationGraphic {
+        let project = |p| view.paper_point(view_coordinates(view, p));
+        let rim = project(rim);
+        let out = unit(sub(rim, project(center)));
+        let knee = add(rim, scale(out, offset.max(2.)));
+        let side = if out[0] >= 0. { 1. } else { -1. };
+        let shelf = add(knee, [6. * side, 0.]);
+        let text = wrap(self.text.clone(), reference);
+        let width = text.chars().count() as f64 * super::CHAR_MM;
+        AnnotationGraphic {
+            lines: vec![[rim, knee], [knee, shelf]],
+            arrows: vec![(rim, out)],
+            text_mm: add(shelf, [if side > 0. { 1. } else { -1. - width }, -1.]),
+            text,
+            value: self.diameter_mm,
+            unit: "mm".into(),
+            ..Default::default()
+        }
+    }
 }
 
 /// A radius or diameter dimension of a circle given in model space.

@@ -387,6 +387,7 @@ pub(super) fn visible(
                         intent,
                     },
                     geometry: candidate.geometry,
+                    hole: None,
                     visible_paths_mm: Vec::new(),
                 });
                 budget.edges -= 1;

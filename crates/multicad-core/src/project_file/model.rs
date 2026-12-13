@@ -423,6 +423,12 @@ impl ProjectFile {
         }
         if crate::drawings::books(&self.document).any(|id| {
             crate::drawings::read(&self.document, id)
+                .is_ok_and(|book| crate::drawings::has_hole_callouts(&book))
+        }) {
+            required.insert(crate::drawings::HOLE_CALLOUT_CAPABILITY.into());
+        }
+        if crate::drawings::books(&self.document).any(|id| {
+            crate::drawings::read(&self.document, id)
                 .is_ok_and(|book| crate::drawings::has_geometry_dimensions(&book))
         }) {
             required.insert(crate::drawings::GEOMETRY_DIMENSION_CAPABILITY.into());
@@ -596,6 +602,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::drawings::TRUE_LENGTH_CAPABILITY.into(),
         crate::drawings::PAPER_DIMENSION_CAPABILITY.into(),
         crate::drawings::GEOMETRY_DIMENSION_CAPABILITY.into(),
+        crate::drawings::HOLE_CALLOUT_CAPABILITY.into(),
         crate::drawings::GUIDE_CAPABILITY.into(),
         crate::drawings::GUIDED_VIEW_CAPABILITY.into(),
         crate::drawings::TITLE_LOGO_CAPABILITY.into(),

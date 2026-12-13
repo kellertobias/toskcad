@@ -488,3 +488,112 @@ fn dimensions_follow_parameters_at_any_scale_detach_and_sheet_edits_never_drive_
         panic!("removing the referenced part should be possible: {removed:?}");
     }
 }
+
+pub(super) fn callouts(
+    s: &mut Session,
+    part: EntityId,
+    expected: &[&str],
+    denominator: u32,
+) -> Vec<EntityId> {
+    let mut page = Page::new("1");
+    page.settings.paper = PaperSize::A3;
+    let mut view = front(vec![part], denominator, 80.);
+    view.frame.v = [0., 1., 0.];
+    view.position_mm[1] = 170.;
+    page.views.push(view.clone());
+    let (book, p) =
+        prepare_create(s, s.revision(), actor(), "Hole drawing", Some(page.clone())).unwrap();
+    s.commit(p).unwrap();
+    let preview = compile(s)
+        .drawing_page_preview(s.document(), s.revision(), &Default::default(), page.id)
+        .unwrap();
+    let edges = preview
+        .dimension_edges
+        .get(&view.id)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for &label in expected {
+        let picked = edges
+            .iter()
+            .find(|e| e.hole.as_ref().is_some_and(|h| h.text == label))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{label} missing in {:?}, {:?}",
+                    preview
+                        .views
+                        .iter()
+                        .map(|(id, v)| (
+                            *id,
+                            if let ViewEvaluation::Unresolved { message } = v {
+                                message.as_str()
+                            } else {
+                                "ready"
+                            }
+                        ))
+                        .collect::<Vec<_>>(),
+                    edges
+                        .iter()
+                        .map(|e| (&e.geometry, &e.reference.intent.origins, &e.hole))
+                        .collect::<Vec<_>>()
+                )
+            });
+        let mut edge = picked.reference.clone();
+        edge.intent.id = EntityId::new();
+        page.annotations.push(Annotation {
+            id: EntityId::new(),
+            kind: AnnotationKind::Dimension {
+                view: view.id,
+                measure: Box::new(DimensionMeasure::HoleCallout {
+                    edge,
+                    feature: picked.hole.as_ref().unwrap().feature,
+                    parameter_rad: 0.6,
+                }),
+                offset_mm: 8.,
+                precision: 0,
+                reference: false,
+            },
+        });
+    }
+    s.commit(
+        prepare(
+            s,
+            s.revision(),
+            actor(),
+            book,
+            PageAction::Replace(page.clone()),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    project_file::write(
+        &ProjectFile::new(s.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let file = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    *s = Session::new(file.project.document).unwrap();
+    let e = compile(s)
+        .drawings(s.document(), s.revision(), &Default::default())
+        .unwrap();
+    let rendered = render::render_page(s.document(), s.revision(), book, page.id, &e).unwrap();
+    let pdf = pdf::book_pdf(s.document(), s.revision(), &[(book, page.id)], &e).unwrap();
+    let dxf = dxf::render_dxf(&rendered, 1., 4);
+    let svg = svg::page_svg(s.document(), s.revision(), book, page.id, &e).unwrap();
+    for (a, &label) in page.annotations.iter().zip(expected) {
+        let g = graphic(&e, a.id);
+        assert_eq!(g.text, label);
+        assert_eq!(g.arrows.len(), 1);
+        assert!(svg.contains(label));
+        let suffix = label.trim_start_matches('Ø');
+        assert!(dxf.contains(suffix));
+        assert!(String::from_utf8_lossy(&pdf).contains(suffix));
+    }
+    page.annotations.iter().map(|a| a.id).collect()
+}

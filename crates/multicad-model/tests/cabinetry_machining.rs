@@ -1579,3 +1579,64 @@ fn rail_holes_transfer_into_a_cabinet_side_panel() {
     assert!(side.issues.is_empty(), "{:?}", side.issues);
     near(side.cut.finished_mm[0], 600.);
 }
+
+#[test]
+fn drawing_callouts_follow_drill_edits_and_detach_on_deletion() {
+    use multicad_core::drawings::AnnotationEvaluation;
+    let mut f = fixture();
+    let mut def = MachiningDefinition {
+        generated_by: None,
+        face: MachiningFace::Top,
+        targets: vec![f.side.body],
+        suppressed: false,
+        kind: MachiningKind::DrillWithOverrides {
+            holes: vec![
+                DrillHole {
+                    at: [100., 100.].map(length),
+                    depth: Some(length(10.)),
+                    diameter: Some(length(6.)),
+                },
+                DrillHole {
+                    at: [200., 200.].map(length),
+                    depth: None,
+                    diameter: None,
+                },
+            ],
+            diameter: length(5.),
+            depth: None,
+        },
+    };
+    let op = machine(&mut f.s, "Holes", def.clone()).operation;
+    let ids =
+        super::drawing_annotations::callouts(&mut f.s, f.side.body, &["Ø6 10 DEEP", "Ø5 THRU"], 4);
+    let MachiningKind::DrillWithOverrides {
+        holes, diameter, ..
+    } = &mut def.kind
+    else {
+        unreachable!()
+    };
+    holes[0].depth = Some(length(8.));
+    *diameter = length(7.);
+    let p = prepare_machining_edit(&f.s, f.s.revision(), actor(), op, &def).unwrap();
+    checked(&mut f.s, p.model.prepared);
+    let evaluate = |s: &Session| {
+        compile(s)
+            .drawings(s.document(), s.revision(), &Default::default())
+            .unwrap()
+    };
+    let e = evaluate(&f.s);
+    for (id, label) in ids.iter().zip(["Ø6 8 DEEP", "Ø7 THRU"]) {
+        assert!(
+            matches!(&e.annotations[id],AnnotationEvaluation::Ready{graphic} if graphic.text==label),
+            "{:?}",
+            e.annotations[id]
+        );
+    }
+    let p = prepare_machining_delete(&f.s, f.s.revision(), actor(), op).unwrap();
+    checked(&mut f.s, p);
+    let e = evaluate(&f.s);
+    assert!(
+        ids.iter()
+            .all(|id| matches!(&e.annotations[id], AnnotationEvaluation::Detached { .. }))
+    );
+}

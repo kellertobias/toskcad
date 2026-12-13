@@ -49,7 +49,7 @@ struct Fixture {
     source_member: ComponentPlacementRequest,
     outer: ComponentPlacementRequest,
 }
-fn fixture() -> Fixture {
+fn drilled_rail() -> (Session, PrimitiveRequest, BooleanRequest) {
     let mut doc = Document::new("Associative native rail transfer").unwrap();
     for (name, value, unit) in [
         ("pitch", "32", "mm"),
@@ -117,6 +117,11 @@ fn fixture() -> Fixture {
     );
     let p = prepare_boolean(&s, s.revision(), actor(), &cut).unwrap();
     commit(&mut s, p);
+    (s, rail, cut)
+}
+
+fn fixture() -> Fixture {
+    let (mut s, rail, cut) = drilled_rail();
     let mut receivers = vec![];
     for (name, height, density) in [
         ("Wood", 18., 700.),
@@ -920,5 +925,52 @@ fn threaded_mouth_outside_axial_span_is_refused_but_same_part_plain_hole_transfe
         }
         assert_eq!(f.s.document(), &original);
         assert_eq!(f.s.revision(), revision);
+    }
+}
+
+#[test]
+fn drawing_callouts_resolve_internal_threads() {
+    for representation in [
+        ThreadRepresentation::Modeled,
+        ThreadRepresentation::CosmeticEnvelope,
+    ] {
+        let (mut s, rail, cut) = drilled_rail();
+        let thread = ThreadRequest::receiving(
+            "Internal M8",
+            ThreadMode::CutInternal,
+            BodyInput {
+                body: rail.body,
+                producer: cut.feature,
+            },
+            ThreadParameters {
+                major_diameter: length(8.),
+                pitch: length(1.25),
+                length: length(3.),
+                frame: PrimitiveFrame {
+                    origin: [20., 10., 0.5].map(length),
+                    ..Default::default()
+                },
+                representation,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let prepared = prepare_thread(&s, s.revision(), actor(), &thread).unwrap();
+
+        s.commit(prepared.prepared).unwrap();
+        let ids =
+            super::drawing_annotations::callouts(&mut s, rail.body, &["M8 x 1.25  3 DEEP"], 1);
+        let mut spec = read_thread(s.document(), thread.feature)
+            .unwrap()
+            .parameters;
+        spec.hand = ThreadHand::Left;
+        let p = prepare_thread_edit(&s, s.revision(), actor(), thread.feature, &spec).unwrap();
+        s.commit(p.prepared).unwrap();
+        let e = compile(&s)
+            .drawings(s.document(), s.revision(), &Default::default())
+            .unwrap();
+        assert!(
+            matches!(&e.annotations[&ids[0]],multicad_core::drawings::AnnotationEvaluation::Ready{graphic} if graphic.text=="M8 x 1.25 LH  3 DEEP")
+        );
     }
 }

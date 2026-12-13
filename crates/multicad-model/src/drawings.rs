@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod dimension_edges;
 mod dimension_points;
 mod grain;
+mod holes;
 mod poses;
 mod surface_edges;
 mod weld_symbols;
@@ -865,6 +866,7 @@ impl Model {
         let mut remaining_dimension_points = MODEL_DIMENSION_POINT_BUDGET;
         let mut dimension_edges = BTreeMap::new();
         let mut edge_budget = dimension_edges::Budget::default();
+        let holes = holes::Catalog::new(document);
         let mut model_weld_symbols = BTreeMap::new();
         let mut schedule = None;
         let mut schedule_pose = None;
@@ -981,7 +983,7 @@ impl Model {
                             }
                         }
                         if preview && edge_budget.available() {
-                            let targets = dimension_edges::visible(
+                            let mut targets = dimension_edges::visible(
                                 model.snapshot(),
                                 document,
                                 view,
@@ -989,6 +991,10 @@ impl Model {
                                 &mut edge_budget,
                             );
                             if !targets.is_empty() {
+                                for target in &mut targets {
+                                    target.hole =
+                                        holes.lookup(model, &target.reference, target.geometry);
+                                }
                                 dimension_edges.insert(view.id, targets);
                             }
                         }
@@ -999,8 +1005,10 @@ impl Model {
                             for a in &page.annotations {
                                 if matches!(a.kind, AnnotationKind::Dimension { view: target, .. } if target == view.id)
                                 {
-                                    annotations
-                                        .insert(a.id, model.evaluate_dimension(page, a, preview));
+                                    annotations.insert(
+                                        a.id,
+                                        model.evaluate_dimension(page, a, preview, Some(&holes)),
+                                    );
                                 }
                             }
                         }
@@ -1026,7 +1034,7 @@ impl Model {
                                             .into(),
                                 }
                             } else {
-                                self.evaluate_dimension(page, annotation, preview)
+                                self.evaluate_dimension(page, annotation, preview, Some(&holes))
                             }
                         });
                     }
@@ -1057,13 +1065,14 @@ impl Model {
                 message: "Evaluate this saved pose with its drawing page".into(),
             };
         }
-        self.evaluate_dimension(page, annotation, false)
+        self.evaluate_dimension(page, annotation, false, None)
     }
     fn evaluate_dimension(
         &self,
         page: &Page,
         annotation: &Annotation,
         preview: bool,
+        holes: Option<&holes::Catalog>,
     ) -> AnnotationEvaluation {
         use multicad_core::{
             inspection::{GeometryReference, MeasurementQuery, ScalarMetric, analytic_metrics},
@@ -1152,6 +1161,39 @@ impl Model {
                     *reference,
                 )
                 .ok_or_else(|| "The three points do not form a visible angle".into()),
+                DimensionMeasure::HoleCallout {
+                    edge,
+                    feature,
+                    parameter_rad,
+                } => {
+                    let Some(
+                        geometry @ CircularArc {
+                            frame,
+                            radius_mm,
+                            start_rad,
+                            sweep_rad,
+                        },
+                    ) = resolve(edge)?
+                    else {
+                        return Err("Select the circular rim of the hole again".into());
+                    };
+                    let catalog = holes.ok_or("Evaluate this hole with its drawing page")?;
+                    if !catalog.included(self, page, view, edge.source) {
+                        return Err(
+                            "Show the hole's part in this projection or reattach the callout"
+                                .into(),
+                        );
+                    }
+                    let details = catalog
+                        .lookup(self, edge, geometry)
+                        .filter(|d| d.feature == *feature)
+                        .ok_or("Hole or thread detached. Select the source rim again.")?;
+                    let rim = circular_rim(frame, radius_mm, start_rad, sweep_rad, *parameter_rad);
+                    if !visible_span(frame.origin_mm, rim) {
+                        return Err("The hole callout has no visible ray in this view".into());
+                    }
+                    Ok(details.graphic(view, frame.origin_mm, rim, *offset_mm, *reference))
+                }
                 DimensionMeasure::Radius { edge }
                 | DimensionMeasure::Diameter { edge }
                 | DimensionMeasure::RadialAt { edge, .. } => {
