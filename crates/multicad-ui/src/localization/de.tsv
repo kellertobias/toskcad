@@ -5572,3 +5572,11 @@ All parts act as one body. Loads act at part centers. The rectangle covers the l
 Complete the mass and load data for every part.	Massen und Lasten für alle Bauteile vervollständigen.
 Native part bounds are missing or invalid.	Native Bauteilgrenzen fehlen oder sind ungültig.
 Balance is outside the calculation range.	Das Gleichgewicht liegt außerhalb des Berechnungsbereichs.
+Color scale	Farbskala
+Automatic range	Automatischer Bereich
+Viridis	Viridis
+Inferno	Inferno
+Grayscale	Graustufen
+Blue to red	Blau bis Rot
+Calculated peak	Berechnetes Maximum
+Use a nonnegative minimum and a larger maximum.	Minimum ab null und ein größeres Maximum eingeben.

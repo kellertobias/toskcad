@@ -270,17 +270,33 @@ fn field_position(output: &egui::FullOutput, label: &str) -> Result<egui::Pos2, 
             _ => None,
         })
         .ok_or_else(|| format!("Missing field caption {label}"))?;
-    let field = output
+    let nodes = &output
         .platform_output
         .accesskit_update
         .as_ref()
         .ok_or("Missing accessible fields")?
-        .nodes
+        .nodes;
+    // Side-by-side controls have the same baseline. Prefer the actual label
+    // association and retain the spatial fallback for older controls.
+    let fields = nodes
         .iter()
-        .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput)
-        .filter_map(|(_, n)| n.bounds())
-        .filter(|b| b.y0 as f32 >= caption - 1.)
-        .min_by(|a, b| a.y0.total_cmp(&b.y0))
+        .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput);
+    let field = fields
+        .clone()
+        .filter(|(_, n)| {
+            n.labelled_by().iter().any(|id| {
+                nodes
+                    .iter()
+                    .any(|(key, node)| key == id && node.label().or(node.value()) == Some(label))
+            })
+        })
+        .find_map(|(_, n)| n.bounds())
+        .or_else(|| {
+            fields
+                .filter_map(|(_, n)| n.bounds())
+                .filter(|b| b.y0 as f32 >= caption - 1.)
+                .min_by(|a, b| a.y0.total_cmp(&b.y0))
+        })
         .ok_or_else(|| format!("Missing input for {label}"))?;
     Ok(egui::pos2(
         ((field.x0 + field.x1) * 0.5) as f32,

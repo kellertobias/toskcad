@@ -21,9 +21,39 @@ pub struct ForceInput {
     pub force_n: [f64; 3],
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisplacementScale {
+    pub palette: DisplacementPalette,
+    /// None uses zero through the maximum calculated displacement.
+    pub range_mm: Option<[f64; 2]>,
+}
+
+impl DisplacementScale {
+    pub fn valid_range([low, high]: [f64; 2]) -> bool {
+        low.is_finite() && high.is_finite() && low >= 0. && high > low
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisplacementPalette {
+    #[default]
+    Spectrum,
+    Viridis,
+    Inferno,
+    Grayscale,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ForceStudy {
+    #[serde(default, skip_serializing_if = "DisplacementScale::is_default")]
+    pub displacement_scale: DisplacementScale,
     /// None denotes the implicit project assembly, including loose parts.
     pub scope: Option<EntityId>,
     pub acceleration_m_s2: [f64; 3],
@@ -44,6 +74,7 @@ impl Default for ForceStudy {
         Self {
             scope: None,
             acceleration_m_s2: [0., 0., -GRAVITY_M_S2],
+            displacement_scale: DisplacementScale::default(),
             fallback_modulus_mpa: 10_000.,
             support_edge: None,
             fixed: BTreeSet::new(),
@@ -216,6 +247,13 @@ impl ForceStudy {
     }
 
     fn validate(&self) -> Result<(), String> {
+        if self
+            .displacement_scale
+            .range_mm
+            .is_some_and(|r| !DisplacementScale::valid_range(r))
+        {
+            return Err("Use a nonnegative minimum and a larger maximum.".into());
+        }
         if !positive(self.fallback_modulus_mpa)
             || !self.acceleration_m_s2.iter().all(|v| v.is_finite())
         {

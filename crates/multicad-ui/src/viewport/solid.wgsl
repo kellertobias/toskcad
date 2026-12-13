@@ -108,9 +108,13 @@ struct AxisFragment {
     if v.emphasis==6u {return v.color;}
     if v.emphasis==7u {
         let x = clamp(v.stock_mm.x, 0.0, 1.0) * round(v.stock_mm.y);
-        let a = contour_color(v.stock_code + u32(floor(x)));
-        let b = contour_color(v.stock_code + u32(ceil(x)));
-        return mix(a, b, fract(x));
+        // Interpolate the scalar first. Even a very narrow manual range
+        // must clip at its actual positions between adjacent samples.
+        let a = contour_color(v.stock_code + 5u + u32(floor(x))).x;
+        let b = contour_color(v.stock_code + 5u + u32(ceil(x))).x;
+        let t = clamp(mix(a, b, fract(x)), 0.0, 1.0) * 4.0;
+        return mix(contour_color(v.stock_code + u32(floor(t))),
+                   contour_color(v.stock_code + u32(ceil(t))), fract(t));
     }
     var light = 0.28 + 0.72 * abs(dot(normal,normalize(vec3(0.4,0.6,1.0))));
     var color = v.color.rgb;

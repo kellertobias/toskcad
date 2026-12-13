@@ -198,6 +198,21 @@ fn saved_study_tracks_links_rejects_stale_geometry_and_round_trips() {
     assert_eq!(session.revision(), 1);
     let mut changed = study.clone();
     changed.one_part.insert(group);
+    changed.displacement_scale = DisplacementScale {
+        palette: DisplacementPalette::Viridis,
+        range_mm: Some([0.2, 0.7]),
+    };
+    assert!(
+        serde_json::to_value(&study)
+            .unwrap()
+            .get("displacement_scale")
+            .is_none()
+    );
+    for range in [[1., 1.], [-1., 1.], [1., 0.], [0., f64::INFINITY]] {
+        let mut invalid = changed.clone();
+        invalid.displacement_scale.range_mm = Some(range);
+        assert!(invalid.validate().is_err());
+    }
     assert!(save_force_study(&mut session, &info, &changed, "Updated", Some(id)).is_err());
     info.source_hash = ContentHash::document(session.document()).unwrap();
     assert!(save_force_study(&mut session, &info, &changed, "Wrong", Some(group)).is_err());

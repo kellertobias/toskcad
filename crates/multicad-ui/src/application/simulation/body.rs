@@ -42,6 +42,7 @@ mod balance;
 mod canvas;
 mod inspector;
 mod preview;
+mod scale;
 mod tools;
 use multicad_core::{
     document::EntityId,
@@ -64,6 +65,7 @@ pub(super) struct Workspace {
     study: ForceStudy,
     initialized: bool,
     hide_loads: bool,
+    scale_editor: scale::Editor,
     saved: Option<(EntityId, ForceStudy)>,
     title: String,
     notice: Option<String>,
@@ -107,6 +109,7 @@ impl Workspace {
     }
 
     fn reset_selection(&mut self) {
+        self.scale_editor = Default::default();
         self.select(None, false);
         self.canvas = Default::default();
         self.filter.clear();
@@ -546,7 +549,7 @@ mod tests {
             assert_eq!(span.axis, 0);
             let at = |x| body.preview.probe(path, [x, 0., 0.]).unwrap();
             assert!(at(500.) > at(24.) && at(500.) > at(976.));
-            assert_ne!(span.colors[0], colors[path]);
+            assert!(span.values[0] < span.values[16]);
             colors[path]
         });
         assert_eq!(
@@ -572,6 +575,29 @@ mod tests {
                 .len(),
             40
         );
+        let (shelf, _) = before.first_key_value().unwrap();
+        let displacement = body.preview.probe(shelf, [500., 0., 0.]);
+        h.click_label("Blue to red");
+        h.click_label("Viridis");
+        h.click_label("Automatic range");
+        h.type_into_field("Minimum", "0.2");
+        h.type_into_field("Maximum", "0.7");
+        let body = &h.app.current().simulation.body;
+        assert_eq!(body.study.displacement_scale.range_mm, Some([0.2, 0.7]));
+        assert_eq!(
+            body.study.displacement_scale.palette,
+            multicad_core::simulation::DisplacementPalette::Viridis
+        );
+        assert_ne!(before, body.preview.contours);
+        assert_eq!(displacement, body.preview.probe(shelf, [500., 0., 0.]));
+        h.type_into_field("Minimum", "0.9");
+        let body = &h.app.current().simulation.body;
+        assert!(!body.scale_editor.valid());
+        assert_eq!(body.study.displacement_scale.range_mm, Some([0.2, 0.7]));
+        h.click_label("Automatic range");
+        let body = &h.app.current().simulation.body;
+        assert!(body.scale_editor.valid());
+        assert_eq!(body.study.displacement_scale.range_mm, None);
         h.click_label("Balance");
         assert_eq!(h.app.current().simulation.body.colors().len(), 40);
         let body = &h.app.current().simulation.body;

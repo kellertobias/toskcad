@@ -1,6 +1,7 @@
 //! Reduced-order screening results. Colors always refer to the unmodified model.
 use super::*;
 use multicad_core::simulation::deformation::{self, Part};
+use simulation::DisplacementScale;
 
 #[derive(Default)]
 pub(super) struct Preview {
@@ -8,29 +9,14 @@ pub(super) struct Preview {
     pub(super) contours: BTreeMap<OccurrencePath, crate::viewport::ForceContour>,
     pub(super) values: BTreeMap<OccurrencePath, Result<deformation::Profile, String>>,
     pub(super) payloads: BTreeMap<OccurrencePath, f64>,
-    max: f64,
+    scale: DisplacementScale,
+    pub(super) max: f64,
     fallback: usize,
     error: Option<String>,
 }
 
 pub(super) const PAYLOAD: [u8; 4] = [190, 188, 177, 255];
 const UNAVAILABLE: [u8; 4] = [116, 125, 137, 255];
-
-fn ramp(t: f64) -> [u8; 4] {
-    const STOPS: [[u8; 4]; 5] = [
-        [47, 116, 232, 255],
-        [43, 199, 217, 255],
-        [110, 213, 147, 255],
-        [251, 203, 74, 255],
-        [242, 83, 60, 255],
-    ];
-    let i = t.clamp(0., 1.) * 4.;
-    let n = (i as usize).min(3);
-    std::array::from_fn(|j| {
-        let start = STOPS[n][j] as f64;
-        (start + (STOPS[n + 1][j] as f64 - start) * (i - n as f64)).round() as u8
-    })
-}
 
 impl Preview {
     pub(super) fn evaluate(
@@ -100,25 +86,7 @@ impl Preview {
                     .into_iter()
                     .filter(|path| !preview.payloads.contains_key(*path))
                     .count();
-                for (path, value) in &preview.values {
-                    if let Ok(span) = value
-                        && span.samples_mm.len() > 1
-                    {
-                        preview.contours.insert(
-                            path.clone(),
-                            crate::viewport::ForceContour {
-                                axis: span.axis,
-                                start: span.min_mm,
-                                end: span.max_mm,
-                                colors: span
-                                    .samples_mm
-                                    .iter()
-                                    .map(|&mm| preview.tint(mm))
-                                    .collect(),
-                            },
-                        );
-                    }
-                }
+                preview.recolor(study.displacement_scale);
             }
             Err(error) => preview.error = Some(error),
         }
@@ -136,8 +104,39 @@ impl Preview {
             })
     }
 
+    fn range(&self) -> [f64; 2] {
+        self.scale.range_mm.unwrap_or([0., self.max])
+    }
+    fn relative(&self, mm: f64) -> f64 {
+        let [lo, hi] = self.range();
+        if hi > lo { (mm - lo) / (hi - lo) } else { 0. }
+    }
     fn tint(&self, mm: f64) -> [u8; 4] {
-        ramp(if self.max > 0. { mm / self.max } else { 0. })
+        scale::ramp(self.scale.palette, self.relative(mm))
+    }
+    pub(super) fn recolor(&mut self, scale: DisplacementScale) {
+        self.scale = scale;
+        for (path, value) in &self.values {
+            if let Ok(span) = value
+                && span.samples_mm.len() > 1
+            {
+                let values = span
+                    .samples_mm
+                    .iter()
+                    .map(|&mm| self.relative(mm).clamp(-1e30, 1e30) as f32)
+                    .collect();
+                self.contours.insert(
+                    path.clone(),
+                    crate::viewport::ForceContour {
+                        axis: span.axis,
+                        start: span.min_mm,
+                        end: span.max_mm,
+                        values,
+                        stops: scale::stops(scale.palette),
+                    },
+                );
+            }
+        }
     }
 
     pub(super) fn probe(&self, path: &OccurrencePath, point: [f64; 3]) -> Option<f64> {
@@ -207,9 +206,13 @@ impl Preview {
         }
         let (bar, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 9.), egui::Sense::hover());
+        let [lo, hi] = self.range();
         for i in 0..64 {
             let frac = i as f32 / 64.;
-            let color = ramp(if self.max > 0. { i as f64 / 63. } else { 0. });
+            let color = scale::ramp(
+                self.scale.palette,
+                if hi > lo { i as f64 / 63. } else { 0. },
+            );
             ui.painter().rect_filled(
                 egui::Rect::from_min_size(
                     bar.min + egui::vec2(frac * bar.width(), 0.),
@@ -220,11 +223,18 @@ impl Preview {
             );
         }
         ui.horizontal(|ui| {
-            ui.label("0 mm");
+            ui.label(format!("{} mm", number(lo)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{} mm", number(self.max)));
+                ui.label(format!("{} mm", number(hi)));
             });
         });
+        if self.scale.range_mm.is_some() {
+            ui.small(format!(
+                "{} · {} mm",
+                text("Calculated peak"),
+                number(self.max)
+            ));
+        }
         if !self.payloads.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 let (patch, _) = ui.allocate_exact_size(egui::vec2(12., 12.), egui::Sense::hover());

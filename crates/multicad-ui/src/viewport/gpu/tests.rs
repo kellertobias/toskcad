@@ -449,7 +449,14 @@ fn gpu_keeps_four_prepared_views_independent_while_sharing_geometry() {
             axis: 0,
             start: 0.,
             end: 110.,
-            colors: vec![[0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 255, 255]],
+            values: vec![-1., 2., -1.],
+            stops: [
+                [0, 0, 255, 255],
+                [64, 0, 191, 255],
+                [128, 0, 128, 255],
+                [191, 0, 64, 255],
+                [255, 0, 0, 255],
+            ],
         },
     );
     renderer.prepare_pane(&device, &queue, &Arc::new(shelf), views[1].clone(), 1, 1);
@@ -459,7 +466,9 @@ fn gpu_keeps_four_prepared_views_independent_while_sharing_geometry() {
     for x in [44, 212] {
         assert!(pixel(x)[2] > 230 && pixel(x)[0] < 25);
     }
-    assert!(pixel(84)[0].abs_diff(pixel(84)[2]) < 8);
+    assert!(pixel(84)[0].abs_diff(pixel(84)[2]) < 13);
+    assert_eq!(pixel(65), [0, 0, 255]);
+    assert_eq!(pixel(105), [255, 0, 0]);
     assert_eq!(render(&renderer, 0), isolated[0]);
 
     renderer.prepare_pane(&device, &queue, &scene, views[0].clone(), 0, 2);

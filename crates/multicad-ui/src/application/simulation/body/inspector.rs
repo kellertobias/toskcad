@@ -261,6 +261,16 @@ impl Workspace {
         }
         self.update(session, scene);
         if self.view == View::Deformation {
+            let previous = self.study.displacement_scale;
+            self.scale_editor
+                .show(ui, &mut self.study.displacement_scale, self.preview.max);
+            if previous != self.study.displacement_scale {
+                self.preview.recolor(self.study.displacement_scale);
+                if let Some(last) = &mut self.last {
+                    last.displacement_scale = self.study.displacement_scale;
+                }
+                ui.ctx().request_repaint();
+            }
             let selected = self.single().cloned();
             self.preview
                 .legend(ui, selected.as_ref(), &mut self.hide_loads);
@@ -334,7 +344,7 @@ impl Workspace {
                 .hint_text(text("Study name"))
                 .desired_width(ui.available_width()),
         );
-        let valid = self.result.as_ref().is_some_and(Result::is_ok);
+        let valid = self.result.as_ref().is_some_and(Result::is_ok) && self.scale_editor.valid();
         if controls::inspector_action(
             ui,
             text(if self.saved.is_some() {

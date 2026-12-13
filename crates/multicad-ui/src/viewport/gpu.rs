@@ -88,14 +88,14 @@ struct Draw {
     count: u32,
 }
 // Span samples belong to the occurrence, not the shared display mesh.
-// 16,384 leaves × 128 samples fit within a 1024 × 2048 texture.
+// 16,384 leaves × (123 samples + 5 stops) fit within a 1024 × 2048 texture.
 fn contour_group(
     device: &wgpu::Device,
     queue: Option<&wgpu::Queue>,
     layout: &wgpu::BindGroupLayout,
     mut pixels: Vec<u8>,
 ) -> wgpu::BindGroup {
-    let count = pixels.len() as u32 / 4;
+    let count = pixels.len() as u32 / 16;
     let width = count.clamp(1, 1024);
     let height = count.div_ceil(width).max(1);
     let descriptor = wgpu::TextureDescriptor {
@@ -108,12 +108,12 @@ fn contour_group(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
+        format: wgpu::TextureFormat::Rgba32Float,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     };
     let texture = if let Some(queue) = queue {
-        pixels.resize((width * height * 4) as usize, 0);
+        pixels.resize((width * height * 16) as usize, 0);
         device.create_texture_with_data(
             queue,
             &descriptor,
@@ -569,9 +569,14 @@ impl Renderer {
                         );
                         words(
                             &mut bytes,
-                            [(samples.len() / 4) as u32, 4, span.colors.len() as u32, 0],
+                            [(samples.len() / 16) as u32, 4, span.values.len() as u32, 0],
                         );
-                        samples.extend_from_slice(span.colors.as_flattened());
+                        for stop in span.stops {
+                            floats(&mut samples, stop.map(|v| f32::from(v) / 255.));
+                        }
+                        for value in &span.values {
+                            floats(&mut samples, [*value, 0., 0., 0.]);
+                        }
                         continue;
                     }
                     floats(&mut bytes, instance.color.map(|v| v as f32 / 255.));

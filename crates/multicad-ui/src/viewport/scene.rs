@@ -691,7 +691,9 @@ pub(crate) struct ForceContour {
     pub axis: usize,
     pub start: f64,
     pub end: f64,
-    pub colors: Vec<[u8; 4]>,
+    /// Relative to the legend endpoints. Clamp only after interpolation.
+    pub values: Vec<f32>,
+    pub stops: [[u8; 4]; 5],
 }
 
 #[derive(Clone)]
@@ -1570,7 +1572,8 @@ impl Scene {
         for (id, path) in &view.display_leaf_paths {
             if let Some(span) = contours.get(path) {
                 if span.axis > 2
-                    || !(2..=128).contains(&span.colors.len())
+                    || !(2..=123).contains(&span.values.len())
+                    || span.values.iter().any(|v| !v.is_finite())
                     || !span.start.is_finite()
                     || !span.end.is_finite()
                     || span.end as f32 <= span.start as f32
