@@ -314,6 +314,14 @@ impl Driver {
             self.pause = 2;
             let (op, arg) = step.split_once(':').ok_or("Invalid step")?;
             match op {
+                "view" => {
+                    let (action, args) = app.registry.parse_line(arg)?;
+                    if !matches!(action, Command::Extension("camera" | "cutaway")) {
+                        return Err("View steps accept camera and cutaway only".into());
+                    }
+                    app.invoke(action, &args, Channel::CommandLine)?;
+                    self.command = Some(action);
+                }
                 "invoke" => {
                     let tool = app
                         .registry

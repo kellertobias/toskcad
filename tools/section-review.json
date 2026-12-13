@@ -1,0 +1,28 @@
+[
+  {
+    "id": "apartment-plan",
+    "mode": "Model",
+    "fixture": "apartment",
+    "steps": [
+      "view:cutaway new 0 0 1200 0 0 -1 Plan height",
+      "view:camera top",
+      "view:camera fit",
+      "view:camera zoom 1.9"
+    ],
+    "expected": ["Section · Plan height"],
+    "bounds": [[-150,-150,-200],[10150,8150,2600]]
+  },
+  {
+    "id": "selective-oblique",
+    "mode": "Model",
+    "fixture": "apartment",
+    "steps": [
+      "view:cutaway new 0 0 900 0.1 0.1 -1 Exterior cut",
+      "view:cutaway only Exterior walls",
+      "view:camera fit",
+      "view:camera zoom 1.8"
+    ],
+    "expected": ["Section · Exterior cut"],
+    "bounds": [[-150,-150,-200],[10150,8150,2600]]
+  }
+]
