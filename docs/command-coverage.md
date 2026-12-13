@@ -1,276 +1,283 @@
 # Command coverage
 
-Generated with `cargo run --locked -p multicad-ui --example command_coverage`. The table lists every registry token and manual topic. The values column records whether the command accepts arguments. A launcher alone does not establish a complete keyboard workflow.
+Generated with `cargo run --locked -p multicad-ui --example command_coverage`. Manual links include prerequisites, examples and the captured field values for that project. The field count covers named editable inputs and choices visible in the example. For conditional fields, current values, toggle state and unlabelled inputs, run `controls` after changing the tool or selection. Use the printed #ID if labels repeat.
 
-| ID | Workspace | Values | Syntax | Selection |
-|---|---|---|---|---|
-| Drawings | Shared | No | `Drawings` |  |
-| Export | Project | No | `Export` |  |
-| Model | Shared | No | `Model` |  |
-| Parameters | Shared | No | `Parameters` |  |
-| Simulation | Shared | No | `Simulation` |  |
-| [abort-sketch](../website/manual.html#feature-abort-sketch) | Shared | No | `abort-sketch` |  |
-| [add-to-library](../website/manual.html#feature-add-to-library) | Project | — | Manual topic | |
-| [align](../website/manual.html#feature-align) | Model | No | `align-body (select one moving object, choose source and target anchors, then Preview and Apply)` | Select one current native Part or Instance. Anchors need exact named face frames, line/circle/plane axes, vertices or explicit datums. |
-| [appearance](../website/manual.html#feature-appearance) | Project | No | `appearance` |  |
-| [apply](../website/manual.html#feature-apply) | Project | No | `apply` |  |
-| [arc](../website/manual.html#feature-arc) | Sketch | Yes | `arc <cx> <cy> <sx> <sy> <ex> <ey> [cw] (mm)` | Open an editable sketch. |
-| [architecture-back](../website/manual.html#feature-architecture-back) | Model | No | `architecture-back` |  |
-| [architecture-electrical](../website/manual.html#feature-architecture-electrical) | Model | No | `architecture-electrical` |  |
-| [architecture-furniture](../website/manual.html#feature-architecture-furniture) | Model | No | `architecture-furniture` |  |
-| [architecture-heating](../website/manual.html#feature-architecture-heating) | Model | No | `architecture-heating` |  |
-| [architecture-landscaping](../website/manual.html#feature-architecture-landscaping) | Model | No | `architecture-landscaping` |  |
-| [architecture-water](../website/manual.html#feature-architecture-water) | Model | No | `architecture-water` |  |
-| [batten](../website/manual.html#feature-batten) | Model | No | `batten` | Requires native modeling, profile stock defined in Project → Materials and no pending edits. Members follow straight sketch lines or point pairs. |
-| [blender](../website/manual.html#feature-blender) | Project | No | `blender` |  |
-| [boolean](../website/manual.html#feature-boolean) | Shared | No | `boolean (choose separate targets and tools in the Inspector, then Preview and Apply)` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. |
-| [boolean-intersect](../website/manual.html#feature-boolean-intersect) | Model | No | `boolean-intersect` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. |
-| [boolean-join](../website/manual.html#feature-boolean-join) | Model | No | `boolean-join` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. |
-| [boolean-subtract](../website/manual.html#feature-boolean-subtract) | Model | No | `boolean-subtract` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. |
-| [box](../website/manual.html#feature-box) | Model | Yes | `box X Y Z WIDTH LENGTH HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. |
-| [cabinet](../website/manual.html#feature-cabinet) | Model | No | `cabinet (set outside width, floor-to-top height, depth and toe clearance, then add individual shelves and choose fixed joinery or System 32 support; Preview and Apply)` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. |
-| camera | Shared | Yes | `camera front\|back\|left\|right\|top\|bottom\|home\|fit\|orbit YAW PITCH\|pan DX DY\|zoom FACTOR` |  |
-| [camera-navigation](../website/manual.html#feature-camera-navigation) | Model | — | Manual topic | |
-| choose | Shared | Yes | `choose MENU = OPTION` |  |
-| [circle](../website/manual.html#feature-circle) | Sketch | Yes | `circle <cx> <cy> <radius> (mm)` | Open an editable sketch. |
-| [circle-three](../website/manual.html#feature-circle-three) | Sketch | Yes | `circle3 <x1> <y1> <x2> <y2> <x3> <y3> (three points on the circle, mm)` | Open an editable sketch. |
-| [circle-two-radius](../website/manual.html#feature-circle-two-radius) | Sketch | Yes | `circle2 <x1> <y1> <x2> <y2> <radius> [right] (two points on the circle; center left of 1→2 unless 'right', mm)` | Open an editable sketch. |
-| [close-project](../website/manual.html#feature-close-project) | Shared | No | `close-project` |  |
-| [command-line](../website/manual.html#feature-command-line) | Model | — | Manual topic | |
-| commands | Shared | Yes | `commands [FILTER]` |  |
-| constrain | Shared | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. |
-| [constraints](../website/manual.html#feature-constraints) | Sketch | — | Manual topic | |
-| [construction](../website/manual.html#feature-construction) | Sketch | No | `construction` |  |
-| controls | Shared | Yes | `controls [FILTER]` |  |
-| [cope](../website/manual.html#feature-cope) | Model | No | `cope (choose miter, butt or cope, the two members and a gap in the Inspector; Preview and Apply)` | Requires native modeling, two weldment members and no pending edits. Cuts are derived from both members; unsupported joints are refused with a reason. |
-| [create-assembly](../website/manual.html#feature-create-assembly) | Shared | No | `Create assembly` |  |
-| [cut-list](../website/manual.html#feature-cut-list) | Model | No | `cut-list` |  |
-| [cylinder](../website/manual.html#feature-cylinder) | Model | Yes | `cylinder X Y Z RADIUS HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. |
-| [delete](../website/manual.html#feature-delete) | Sketch | No | `delete` |  |
-| [dimension](../website/manual.html#feature-dimension) | Sketch | Yes | `dim [VALUE [UNIT]]` | Select a curve in the active sketch. |
-| [discard](../website/manual.html#feature-discard) | Project | No | `discard` |  |
-| [domino](../website/manual.html#feature-domino) | Model | No | `domino (select or click the two mating panels, set the tenon, spacing, mortise depths and fits in the Inspector, then Preview and Apply)` | Requires two rectangular panels where one panel's edge lies flat on the other's face, and no pending edits. Modeled mortises and tenons, not toolpaths or a machine compatibility claim. |
-| [door](../website/manual.html#feature-door) | Model | No | `door / window-tool (click a wall face in the viewport or choose the wall, segment and offset, pick or define a type in the Inspector, then Preview and Apply)` | Requires an existing wall, native modeling and no pending edits. Places one opening of a reusable type at a segment offset; misfitting, top-reaching or overlapping openings are refused. Reopen an existing opening from the same tool to edit or remove it. |
-| [draft](../website/manual.html#feature-draft) | Model | No | `choose explicit source geometry and controls in the Inspector, then Preview and Apply` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. |
-| [draft-arc](../website/manual.html#feature-draft-arc) | Drawings | No | `draft-arc` |  |
-| [draft-circle](../website/manual.html#feature-draft-circle) | Drawings | No | `draft-circle` |  |
-| [draft-dimension](../website/manual.html#feature-draft-dimension) | Drawings | No | `draft-dimension` |  |
-| [draft-hatch](../website/manual.html#feature-draft-hatch) | Drawings | No | `draft-hatch` |  |
-| [draft-line](../website/manual.html#feature-draft-line) | Drawings | No | `draft-line` |  |
-| [drawing-add-view](../website/manual.html#feature-drawing-add-view) | Drawings | No | `drawing-add-view` |  |
-| [drawing-detail](../website/manual.html#feature-drawing-detail) | Drawings | No | `drawing-detail` |  |
-| [drawing-dimension](../website/manual.html#feature-drawing-dimension) | Drawings | No | `drawing-dimension` |  |
-| [drawing-guide](../website/manual.html#feature-drawing-guide) | Model | No | `drawing-guide (choose a floor plan, section or elevation and its view settings)` | Requires native modeling and no pending edits. A floor plan guide needs at least one level. |
-| [drawing-leader](../website/manual.html#feature-drawing-leader) | Drawings | No | `drawing-leader` |  |
-| [drawing-new](../website/manual.html#feature-drawing-new) | Drawings | No | `drawing-new` |  |
-| [drawing-note](../website/manual.html#feature-drawing-note) | Drawings | No | `drawing-note` |  |
-| [drawing-pdf](../website/manual.html#feature-drawing-pdf) | Drawings | No | `drawing-pdf` |  |
-| [drawing-projection](../website/manual.html#feature-drawing-projection) | Drawings | No | `drawing-projection` |  |
-| [drawing-schedule](../website/manual.html#feature-drawing-schedule) | Drawings | No | `drawing-schedule` |  |
-| [drawing-section](../website/manual.html#feature-drawing-section) | Drawings | No | `drawing-section` |  |
-| [drawing-standard-views](../website/manual.html#feature-drawing-standard-views) | Drawings | No | `drawing-standard-views` |  |
-| [drawing-table](../website/manual.html#feature-drawing-table) | Drawings | No | `drawing-table` |  |
-| [drawings](../website/manual.html#feature-drawings) | Drawings | — | Manual topic | |
-| [drill](../website/manual.html#feature-drill) | Model | No | `drill` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. |
-| [duplicate](../website/manual.html#feature-duplicate) | Model | No | `duplicate` |  |
-| [edge-treatment](../website/manual.html#feature-edge-treatment) | Model | No | `edge-treatment (choose Part edges, a Fillet radius or Chamfer distances/angle and explicit adjacent faces, then Preview and Apply)` | Select native edges of one Part definition. Sided Chamfer distances/angles use explicit adjacent face captures. Linked Instances follow the definition. |
-| edit-feature | Shared | Yes | `edit-feature NAME_OR_ID` |  |
-| [equipment](../website/manual.html#feature-equipment) | Model | No | `equipment (choose a catalog preset, set dimensions and floor, then place, Preview and Apply)` | Requires native modeling and no pending edits. Generic apartment equipment uses explicit floor, wall and ceiling references. |
-| [equipment-bathtub](../website/manual.html#feature-equipment-bathtub) | Model | No | `equipment-bathtub` |  |
-| [equipment-ceiling-luminaire](../website/manual.html#feature-equipment-ceiling-luminaire) | Model | No | `equipment-ceiling-luminaire` |  |
-| [equipment-cooker-oven](../website/manual.html#feature-equipment-cooker-oven) | Model | No | `equipment-cooker-oven` |  |
-| [equipment-cooktop](../website/manual.html#feature-equipment-cooktop) | Model | No | `equipment-cooktop` |  |
-| [equipment-data-outlet-rj45](../website/manual.html#feature-equipment-data-outlet-rj45) | Model | No | `equipment-data-outlet-rj45` |  |
-| [equipment-dishwasher](../website/manual.html#feature-equipment-dishwasher) | Model | No | `equipment-dishwasher` |  |
-| [equipment-double-power-outlet-type-f](../website/manual.html#feature-equipment-double-power-outlet-type-f) | Model | No | `equipment-double-power-outlet-type-f` |  |
-| [equipment-dryer](../website/manual.html#feature-equipment-dryer) | Model | No | `equipment-dryer` |  |
-| [equipment-junction-box](../website/manual.html#feature-equipment-junction-box) | Model | No | `equipment-junction-box` |  |
-| [equipment-kitchen-sink](../website/manual.html#feature-equipment-kitchen-sink) | Model | No | `equipment-kitchen-sink` |  |
-| [equipment-lamp-holder-e27](../website/manual.html#feature-equipment-lamp-holder-e27) | Model | No | `equipment-lamp-holder-e27` |  |
-| [equipment-power-outlet-type-f](../website/manual.html#feature-equipment-power-outlet-type-f) | Model | No | `equipment-power-outlet-type-f` |  |
-| [equipment-radiator](../website/manual.html#feature-equipment-radiator) | Model | No | `equipment-radiator` |  |
-| [equipment-refrigerator](../website/manual.html#feature-equipment-refrigerator) | Model | No | `equipment-refrigerator` |  |
-| [equipment-shower](../website/manual.html#feature-equipment-shower) | Model | No | `equipment-shower` |  |
-| [equipment-switch](../website/manual.html#feature-equipment-switch) | Model | No | `equipment-switch` |  |
-| [equipment-toilet](../website/manual.html#feature-equipment-toilet) | Model | No | `equipment-toilet` |  |
-| [equipment-triple-power-outlet-type-f](../website/manual.html#feature-equipment-triple-power-outlet-type-f) | Model | No | `equipment-triple-power-outlet-type-f` |  |
-| [equipment-tv-antenna-outlet](../website/manual.html#feature-equipment-tv-antenna-outlet) | Model | No | `equipment-tv-antenna-outlet` |  |
-| [equipment-wall-luminaire](../website/manual.html#feature-equipment-wall-luminaire) | Model | No | `equipment-wall-luminaire` |  |
-| [equipment-washbasin](../website/manual.html#feature-equipment-washbasin) | Model | No | `equipment-washbasin` |  |
-| [equipment-washing-machine](../website/manual.html#feature-equipment-washing-machine) | Model | No | `equipment-washing-machine` |  |
-| [examples](../website/manual.html#feature-examples) | Shared | No | `examples` |  |
-| [export](../website/manual.html#feature-export) | Export | — | Manual topic | |
-| [export-3mf](../website/manual.html#feature-export-3mf) | Export | — | Manual topic | |
-| [export-cancel](../website/manual.html#feature-export-cancel) | Project | No | `export-cancel` |  |
-| [export-drawing-dxf](../website/manual.html#feature-export-drawing-dxf) | Export | — | Manual topic | |
-| [export-glb](../website/manual.html#feature-export-glb) | Export | — | Manual topic | |
-| [export-obj](../website/manual.html#feature-export-obj) | Export | — | Manual topic | |
-| [export-pdf](../website/manual.html#feature-export-pdf) | Export | — | Manual topic | |
-| [export-planar-dxf](../website/manual.html#feature-export-planar-dxf) | Export | — | Manual topic | |
-| [export-preview](../website/manual.html#feature-export-preview) | Project | No | `export-preview` |  |
-| [export-run](../website/manual.html#feature-export-run) | Project | Yes | `export-run [ABSOLUTE_DIRECTORY]` |  |
-| [export-schedule-csv](../website/manual.html#feature-export-schedule-csv) | Project | Yes | `export-schedule-csv [ABSOLUTE_CSV_PATH]` |  |
-| [export-set](../website/manual.html#feature-export-set) | Project | No | `export-set` |  |
-| [export-set-discard](../website/manual.html#feature-export-set-discard) | Project | No | `export-set-discard` |  |
-| [export-set-save](../website/manual.html#feature-export-set-save) | Project | No | `export-set-save` |  |
-| [export-step](../website/manual.html#feature-export-step) | Export | — | Manual topic | |
-| [export-stl](../website/manual.html#feature-export-stl) | Export | — | Manual topic | |
-| [extrude](../website/manual.html#feature-extrude) | Model | No | `extrude (select closed sketch areas, open the controls, then Preview and Apply)` | Select current closed areas in a sketch and finish pending edits. Native modeling must be available. |
-| [fastener](../website/manual.html#feature-fastener) | Model | No | `fastener` |  |
-| [fdm-bridge](../website/manual.html#feature-fdm-bridge) | Model | No | `fdm-bridge (pick two surface anchors on one or two Parts; set bar width and thickness; Preview and Apply)` | Requires native modeling, a finished Part and no pending edits. Each aid is its own Part; the finished Part is not changed. No slicer, support generation or G-code. |
-| [fdm-support](../website/manual.html#feature-fdm-support) | Model | No | `fdm-support (pick an underside footprint; set footprint size, base and top gap; Preview derives height before Apply)` | Requires native modeling, a finished Part and no pending edits. Each aid is its own Part; the finished Part is not changed. No slicer, support generation or G-code. |
-| [fence](../website/manual.html#feature-fence) | Model | No | `fence (choose or define a post and infill construction, draw the run in the viewport, then Preview and Apply)` | Requires native modeling, project materials and no pending edits. Draw a flat open or closed run; Preview checks each post and infill member. |
-| [finish-curve](../website/manual.html#feature-finish-curve) | Shared | No | `finish-curve` |  |
-| [finish-sketch](../website/manual.html#feature-finish-sketch) | Shared | No | `finish-sketch` |  |
-| [flat](../website/manual.html#feature-flat) | Shared | No | `flat` |  |
-| [floor-slab](../website/manual.html#feature-floor-slab) | Model | No | `floor-slab (choose a level and draw or reuse a room outline)` | Requires native modeling, an existing level and no pending edits. |
-| [gear](../website/manual.html#feature-gear) | Model | No | `gear (choose family, module system, teeth, bore and clearance in the Inspector; Preview and Apply)` | Requires native modeling and no pending edits. Supports unshifted external spur, helical, continuous herringbone and gapped double-helical gears. |
-| [groove](../website/manual.html#feature-groove) | Model | No | `groove` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. |
-| help | Shared | Yes | `help COMMAND` |  |
-| [import](../website/manual.html#feature-import) | Shared | No | `import` |  |
-| [import-artwork](../website/manual.html#feature-import-artwork) | Shared | No | `import-artwork` |  |
-| [import-kicad](../website/manual.html#feature-import-kicad) | Shared | No | `import-kicad` |  |
-| [import-source](../website/manual.html#feature-import-source) | Shared | No | `import-source` |  |
-| [import-step](../website/manual.html#feature-import-step) | Shared | No | `import-step` |  |
-| [import-update](../website/manual.html#feature-import-update) | Shared | No | `import-update` |  |
-| [interference](../website/manual.html#feature-interference) | Simulation | No | `Interference / Clearance` |  |
-| [intersect-reference](../website/manual.html#feature-intersect-reference) | Sketch | No | `intersect-reference` |  |
-| [joint](../website/manual.html#feature-joint) | Model | No | `joint (select battens or choose panel pairs in the Inspector, choose an applicable joint, then Preview and Apply)` | Requires solid rectangular battens or compatible rectangular panel pairs, native modeling, and no pending edits. |
-| [joint-motion](../website/manual.html#feature-joint-motion) | Simulation | No | `Joint motion` |  |
-| [level](../website/manual.html#feature-level) | Model | No | `level (create or edit a level and its elevation, height and slab thickness)` | Requires native modeling and no pending edits. Editing a level rebuilds its hosted geometry. |
-| [library](../website/manual.html#feature-library) | Model | No | `library` |  |
-| [line](../website/manual.html#feature-line) | Sketch | Yes | `line <x1> <y1> <x2> <y2> (mm)` | Open an editable sketch. |
-| list | Shared | Yes | `list projects\|sketches\|parts\|instances\|features\|entities\|constraints\|faces\|edges\|vertices [OWNER]` |  |
-| [loft](../website/manual.html#feature-loft) | Model | No | `choose explicit source geometry and controls in the Inspector, then Preview and Apply` | Choose current closed sketch profiles and an explicitly ordered path or section list. Native Preview validates the resulting solid. |
-| [machining](../website/manual.html#feature-machining) | Model | No | `machining (choose a machining operation on a panel, or Drill on a solid rectangular batten, pick the face, then Preview and Apply)` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. |
-| [materials](../website/manual.html#feature-materials) | Shared | No | `materials` |  |
-| [mcp](../website/manual.html#feature-mcp) | Model | — | Manual topic | |
-| [mcp-history](../website/manual.html#feature-mcp-history) | Model | — | Manual topic | |
-| [measure](../website/manual.html#feature-measure) | Shared | No | `measure` |  |
-| [mechanical-part](../website/manual.html#feature-mechanical-part) | Model | No | `mechanical-part (choose a hardware family, configure dimensions, then Preview and Apply)` | Requires native modeling and no pending edits. Supports washers, hex nuts, machine screws, wood screw envelopes and bearing mounting envelopes. |
-| [model](../website/manual.html#feature-model) | Model | — | Manual topic | |
-| [model-circular-pattern](../website/manual.html#feature-model-circular-pattern) | Model | No | `choose explicit source geometry and controls in the Inspector, then Preview and Apply` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. |
-| [model-linear-pattern](../website/manual.html#feature-model-linear-pattern) | Model | No | `choose explicit source geometry and controls in the Inspector, then Preview and Apply` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. |
-| [model-mirror](../website/manual.html#feature-model-mirror) | Model | No | `choose explicit source geometry and controls in the Inspector, then Preview and Apply` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. |
-| [model-tree](../website/manual.html#feature-model-tree) | Model | — | Manual topic | |
-| [motion](../website/manual.html#feature-motion) | Model | — | Manual topic | |
-| [motion-range](../website/manual.html#feature-motion-range) | Simulation | No | `Sample motion range` |  |
-| [move](../website/manual.html#feature-move) | Model | No | `place / placed-copy (select Parts or Instances, set world translation and pivot/axis, then Preview and Apply)` | Select 1–128 current native Parts or Instances and finish pending edits. Placement changes use one native-validated transaction. |
-| [named-pose](../website/manual.html#feature-named-pose) | Simulation | No | `Named pose` |  |
-| [new](../website/manual.html#feature-new) | Shared | No | `new` |  |
-| [new-appearance](../website/manual.html#feature-new-appearance) | Project | No | `new-appearance` |  |
-| [new-hatch](../website/manual.html#feature-new-hatch) | Project | No | `new-hatch` |  |
-| [new-material](../website/manual.html#feature-new-material) | Project | No | `new-material` |  |
-| [new-panel-stock](../website/manual.html#feature-new-panel-stock) | Project | No | `new-panel-stock` |  |
-| [new-print-stock](../website/manual.html#feature-new-print-stock) | Project | No | `new-print-stock` |  |
-| [new-profile-stock](../website/manual.html#feature-new-profile-stock) | Project | No | `new-profile-stock` |  |
-| [new-sheet-stock](../website/manual.html#feature-new-sheet-stock) | Project | No | `new-sheet-stock` |  |
-| [new-sketch](../website/manual.html#feature-new-sketch) | Shared | Yes | `new-sketch [xy\|xz\|yz]` |  |
-| [new-window](../website/manual.html#feature-new-window) | Shared | No | `new-window` |  |
-| [open](../website/manual.html#feature-open) | Shared | No | `open` |  |
-| open-sketch | Shared | Yes | `open-sketch NAME_OR_ID` |  |
-| [page-apply](../website/manual.html#feature-page-apply) | Drawings | No | `page-apply` |  |
-| [page-discard](../website/manual.html#feature-page-discard) | Drawings | No | `page-discard` |  |
-| [page-duplicate](../website/manual.html#feature-page-duplicate) | Drawings | No | `page-duplicate` |  |
-| [page-earlier](../website/manual.html#feature-page-earlier) | Drawings | No | `page-earlier` |  |
-| [page-later](../website/manual.html#feature-page-later) | Drawings | No | `page-later` |  |
-| [page-remove](../website/manual.html#feature-page-remove) | Drawings | No | `page-remove` |  |
-| [page-setup](../website/manual.html#feature-page-setup) | Drawings | No | `page-setup` |  |
-| [panel](../website/manual.html#feature-panel) | Model | No | `panel (build a carcass from an envelope or place a rectangular panel from panel stock in the Inspector, then Preview and Apply)` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. |
-| [paneling](../website/manual.html#feature-paneling) | Model | No | `paneling (choose panel stock, enter the wall size, preview and apply)` | Choose panel stock and enter the area to cover. Preview checks where panels meet before Apply. |
-| [paneling-existing](../website/manual.html#feature-paneling-existing) | Model | No | `paneling-existing (select a panel, then edit its stock layout in 2D)` | Define or edit the stock layout of an existing panel. |
-| paper | Shared | Yes | `paper X Y [NOTE TEXT] \| finish \| cancel` |  |
-| [parameter](../website/manual.html#feature-parameter) | Shared | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  |
-| [parameters](../website/manual.html#feature-parameters) | Project | — | Manual topic | |
-| path | Shared | Yes | `path X1 Y1 X2 Y2 ... [closed]` |  |
-| [pedestal](../website/manual.html#feature-pedestal) | Model | No | `pedestal (choose a level, enter rectangle dimensions or pick a closed sketch outline, then Preview and Apply)` | Requires native modeling, an existing level and no pending edits. |
-| pick | Shared | Yes | `pick part\|instance\|sketch\|curve\|point\|constraint NAME_OR_ID [, MORE] or face\|edge\|vertex OWNER ORDINAL[,ORDINAL] or mixed point:1,point:2,curve:3` |  |
-| [place-component](../website/manual.html#feature-place-component) | Shared | No | `Place component` |  |
-| [place-from-file](../website/manual.html#feature-place-from-file) | Model | No | `place-from-file` |  |
-| [place-hardware](../website/manual.html#feature-place-hardware) | Model | No | `place-hardware` |  |
-| [place-project](../website/manual.html#feature-place-project) | Model | No | `place-project` |  |
-| [placed-copy](../website/manual.html#feature-placed-copy) | Shared | No | `place / placed-copy (select Parts or Instances, set world translation and pivot/axis, then Preview and Apply)` | Select 1–128 current native Parts or Instances and finish pending edits. Placement changes use one native-validated transaction. |
-| [plant](../website/manual.html#feature-plant) | Model | No | `plant (choose tree or shrub, click the garden plane, configure height/spread, Preview and Apply)` | Requires native modeling and no pending edits. Place a generic tree or shrub graphically, using one retained source for 3D context and authored plan footprints. |
-| [pocket](../website/manual.html#feature-pocket) | Model | No | `pocket` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. |
-| [polyline](../website/manual.html#feature-polyline) | Sketch | Yes | `polyline <x1> <y1> <x2> <y2> ... [closed] (mm)` | Open an editable sketch. |
-| press | Shared | Yes | `press LABEL_OR_#ID` |  |
-| [preview](../website/manual.html#feature-preview) | Project | No | `preview` |  |
-| [print-cancel](../website/manual.html#feature-print-cancel) | Project | No | `print-cancel` |  |
-| [print-plate](../website/manual.html#feature-print-plate) | Project | No | `print-plate` |  |
-| [print-preview](../website/manual.html#feature-print-preview) | Project | No | `print-preview` |  |
-| [print-write](../website/manual.html#feature-print-write) | Project | No | `print-write` |  |
-| [profile-connection](../website/manual.html#feature-profile-connection) | Model | No | `profile-connection (choose connector family and two supported profile sites; Preview and Apply)` | Requires current native item Line 8 40 × 40 members. The connector and required hardware must match the selected grooves or end. |
-| [project-metadata](../website/manual.html#feature-project-metadata) | Project | — | Manual topic | |
-| [project-reference](../website/manual.html#feature-project-reference) | Sketch | No | `project-reference` |  |
-| [quick-3mf](../website/manual.html#feature-quick-3mf) | Export | — | Manual topic | |
-| [recover-projects](../website/manual.html#feature-recover-projects) | Shared | No | `recover-projects` |  |
-| [recovery-snapshot](../website/manual.html#feature-recovery-snapshot) | Shared | No | `recovery-snapshot` |  |
-| [rectangle](../website/manual.html#feature-rectangle) | Sketch | Yes | `rect <x1> <y1> <x2> <y2> (mm)` | Open an editable sketch. |
-| [rectangle-center](../website/manual.html#feature-rectangle-center) | Sketch | Yes | `rect-center <cx> <cy> <corner-x> <corner-y> (mm)` | Open an editable sketch. |
-| [rectangle-center-two](../website/manual.html#feature-rectangle-center-two) | Sketch | Yes | `rect-center2 <cx> <cy> <corner-x> <corner-y> <toward-x> <toward-y> (second corner at the same distance from the center, mm)` | Open an editable sketch. |
-| [rectangle-three](../website/manual.html#feature-rectangle-three) | Sketch | Yes | `rect3 <x1> <y1> <x2> <y2> <hx> <hy> (first edge, then a point setting the height, mm)` | Open an editable sketch. |
-| [redo](../website/manual.html#feature-redo) | Project | No | `redo` |  |
-| [relationship](../website/manual.html#feature-relationship) | Simulation | No | `Relationship` |  |
-| [render-view](../website/manual.html#feature-render-view) | Project | No | `render-view` |  |
-| [revolve](../website/manual.html#feature-revolve) | Model | No | `revolve (select closed sketch areas, choose an axis in the Inspector, then Preview and Apply)` | Select current closed areas in a sketch and finish pending edits. Native modeling must be available. |
-| [save](../website/manual.html#feature-save) | Shared | No | `save` |  |
-| [save-as](../website/manual.html#feature-save-as) | Shared | No | `save-as` |  |
-| [scale](../website/manual.html#feature-scale) | Model | No | `scale (select Parts or Instances, set positive factors and a pivot, then drag or Preview and Apply)` | Select current native Parts or Instances and finish pending edits. Positive scale factors change exact geometry; an Instance selection affects only that occurrence. |
-| [screw-connection](../website/manual.html#feature-screw-connection) | Model | No | `screw-connection (choose mode, hardware stack and real receiving faces; Preview and Apply once)` | Requires current native receiving geometry and complete source-specific hardware/installation inputs; no guessed usable thread or wood point. |
-| [service-envelope](../website/manual.html#feature-service-envelope) | Model | No | `service-envelope (choose a Part or Instance and set its clearances)` | Requires an existing Part or Instance, native modeling and no pending edits. |
-| set | Shared | Yes | `set FIELD = VALUE` |  |
-| [settings](../website/manual.html#feature-settings) | Shared | No | `settings` |  |
-| [sheet](../website/manual.html#feature-sheet) | Model | No | `sheet (choose sheet stock, enter dimensions or start with a selected closed sketch area, then Preview and Apply. For a rectangular base, use Add flange afterward.)` | Create a flat sheet from dimensions or a selected closed sketch area. Requires native modeling, sheet stock from Project → Materials and no pending edits. |
-| [sheet-flange](../website/manual.html#feature-sheet-flange) | Model | No | `sheet-flange` |  |
-| [sheet-page](../website/manual.html#feature-sheet-page) | Drawings | No | `sheet-page` |  |
-| [shell](../website/manual.html#feature-shell) | Model | No | `choose explicit source geometry and controls in the Inspector, then Preview and Apply` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. |
-| [shortcuts](../website/manual.html#feature-shortcuts) | Shared | No | `shortcuts` |  |
-| [sketch-angle](../website/manual.html#feature-sketch-angle) | Sketch | — | Manual topic | |
-| [sketch-chamfer](../website/manual.html#feature-sketch-chamfer) | Sketch | No | `sketch-chamfer: set the setback in the Inspector, then click a corner shared by two lines or arcs` | Open an editable sketch. |
-| [sketch-circular-pattern](../website/manual.html#feature-sketch-circular-pattern) | Sketch | No | `Usage: sketch-circular-pattern (opens Circular pattern controls; enter values in the Inspector, then Preview)` | Open an editable sketch. |
-| [sketch-coincident](../website/manual.html#feature-sketch-coincident) | Sketch | — | Manual topic | |
-| [sketch-diameter](../website/manual.html#feature-sketch-diameter) | Sketch | — | Manual topic | |
-| [sketch-distance](../website/manual.html#feature-sketch-distance) | Sketch | — | Manual topic | |
-| [sketch-equal](../website/manual.html#feature-sketch-equal) | Sketch | — | Manual topic | |
-| [sketch-extend](../website/manual.html#feature-sketch-extend) | Sketch | No | `Usage: sketch-extend (opens Extend controls; enter values in the Inspector, then Preview)` | Open an editable sketch. |
-| [sketch-fillet](../website/manual.html#feature-sketch-fillet) | Sketch | No | `sketch-fillet: set the radius in the Inspector, then click a corner shared by two lines or arcs` | Open an editable sketch. |
-| [sketch-fix](../website/manual.html#feature-sketch-fix) | Sketch | — | Manual topic | |
-| [sketch-horizontal](../website/manual.html#feature-sketch-horizontal) | Sketch | — | Manual topic | |
-| [sketch-length](../website/manual.html#feature-sketch-length) | Sketch | — | Manual topic | |
-| [sketch-linear-pattern](../website/manual.html#feature-sketch-linear-pattern) | Sketch | No | `Usage: sketch-linear-pattern (opens Linear pattern controls; enter values in the Inspector, then Preview)` | Open an editable sketch. |
-| [sketch-mirror](../website/manual.html#feature-sketch-mirror) | Sketch | No | `Usage: sketch-mirror (opens Mirror controls; enter values in the Inspector, then Preview)` | Open an editable sketch. |
-| [sketch-move](../website/manual.html#feature-sketch-move) | Sketch | No | `Usage: sketch-move (opens Move controls; enter values in the Inspector, then Preview)` | Open an editable sketch. |
-| [sketch-parallel](../website/manual.html#feature-sketch-parallel) | Sketch | — | Manual topic | |
-| [sketch-perpendicular](../website/manual.html#feature-sketch-perpendicular) | Sketch | — | Manual topic | |
-| [sketch-radius](../website/manual.html#feature-sketch-radius) | Sketch | — | Manual topic | |
-| [sketch-rotate](../website/manual.html#feature-sketch-rotate) | Sketch | No | `Usage: sketch-rotate (opens Rotate controls; enter values in the Inspector, then Preview)` | Open an editable sketch. |
-| [sketch-select](../website/manual.html#feature-sketch-select) | Sketch | No | `sketch-select` |  |
-| [sketch-symmetric](../website/manual.html#feature-sketch-symmetric) | Sketch | — | Manual topic | |
-| [sketch-tangent](../website/manual.html#feature-sketch-tangent) | Sketch | — | Manual topic | |
-| [sketch-text](../website/manual.html#feature-sketch-text) | Sketch | No | `text: set the string, font, size, anchor and alignment in the Inspector, then click the anchor position` | Open an editable sketch. |
-| [sketch-trim](../website/manual.html#feature-sketch-trim) | Sketch | No | `Usage: sketch-trim (opens Trim controls; enter values in the Inspector, then Preview)` | Open an editable sketch. |
-| [sketch-vertical](../website/manual.html#feature-sketch-vertical) | Sketch | — | Manual topic | |
-| [sphere](../website/manual.html#feature-sphere) | Model | Yes | `sphere X Y Z RADIUS [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. |
-| [spline](../website/manual.html#feature-spline) | Sketch | Yes | `spline <x1> <y1> ... <x4> <y4> ... [closed] (cubic control poles, mm)` | Open an editable sketch. |
-| [split](../website/manual.html#feature-split) | Model | No | `split (select Targets and a separate model or plane in Splitting tool; Enter changes field, then executes after validation)` | Choose one or more body targets and one separate plane or closed model. Finish pending edits first. Both resulting sides must be nonempty and connected. |
-| [stairs](../website/manual.html#feature-stairs) | Model | No | `stairs (choose a level, rise, run, width and risers; Preview and Apply)` | Requires native modeling, an existing level and no pending edits. |
-| [surface-structure](../website/manual.html#feature-surface-structure) | Model | No | `surface-structure (pick planar faces, choose a pattern or import a grayscale PNG, then Preview and Apply)` | Requires up to four named planar faces of one current Part and native modeling. |
-| [sweep](../website/manual.html#feature-sweep) | Model | No | `choose explicit source geometry and controls in the Inspector, then Preview and Apply` | Choose current closed sketch profiles and an explicitly ordered path or section list. Native Preview validates the resulting solid. |
-| [symbol](../website/manual.html#feature-symbol) | Model | No | `symbol` |  |
-| [system32](../website/manual.html#feature-system32) | Model | No | `system32 (select cabinet sides or click their inside faces, set rows, pitch, limits, diameter and depth in the Inspector, then Preview and Apply)` | Requires rectangular panels and no pending edits. Rows are blind holes on each panel's inside face; settings are project choices, not a hardware compatibility claim. |
-| [text](../website/manual.html#feature-text) | Drawings | — | Manual topic | |
-| [thread](../website/manual.html#feature-thread) | Model | No | `thread (choose a sourced or explicit custom profile, pitch, starts, representation and receiving Part in the Inspector; Preview and Apply)` | Requires native modeling and no pending edits. Receiving cuts need a complete matching cylinder/cone or sufficient internal wall; a new shaft does not require a sketch. |
-| [transfer](../website/manual.html#feature-transfer) | Model | No | `transfer` |  |
-| [tube](../website/manual.html#feature-tube) | Model | No | `tube (choose profile stock, then a sketch whose lines become members or two points, and the section placement in the Inspector; Preview and Apply)` | Requires native modeling, profile stock defined in Project → Materials and no pending edits. Members follow straight sketch lines or point pairs. |
-| [undo](../website/manual.html#feature-undo) | Project | No | `undo` |  |
-| use-project | Shared | Yes | `use-project NAME_OR_ID` |  |
-| [vertical-cutout](../website/manual.html#feature-vertical-cutout) | Model | No | `vertical-cutout (click a wall face or choose the wall, segment and offset, set the width and through or chase depth, then Preview and Apply)` | Requires an existing wall or floor slab, native modeling and no pending edits. Choose what it cuts: the full wall height, through the wall or as a chase from one face, and/or the floor slabs under it on a range of levels (shafts, floor penetrations). Cutouts that would split the wall or cross a slab edge are refused. |
-| viewport-png | Shared | No | `viewport-png` |  |
-| [wall](../website/manual.html#feature-wall) | Model | No | `wall (choose a construction and route, then Preview and Apply. Use the dedicated Door and Window tools to place openings.)` | Requires native modeling and no pending edits. Wall and opening types are created with the wall or reused from the project. |
-| [weld-joint](../website/manual.html#feature-weld-joint) | Model | No | `weld (attach a weld to a member connection with mark, symbol, size, process and notes)` | Requires native modeling, a member connection and no pending edits. Welds and sequences are documentation, not welding procedures or calculations. |
-| [weld-list](../website/manual.html#feature-weld-list) | Model | No | `weld-list (review the suggested order and drag weld rows to reorder)` | Open the saved or suggested weld order for the current model. |
-| [window-tool](../website/manual.html#feature-window-tool) | Model | No | `door / window-tool (click a wall face in the viewport or choose the wall, segment and offset, pick or define a type in the Inspector, then Preview and Apply)` | Requires an existing wall, native modeling and no pending edits. Places one opening of a reusable type at a segment offset; misfitting, top-reaching or overlapping openings are refused. Reopen an existing opening from the same tool to edit or remove it. |
-| [wood-box](../website/manual.html#feature-wood-box) | Model | No | `wood-box (choose panel stock, outside dimensions and individual faces; Preview and Apply)` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. |
-| [wood-cabinet](../website/manual.html#feature-wood-cabinet) | Model | No | `cabinet (set outside width, floor-to-top height, depth and toe clearance, then add individual shelves and choose fixed joinery or System 32 support; Preview and Apply)` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. |
-| [wood-joint](../website/manual.html#feature-wood-joint) | Model | No | `joint (select battens or choose panel pairs in the Inspector, choose an applicable joint, then Preview and Apply)` | Requires solid rectangular battens or compatible rectangular panel pairs, native modeling, and no pending edits. |
-| [wood-screw-pilot](../website/manual.html#feature-wood-screw-pilot) | Model | No | `wood-screw-pilot` | Requires current native receiving geometry and complete source-specific hardware/installation inputs; no guessed usable thread or wood point. |
+A direct argument is a value supplied on the command itself. Forms also accept subsequent `set FIELD = VALUE`, `choose MENU = OPTION` and `press LABEL` commands. Check `preview` before `apply` or `discard`. Commands that commit immediately are identified in the manual. A registered command or a captured field alone does not establish a successful transaction.
+
+To refresh the inventory, run `cargo run --locked -p multicad-ui --example project_shell_review -- tools/manual-recipes.json AUDIT_DIR --command-audit` from the repository root, then `node tools/command-guide.mjs AUDIT_DIR` before regenerating this table. The replay runs registry invocations on the command channel. It also uses setup fixtures, view selections and UI actions.
+
+| ID | Workspace | Direct arguments | Syntax | Selection | Manual example | Fields |
+|---|---|---|---|---|---|---|
+| Drawings | Shared | No | `Drawings` |  |  | 0 |
+| Export | Project | No | `Export` |  |  | 0 |
+| Model | Shared | No | `Model` |  |  | 0 |
+| Parameters | Shared | No | `Parameters` |  |  | 0 |
+| Simulation | Shared | No | `Simulation` |  |  | 0 |
+| [abort-sketch](../website/manual.html#feature-abort-sketch) | Sketch | No | `abort-sketch` |  | `abort-sketch` | 0 |
+| [add-to-library](../website/manual.html#feature-add-to-library) | Project | No | `add-to-library` |  | `add-to-library` | 0 |
+| [align](../website/manual.html#feature-align) | Model | No | `align · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select one current native Part or Instance. Anchors need exact named face frames, line/circle/plane axes, vertices or explicit datums. | `align` | 6 |
+| [appearance](../website/manual.html#feature-appearance) | Model | No | `appearance` |  | `appearance` | 1 |
+| [apply](../website/manual.html#feature-apply) | Project | No | `apply` |  | `apply` | 0 |
+| [arc](../website/manual.html#feature-arc) | Sketch | Yes | `arc <cx> <cy> <sx> <sy> <ex> <ey> [cw] (mm)` | Open an editable sketch. | `arc 0 0 10 0 0 10` | 0 |
+| [architecture-back](../website/manual.html#feature-architecture-back) | Model | No | `architecture-back` |  | `architecture-back` | 0 |
+| [architecture-electrical](../website/manual.html#feature-architecture-electrical) | Model | No | `architecture-electrical` |  | `architecture-electrical` | 0 |
+| [architecture-furniture](../website/manual.html#feature-architecture-furniture) | Model | No | `architecture-furniture` |  | `architecture-furniture` | 0 |
+| [architecture-heating](../website/manual.html#feature-architecture-heating) | Model | No | `architecture-heating` |  | `architecture-heating` | 0 |
+| [architecture-landscaping](../website/manual.html#feature-architecture-landscaping) | Model | No | `architecture-landscaping` |  | `architecture-landscaping` | 0 |
+| [architecture-water](../website/manual.html#feature-architecture-water) | Model | No | `architecture-water` |  | `architecture-water` | 0 |
+| at | Shared | Yes | `at X Y \| wall SEGMENT OFFSET_MM` |  |  | 0 |
+| [batten](../website/manual.html#feature-batten) | Model | No | `batten · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, profile stock defined in Project → Materials and no pending edits. Members follow straight sketch lines or point pairs. | `batten` | 6 |
+| [blender](../website/manual.html#feature-blender) | Project | No | `blender` |  | `blender` | 0 |
+| [boolean](../website/manual.html#feature-boolean) | Model | No | `boolean · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. | `boolean` | 3 |
+| [boolean-intersect](../website/manual.html#feature-boolean-intersect) | Model | No | `boolean-intersect · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. | `boolean-intersect` | 2 |
+| [boolean-join](../website/manual.html#feature-boolean-join) | Model | No | `boolean-join · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. | `boolean-join` | 2 |
+| [boolean-subtract](../website/manual.html#feature-boolean-subtract) | Model | No | `boolean-subtract · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. | `boolean-subtract` | 2 |
+| [box](../website/manual.html#feature-box) | Model | Yes | `box X Y Z WIDTH LENGTH HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. | `box 1 2 3 4 5 6 xy 90deg cm` | 8 |
+| [cabinet](../website/manual.html#feature-cabinet) | Model | No | `cabinet · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. | `cabinet` | 11 |
+| camera | Shared | Yes | `camera front\|back\|left\|right\|top\|bottom\|home\|fit\|orbit YAW PITCH\|pan DX DY\|zoom FACTOR` |  |  | 0 |
+| [camera-navigation](../website/manual.html#feature-camera-navigation) | Model | Yes | `camera front\|back\|left\|right\|top\|bottom\|home\|fit\|orbit YAW PITCH\|pan DX DY\|zoom FACTOR` |  | `camera top` | 0 |
+| choose | Shared | Yes | `choose MENU = OPTION` |  |  | 0 |
+| [circle](../website/manual.html#feature-circle) | Sketch | Yes | `circle <cx> <cy> <radius> (mm)` | Open an editable sketch. | `circle 60 65 6.1` | 0 |
+| [circle-three](../website/manual.html#feature-circle-three) | Sketch | Yes | `circle3 <x1> <y1> <x2> <y2> <x3> <y3> (three points on the circle, mm)` | Open an editable sketch. | `circle3 0 0 10 10 20 0` | 0 |
+| [circle-two-radius](../website/manual.html#feature-circle-two-radius) | Sketch | Yes | `circle2 <x1> <y1> <x2> <y2> <radius> [right] (two points on the circle; center left of 1→2 unless 'right', mm)` | Open an editable sketch. | `circle2 0 0 20 0 15` | 0 |
+| [close-project](../website/manual.html#feature-close-project) | Project | No | `close-project` |  | `close-project` | 0 |
+| [command-line](../website/manual.html#feature-command-line) | Model | Yes | `commands [FILTER]` |  | `commands box` | 0 |
+| commands | Shared | Yes | `commands [FILTER]` |  |  | 0 |
+| constrain | Shared | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. |  | 0 |
+| [constraints](../website/manual.html#feature-constraints) | Sketch | Yes | `list projects\|snaps\|sketches\|parts\|instances\|features\|entities\|constraints\|faces\|edges\|vertices [OWNER]` |  | `list constraints` | 1 |
+| [construction](../website/manual.html#feature-construction) | Sketch | No | `construction` |  | `construction` | 0 |
+| controls | Shared | Yes | `controls [FILTER]` |  |  | 0 |
+| [cope](../website/manual.html#feature-cope) | Model | No | `cope · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, two weldment members and no pending edits. Cuts are derived from both members; unsupported joints are refused with a reason. | `cope` | 3 |
+| [create-assembly](../website/manual.html#feature-create-assembly) | Simulation | No | `create-assembly · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `create-assembly` | 1 |
+| [cut-list](../website/manual.html#feature-cut-list) | Model | No | `cut-list` |  | `cut-list` | 0 |
+| [cylinder](../website/manual.html#feature-cylinder) | Model | Yes | `cylinder X Y Z RADIUS HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. | `cylinder 10mm 0 0 1 2 yz in` | 7 |
+| [delete](../website/manual.html#feature-delete) | Sketch | No | `delete` |  | `delete` | 3 |
+| [dimension](../website/manual.html#feature-dimension) | Sketch | Yes | `dim [VALUE [UNIT]]` | Select a curve in the active sketch. | `dim 25 mm` | 1 |
+| [discard](../website/manual.html#feature-discard) | Project | No | `discard` |  | `discard` | 0 |
+| [domino](../website/manual.html#feature-domino) | Model | No | `domino · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires two rectangular panels where one panel's edge lies flat on the other's face, and no pending edits. Modeled mortises and tenons, not toolpaths or a machine compatibility claim. | `domino` | 13 |
+| [door](../website/manual.html#feature-door) | Model | No | `door · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires an existing wall, native modeling and no pending edits. Places one opening of a reusable type at a segment offset; misfitting, top-reaching or overlapping openings are refused. Reopen an existing opening from the same tool to edit or remove it. | `door` | 7 |
+| [draft](../website/manual.html#feature-draft) | Model | No | `draft · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. | `draft` | 7 |
+| [draft-arc](../website/manual.html#feature-draft-arc) | Drawings | No | `draft-arc` |  | `draft-arc` | 0 |
+| [draft-circle](../website/manual.html#feature-draft-circle) | Drawings | No | `draft-circle` |  | `draft-circle` | 0 |
+| [draft-dimension](../website/manual.html#feature-draft-dimension) | Drawings | No | `draft-dimension` |  | `draft-dimension` | 0 |
+| [draft-hatch](../website/manual.html#feature-draft-hatch) | Drawings | No | `draft-hatch` |  | `draft-hatch` | 0 |
+| [draft-line](../website/manual.html#feature-draft-line) | Drawings | No | `draft-line` |  | `draft-line` | 0 |
+| [drawing-add-view](../website/manual.html#feature-drawing-add-view) | Drawings | No | `drawing-add-view` |  | `drawing-add-view` | 1 |
+| [drawing-detail](../website/manual.html#feature-drawing-detail) | Drawings | No | `drawing-detail` |  | `drawing-detail` | 6 |
+| [drawing-dimension](../website/manual.html#feature-drawing-dimension) | Drawings | No | `drawing-dimension` |  | `drawing-dimension` | 0 |
+| [drawing-guide](../website/manual.html#feature-drawing-guide) | Model | No | `drawing-guide · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. A floor plan guide needs at least one level. | `drawing-guide` | 4 |
+| [drawing-leader](../website/manual.html#feature-drawing-leader) | Drawings | No | `drawing-leader` |  | `drawing-leader` | 0 |
+| [drawing-new](../website/manual.html#feature-drawing-new) | Drawings | No | `drawing-new` |  | `drawing-new` | 0 |
+| [drawing-note](../website/manual.html#feature-drawing-note) | Drawings | No | `drawing-note` |  | `drawing-note` | 0 |
+| [drawing-pdf](../website/manual.html#feature-drawing-pdf) | Drawings | No | `drawing-pdf` |  | `drawing-pdf` | 0 |
+| [drawing-projection](../website/manual.html#feature-drawing-projection) | Drawings | No | `drawing-projection` |  | `drawing-projection` | 6 |
+| [drawing-schedule](../website/manual.html#feature-drawing-schedule) | Drawings | No | `drawing-schedule` |  | `drawing-schedule` | 1 |
+| [drawing-section](../website/manual.html#feature-drawing-section) | Drawings | No | `drawing-section` |  | `drawing-section` | 7 |
+| [drawing-standard-views](../website/manual.html#feature-drawing-standard-views) | Drawings | No | `drawing-standard-views` |  | `drawing-standard-views` | 6 |
+| [drawing-table](../website/manual.html#feature-drawing-table) | Drawings | No | `drawing-table` |  | `drawing-table` | 0 |
+| [drawings](../website/manual.html#feature-drawings) | Drawings | No | `Drawings` |  | `drawings` | 0 |
+| [drill](../website/manual.html#feature-drill) | Model | No | `drill · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. | `drill` | 6 |
+| [duplicate](../website/manual.html#feature-duplicate) | Model | No | `duplicate` |  | `duplicate` | 0 |
+| [edge-treatment](../website/manual.html#feature-edge-treatment) | Model | No | `edge-treatment · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select native edges of one Part definition. Sided Chamfer distances/angles use explicit adjacent face captures. Linked Instances follow the definition. | `edge-treatment` | 1 |
+| edit-feature | Shared | Yes | `edit-feature NAME_OR_ID` |  |  | 0 |
+| [equipment](../website/manual.html#feature-equipment) | Model | No | `equipment · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Generic apartment equipment uses explicit floor, wall and ceiling references. | `equipment` | 0 |
+| [equipment-bathtub](../website/manual.html#feature-equipment-bathtub) | Model | No | `equipment-bathtub · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-bathtub` | 5 |
+| [equipment-ceiling-luminaire](../website/manual.html#feature-equipment-ceiling-luminaire) | Model | No | `equipment-ceiling-luminaire · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-ceiling-luminaire` | 5 |
+| [equipment-cooker-oven](../website/manual.html#feature-equipment-cooker-oven) | Model | No | `equipment-cooker-oven · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-cooker-oven` | 5 |
+| [equipment-cooktop](../website/manual.html#feature-equipment-cooktop) | Model | No | `equipment-cooktop · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-cooktop` | 5 |
+| [equipment-data-outlet-rj45](../website/manual.html#feature-equipment-data-outlet-rj45) | Model | No | `equipment-data-outlet-rj45 · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-data-outlet-rj45` | 6 |
+| [equipment-dishwasher](../website/manual.html#feature-equipment-dishwasher) | Model | No | `equipment-dishwasher · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-dishwasher` | 5 |
+| [equipment-double-power-outlet-type-f](../website/manual.html#feature-equipment-double-power-outlet-type-f) | Model | No | `equipment-double-power-outlet-type-f · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-double-power-outlet-type-f` | 6 |
+| [equipment-dryer](../website/manual.html#feature-equipment-dryer) | Model | No | `equipment-dryer · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-dryer` | 5 |
+| [equipment-junction-box](../website/manual.html#feature-equipment-junction-box) | Model | No | `equipment-junction-box · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-junction-box` | 6 |
+| [equipment-kitchen-sink](../website/manual.html#feature-equipment-kitchen-sink) | Model | No | `equipment-kitchen-sink · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-kitchen-sink` | 5 |
+| [equipment-lamp-holder-e27](../website/manual.html#feature-equipment-lamp-holder-e27) | Model | No | `equipment-lamp-holder-e27 · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-lamp-holder-e27` | 5 |
+| [equipment-power-outlet-type-f](../website/manual.html#feature-equipment-power-outlet-type-f) | Model | No | `equipment-power-outlet-type-f · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-power-outlet-type-f` | 6 |
+| [equipment-radiator](../website/manual.html#feature-equipment-radiator) | Model | No | `equipment-radiator · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-radiator` | 6 |
+| [equipment-refrigerator](../website/manual.html#feature-equipment-refrigerator) | Model | No | `equipment-refrigerator · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-refrigerator` | 5 |
+| [equipment-shower](../website/manual.html#feature-equipment-shower) | Model | No | `equipment-shower · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-shower` | 5 |
+| [equipment-switch](../website/manual.html#feature-equipment-switch) | Model | No | `equipment-switch · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-switch` | 6 |
+| [equipment-toilet](../website/manual.html#feature-equipment-toilet) | Model | No | `equipment-toilet · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-toilet` | 5 |
+| [equipment-triple-power-outlet-type-f](../website/manual.html#feature-equipment-triple-power-outlet-type-f) | Model | No | `equipment-triple-power-outlet-type-f · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-triple-power-outlet-type-f` | 6 |
+| [equipment-tv-antenna-outlet](../website/manual.html#feature-equipment-tv-antenna-outlet) | Model | No | `equipment-tv-antenna-outlet · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-tv-antenna-outlet` | 6 |
+| [equipment-wall-luminaire](../website/manual.html#feature-equipment-wall-luminaire) | Model | No | `equipment-wall-luminaire · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-wall-luminaire` | 6 |
+| [equipment-washbasin](../website/manual.html#feature-equipment-washbasin) | Model | No | `equipment-washbasin · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-washbasin` | 5 |
+| [equipment-washing-machine](../website/manual.html#feature-equipment-washing-machine) | Model | No | `equipment-washing-machine · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard. | `equipment-washing-machine` | 5 |
+| [examples](../website/manual.html#feature-examples) | Project | No | `examples` |  | `examples` | 0 |
+| [export](../website/manual.html#feature-export) | Export | No | `Export` |  | `export` | 0 |
+| [export-3mf](../website/manual.html#feature-export-3mf) | Export | Yes | `choose MENU = OPTION` |  | `choose Output format = 3MF` | 0 |
+| export-all | Shared | Yes | `export-all [ABSOLUTE_PATH]` |  |  | 0 |
+| [export-cancel](../website/manual.html#feature-export-cancel) | Export | No | `export-cancel` |  | `export-cancel` | 0 |
+| [export-drawing-dxf](../website/manual.html#feature-export-drawing-dxf) | Export | Yes | `choose MENU = OPTION` |  | `choose Output format = Drawing DXF` | 0 |
+| [export-glb](../website/manual.html#feature-export-glb) | Export | Yes | `choose MENU = OPTION` |  | `choose Output format = GLB` | 0 |
+| [export-obj](../website/manual.html#feature-export-obj) | Export | Yes | `choose MENU = OPTION` |  | `choose Output format = OBJ` | 0 |
+| [export-pdf](../website/manual.html#feature-export-pdf) | Export | Yes | `choose MENU = OPTION` |  | `choose Output format = Multi-page PDF` | 0 |
+| [export-planar-dxf](../website/manual.html#feature-export-planar-dxf) | Export | Yes | `choose MENU = OPTION` |  | `choose Output format = Planar DXF` | 0 |
+| [export-preview](../website/manual.html#feature-export-preview) | Export | No | `export-preview` |  | `export-preview` | 0 |
+| [export-run](../website/manual.html#feature-export-run) | Export | Yes | `export-run [ABSOLUTE_DIRECTORY]` |  | `export-run /tmp/bench-output` | 0 |
+| [export-schedule-csv](../website/manual.html#feature-export-schedule-csv) | Export | Yes | `export-schedule-csv [ABSOLUTE_CSV_PATH]` |  | `export-schedule-csv /tmp/schedule.csv` | 0 |
+| [export-set](../website/manual.html#feature-export-set) | Export | No | `export-set` |  | `export-set` | 7 |
+| [export-set-discard](../website/manual.html#feature-export-set-discard) | Export | No | `export-set-discard` |  | `export-set-discard` | 0 |
+| [export-set-save](../website/manual.html#feature-export-set-save) | Export | No | `export-set-save` |  | `export-set-save` | 0 |
+| [export-step](../website/manual.html#feature-export-step) | Export | Yes | `choose MENU = OPTION` |  | `choose Output format = STEP` | 0 |
+| [export-stl](../website/manual.html#feature-export-stl) | Export | Yes | `choose MENU = OPTION` |  | `choose Output format = STL` | 0 |
+| [extrude](../website/manual.html#feature-extrude) | Model | No | `extrude · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select current closed areas in a sketch and finish pending edits. Native modeling must be available. | `extrude` | 8 |
+| [fastener](../website/manual.html#feature-fastener) | Model | No | `fastener` |  | `fastener` | 6 |
+| [fdm-bridge](../website/manual.html#feature-fdm-bridge) | Model | No | `fdm-bridge · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, a finished Part and no pending edits. Each aid is its own Part; the finished Part is not changed. No slicer, support generation or G-code. | `fdm-bridge` | 4 |
+| [fdm-support](../website/manual.html#feature-fdm-support) | Model | No | `fdm-support · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, a finished Part and no pending edits. Each aid is its own Part; the finished Part is not changed. No slicer, support generation or G-code. | `fdm-support` | 5 |
+| [fence](../website/manual.html#feature-fence) | Model | No | `fence · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, project materials and no pending edits. Draw a flat open or closed run; Preview checks each post and infill member. | `fence` | 15 |
+| [finish-curve](../website/manual.html#feature-finish-curve) | Sketch | No | `finish-curve` |  | `finish-curve` | 0 |
+| [finish-sketch](../website/manual.html#feature-finish-sketch) | Sketch | No | `finish-sketch` |  | `finish-sketch` | 0 |
+| [flat](../website/manual.html#feature-flat) | Model | No | `flat` |  | `flat` | 0 |
+| [floor-slab](../website/manual.html#feature-floor-slab) | Model | No | `floor-slab · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, an existing level and no pending edits. | `floor-slab` | 4 |
+| [gear](../website/manual.html#feature-gear) | Model | No | `gear · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Supports unshifted external spur, helical, continuous herringbone and gapped double-helical gears. | `gear` | 14 |
+| [groove](../website/manual.html#feature-groove) | Model | No | `groove · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. | `groove` | 4 |
+| help | Shared | Yes | `help COMMAND` |  |  | 0 |
+| [import](../website/manual.html#feature-import) | Model | No | `import` |  | `import` | 0 |
+| [import-artwork](../website/manual.html#feature-import-artwork) | Model | Yes | `import-artwork [ABSOLUTE_PATH]` |  | `import-artwork /tmp/Logo.svg` | 0 |
+| [import-kicad](../website/manual.html#feature-import-kicad) | Model | Yes | `import-kicad [ABSOLUTE_PATH]` |  | `import-kicad /tmp/Board.kicad_pcb` | 0 |
+| [import-source](../website/manual.html#feature-import-source) | Model | Yes | `import-source [ABSOLUTE_PATH]` |  | `import-source /tmp/Guide.multicad` | 0 |
+| [import-step](../website/manual.html#feature-import-step) | Model | Yes | `import-step [ABSOLUTE_PATH]` |  | `import-step /tmp/Bracket.step` | 0 |
+| [import-update](../website/manual.html#feature-import-update) | Model | Yes | `import-update [ABSOLUTE_PATH]` |  | `import-update /tmp/Bracket.step` | 0 |
+| [interference](../website/manual.html#feature-interference) | Simulation | No | `interference · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `interference` | 2 |
+| [intersect-reference](../website/manual.html#feature-intersect-reference) | Sketch | No | `intersect-reference` |  | `intersect-reference` | 5 |
+| [joint](../website/manual.html#feature-joint) | Model | No | `joint · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires solid rectangular battens or compatible rectangular panel pairs, native modeling, and no pending edits. | `joint` | 2 |
+| [joint-motion](../website/manual.html#feature-joint-motion) | Simulation | No | `joint-motion · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `joint-motion` | 2 |
+| [level](../website/manual.html#feature-level) | Model | No | `level · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Editing a level rebuilds its hosted geometry. | `level` | 3 |
+| [library](../website/manual.html#feature-library) | Model | No | `library` |  | `library` | 1 |
+| [line](../website/manual.html#feature-line) | Sketch | Yes | `line <x1> <y1> <x2> <y2> (mm)` | Open an editable sketch. | `line 0 0 80 0` | 0 |
+| list | Shared | Yes | `list projects\|snaps\|sketches\|parts\|instances\|features\|entities\|constraints\|faces\|edges\|vertices [OWNER]` |  |  | 0 |
+| [loft](../website/manual.html#feature-loft) | Model | No | `loft · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose current closed sketch profiles and an explicitly ordered path or section list. Native Preview validates the resulting solid. | `loft` | 1 |
+| [machining](../website/manual.html#feature-machining) | Model | No | `machining · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. | `machining` | 4 |
+| [materials](../website/manual.html#feature-materials) | Project | No | `materials` |  | `materials` | 0 |
+| [mcp](../website/manual.html#feature-mcp) | Model | No | `mcp-history` |  | `mcp-history` | 0 |
+| [mcp-history](../website/manual.html#feature-mcp-history) | Model | No | `mcp-history` |  | `mcp-history` | 0 |
+| [measure](../website/manual.html#feature-measure) | Model | No | `measure` |  | `measure` | 0 |
+| [mechanical-part](../website/manual.html#feature-mechanical-part) | Model | No | `mechanical-part · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Supports washers, hex nuts, machine screws, wood screw envelopes and bearing mounting envelopes. | `mechanical-part` | 3 |
+| [model](../website/manual.html#feature-model) | Model | No | `Model` |  | `model` | 0 |
+| [model-circular-pattern](../website/manual.html#feature-model-circular-pattern) | Model | No | `model-circular-pattern · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. | `model-circular-pattern` | 8 |
+| [model-linear-pattern](../website/manual.html#feature-model-linear-pattern) | Model | No | `model-linear-pattern · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. | `model-linear-pattern` | 4 |
+| [model-mirror](../website/manual.html#feature-model-mirror) | Model | No | `model-mirror · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. | `model-mirror` | 3 |
+| [model-tree](../website/manual.html#feature-model-tree) | Model | Yes | `list projects\|snaps\|sketches\|parts\|instances\|features\|entities\|constraints\|faces\|edges\|vertices [OWNER]` |  | `list parts` | 0 |
+| [motion](../website/manual.html#feature-motion) | Model | No | `Simulation` |  | `simulation` | 0 |
+| [motion-range](../website/manual.html#feature-motion-range) | Simulation | No | `motion-range · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `motion-range` | 6 |
+| [move](../website/manual.html#feature-move) | Model | No | `move · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select 1–128 current native Parts or Instances and finish pending edits. Placement changes use one native-validated transaction. | `move` | 10 |
+| [named-pose](../website/manual.html#feature-named-pose) | Simulation | No | `named-pose · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `named-pose` | 2 |
+| [new](../website/manual.html#feature-new) | Project | No | `new` |  | `new` | 0 |
+| [new-appearance](../website/manual.html#feature-new-appearance) | Project | No | `new-appearance` |  | `new-appearance` | 6 |
+| [new-hatch](../website/manual.html#feature-new-hatch) | Project | No | `new-hatch` |  | `new-hatch` | 6 |
+| [new-material](../website/manual.html#feature-new-material) | Project | No | `new-material` |  | `new-material` | 7 |
+| [new-panel-stock](../website/manual.html#feature-new-panel-stock) | Project | No | `new-panel-stock` |  | `new-panel-stock` | 11 |
+| [new-print-stock](../website/manual.html#feature-new-print-stock) | Project | No | `new-print-stock` |  | `new-print-stock` | 7 |
+| [new-profile-stock](../website/manual.html#feature-new-profile-stock) | Project | No | `new-profile-stock` |  | `new-profile-stock` | 15 |
+| [new-sheet-stock](../website/manual.html#feature-new-sheet-stock) | Project | No | `new-sheet-stock` |  | `new-sheet-stock` | 12 |
+| [new-sketch](../website/manual.html#feature-new-sketch) | Model | Yes | `new-sketch [xy\|xz\|yz [OFFSET_MM [ROTATION_DEG]]]` |  | `new-sketch xz 8 30` | 3 |
+| [new-window](../website/manual.html#feature-new-window) | Project | No | `new-window` |  | `new-window` | 0 |
+| [open](../website/manual.html#feature-open) | Project | Yes | `open [ABSOLUTE_PATH]` |  | `open /tmp/Bench 1.tcd` | 0 |
+| open-sketch | Shared | Yes | `open-sketch NAME_OR_ID` |  |  | 0 |
+| [page-apply](../website/manual.html#feature-page-apply) | Drawings | No | `page-apply` |  | `page-apply` | 0 |
+| [page-discard](../website/manual.html#feature-page-discard) | Drawings | No | `page-discard` |  | `page-discard` | 0 |
+| [page-duplicate](../website/manual.html#feature-page-duplicate) | Drawings | No | `page-duplicate` |  | `page-duplicate` | 0 |
+| [page-earlier](../website/manual.html#feature-page-earlier) | Drawings | No | `page-earlier` |  | `page-earlier` | 0 |
+| [page-later](../website/manual.html#feature-page-later) | Drawings | No | `page-later` |  | `page-later` | 0 |
+| [page-remove](../website/manual.html#feature-page-remove) | Drawings | No | `page-remove` |  | `page-remove` | 0 |
+| [page-setup](../website/manual.html#feature-page-setup) | Drawings | No | `page-setup` |  | `page-setup` | 12 |
+| [panel](../website/manual.html#feature-panel) | Model | No | `panel · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. | `panel` | 4 |
+| [paneling](../website/manual.html#feature-paneling) | Model | No | `paneling · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose panel stock and enter the area to cover. Preview checks where panels meet before Apply. | `paneling` | 3 |
+| [paneling-existing](../website/manual.html#feature-paneling-existing) | Model | No | `paneling-existing · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Define or edit the stock layout of an existing panel. | `paneling-existing` | 1 |
+| paper | Shared | Yes | `paper X Y [NOTE TEXT] \| references \| ref N \| finish \| cancel` |  |  | 0 |
+| [parameter](../website/manual.html#feature-parameter) | Project | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  | `param width mm 120` | 0 |
+| [parameters](../website/manual.html#feature-parameters) | Project | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  | `param` | 0 |
+| path | Shared | Yes | `path X1 Y1 X2 Y2 ... [closed]` |  |  | 0 |
+| [pedestal](../website/manual.html#feature-pedestal) | Model | No | `pedestal · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, an existing level and no pending edits. | `pedestal` | 6 |
+| pick | Shared | Yes | `pick part\|instance\|sketch\|curve\|point\|constraint NAME_OR_ID [, MORE] or face\|edge\|vertex OWNER ORDINAL[,ORDINAL] or face OWNER ORDINAL at U V or flange N [flip] or snap N or mixed point:1,point:2,curve:3` |  |  | 0 |
+| [place-component](../website/manual.html#feature-place-component) | Simulation | No | `place-component · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `place-component` | 1 |
+| [place-from-file](../website/manual.html#feature-place-from-file) | Model | Yes | `place-from-file [ABSOLUTE_PATH]` |  | `place-from-file /tmp/Base.stl` | 0 |
+| [place-hardware](../website/manual.html#feature-place-hardware) | Model | No | `place-hardware` |  | `place-hardware` | 1 |
+| [place-project](../website/manual.html#feature-place-project) | Model | Yes | `place-project [ABSOLUTE_PATH]` |  | `place-project /tmp/Bench.tcd` | 0 |
+| [placed-copy](../website/manual.html#feature-placed-copy) | Model | No | `placed-copy · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select 1–128 current native Parts or Instances and finish pending edits. Placement changes use one native-validated transaction. | `placed-copy` | 10 |
+| [plant](../website/manual.html#feature-plant) | Model | No | `plant · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Place a generic tree or shrub graphically, using one retained source for 3D context and authored plan footprints. | `plant` | 0 |
+| [pocket](../website/manual.html#feature-pocket) | Model | No | `pocket · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. | `pocket` | 10 |
+| [polyline](../website/manual.html#feature-polyline) | Sketch | Yes | `polyline <x1> <y1> <x2> <y2> ... [closed] (mm)` | Open an editable sketch. | `polyline 0 0 40 0 40 20 closed` | 0 |
+| press | Shared | Yes | `press LABEL_OR_#ID` |  |  | 0 |
+| [preview](../website/manual.html#feature-preview) | Project | No | `preview` |  | `preview` | 0 |
+| [print-cancel](../website/manual.html#feature-print-cancel) | Export | No | `print-cancel` |  | `print-cancel` | 1 |
+| [print-plate](../website/manual.html#feature-print-plate) | Export | No | `print-plate` |  | `print-plate` | 4 |
+| [print-preview](../website/manual.html#feature-print-preview) | Export | No | `print-preview` |  | `print-preview` | 1 |
+| [print-write](../website/manual.html#feature-print-write) | Export | Yes | `print-write [ABSOLUTE_PATH]` |  | `print-write /tmp/Bench.3mf` | 1 |
+| [profile-connection](../website/manual.html#feature-profile-connection) | Model | No | `profile-connection · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires current native item Line 8 40 × 40 members. The connector and required hardware must match the selected grooves or end. | `profile-connection` | 3 |
+| project-image | Shared | Yes | `project-image [ABSOLUTE_PATH]` |  |  | 0 |
+| [project-metadata](../website/manual.html#feature-project-metadata) | Project | No | `Parameters` |  | `project-mode` | 1 |
+| [project-reference](../website/manual.html#feature-project-reference) | Sketch | No | `project-reference` |  | `project-reference` | 5 |
+| [quick-3mf](../website/manual.html#feature-quick-3mf) | Export | No | `print-preview` |  | `print-preview` | 1 |
+| [recover-projects](../website/manual.html#feature-recover-projects) | Project | No | `recover-projects` |  | `recover-projects` | 0 |
+| [recovery-snapshot](../website/manual.html#feature-recovery-snapshot) | Project | No | `recovery-snapshot` |  | `recovery-snapshot` | 0 |
+| [rectangle](../website/manual.html#feature-rectangle) | Sketch | Yes | `rect <x1> <y1> <x2> <y2> (mm)` | Open an editable sketch. | `rect 4 4 116 86` | 0 |
+| [rectangle-center](../website/manual.html#feature-rectangle-center) | Sketch | Yes | `rect-center <cx> <cy> <corner-x> <corner-y> (mm)` | Open an editable sketch. | `rect-center 0 0 40 20` | 0 |
+| [rectangle-center-two](../website/manual.html#feature-rectangle-center-two) | Sketch | Yes | `rect-center2 <cx> <cy> <corner-x> <corner-y> <toward-x> <toward-y> (second corner at the same distance from the center, mm)` | Open an editable sketch. | `rect-center2 0 0 40 20 40 -20` | 0 |
+| [rectangle-three](../website/manual.html#feature-rectangle-three) | Sketch | Yes | `rect3 <x1> <y1> <x2> <y2> <hx> <hy> (first edge, then a point setting the height, mm)` | Open an editable sketch. | `rect3 0 0 60 0 60 20` | 0 |
+| [redo](../website/manual.html#feature-redo) | Project | No | `redo` |  | `redo` | 0 |
+| [relationship](../website/manual.html#feature-relationship) | Simulation | No | `relationship · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `relationship` | 1 |
+| [render-view](../website/manual.html#feature-render-view) | Model | No | `render-view` |  | `render-view` | 1 |
+| [revolve](../website/manual.html#feature-revolve) | Model | No | `revolve · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select current closed areas in a sketch and finish pending edits. Native modeling must be available. | `revolve` | 5 |
+| [save](../website/manual.html#feature-save) | Project | No | `save` |  | `save` | 0 |
+| [save-as](../website/manual.html#feature-save-as) | Project | Yes | `save-as [ABSOLUTE_PATH]` |  | `save-as /tmp/Bench 1.tcd` | 0 |
+| [scale](../website/manual.html#feature-scale) | Model | No | `scale · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select current native Parts or Instances and finish pending edits. Positive scale factors change exact geometry; an Instance selection affects only that occurrence. | `scale` | 6 |
+| [screw-connection](../website/manual.html#feature-screw-connection) | Model | No | `screw-connection · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires current native receiving geometry and complete source-specific hardware/installation inputs; no guessed usable thread or wood point. | `screw-connection` | 22 |
+| [service-envelope](../website/manual.html#feature-service-envelope) | Model | No | `service-envelope · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires an existing Part or Instance, native modeling and no pending edits. | `service-envelope` | 7 |
+| set | Shared | Yes | `set FIELD = VALUE` |  |  | 0 |
+| [settings](../website/manual.html#feature-settings) | Model | No | `settings` |  | `settings` | 1 |
+| [sheet](../website/manual.html#feature-sheet) | Model | No | `sheet · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Create a flat sheet from dimensions or a selected closed sketch area. Requires native modeling, sheet stock from Project → Materials and no pending edits. | `sheet` | 5 |
+| [sheet-flange](../website/manual.html#feature-sheet-flange) | Model | No | `sheet-flange` |  | `sheet-flange` | 0 |
+| [sheet-page](../website/manual.html#feature-sheet-page) | Drawings | No | `sheet-page` |  | `sheet-page` | 0 |
+| [shell](../website/manual.html#feature-shell) | Model | No | `shell · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. | `shell` | 1 |
+| [shortcuts](../website/manual.html#feature-shortcuts) | Model | No | `shortcuts` |  | `shortcuts` | 0 |
+| [sketch-angle](../website/manual.html#feature-sketch-angle) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain angle 75 deg` | 1 |
+| [sketch-chamfer](../website/manual.html#feature-sketch-chamfer) | Sketch | Yes | `sketch-chamfer SETBACK_MM (pick one corner point first)` | Open an editable sketch. | `sketch-chamfer 3` | 1 |
+| [sketch-circular-pattern](../website/manual.html#feature-sketch-circular-pattern) | Sketch | Yes | `Usage: sketch-circular-pattern CX CY STEP_DEG COUNT [connected]` | Open a sketch and pick points or curves. For Trim and Extend pick the target first and the boundaries next. Preview, apply or discard. | `polar-array 0 0 90 4` | 4 |
+| [sketch-coincident](../website/manual.html#feature-sketch-coincident) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain coincident` | 1 |
+| [sketch-diameter](../website/manual.html#feature-sketch-diameter) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain diameter 24 mm` | 1 |
+| [sketch-distance](../website/manual.html#feature-sketch-distance) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain distance 30 mm` | 1 |
+| [sketch-equal](../website/manual.html#feature-sketch-equal) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain equal` | 1 |
+| [sketch-extend](../website/manual.html#feature-sketch-extend) | Sketch | Yes | `Usage: sketch-extend start\|end [MAX_LENGTH_MM]` | Open a sketch and pick points or curves. For Trim and Extend pick the target first and the boundaries next. Preview, apply or discard. | `extend end` | 2 |
+| [sketch-fillet](../website/manual.html#feature-sketch-fillet) | Sketch | Yes | `sketch-fillet RADIUS_MM (pick one corner point first)` | Open an editable sketch. | `sketch-fillet 3` | 1 |
+| [sketch-fix](../website/manual.html#feature-sketch-fix) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain fix` | 3 |
+| [sketch-horizontal](../website/manual.html#feature-sketch-horizontal) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain horizontal` | 1 |
+| [sketch-length](../website/manual.html#feature-sketch-length) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain length 45 mm` | 1 |
+| [sketch-linear-pattern](../website/manual.html#feature-sketch-linear-pattern) | Sketch | Yes | `Usage: sketch-linear-pattern DX DY COUNT [connected]` | Open a sketch and pick points or curves. For Trim and Extend pick the target first and the boundaries next. Preview, apply or discard. | `array 20 0 3` | 3 |
+| [sketch-mirror](../website/manual.html#feature-sketch-mirror) | Sketch | Yes | `Usage: sketch-mirror X Y horizontal\|vertical\|ANGLE_DEG [connected]` | Open a sketch and pick points or curves. For Trim and Extend pick the target first and the boundaries next. Preview, apply or discard. | `smirror 0 0 vertical` | 3 |
+| [sketch-move](../website/manual.html#feature-sketch-move) | Sketch | Yes | `Usage: sketch-move DX DY [connected]` | Open a sketch and pick points or curves. For Trim and Extend pick the target first and the boundaries next. Preview, apply or discard. | `smove 2 3` | 2 |
+| [sketch-parallel](../website/manual.html#feature-sketch-parallel) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain parallel` | 1 |
+| [sketch-perpendicular](../website/manual.html#feature-sketch-perpendicular) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain perpendicular` | 1 |
+| [sketch-radius](../website/manual.html#feature-sketch-radius) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain radius 12 mm` | 1 |
+| [sketch-rotate](../website/manual.html#feature-sketch-rotate) | Sketch | Yes | `Usage: sketch-rotate CX CY ANGLE_DEG [connected]` | Open a sketch and pick points or curves. For Trim and Extend pick the target first and the boundaries next. Preview, apply or discard. | `srotate 0 0 45` | 3 |
+| [sketch-select](../website/manual.html#feature-sketch-select) | Sketch | No | `sketch-select` |  | `sketch-select` | 3 |
+| [sketch-symmetric](../website/manual.html#feature-sketch-symmetric) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain symmetry` | 1 |
+| [sketch-tangent](../website/manual.html#feature-sketch-tangent) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain tangent` | 1 |
+| [sketch-text](../website/manual.html#feature-sketch-text) | Sketch | Yes | `text [edit ID] X Y HEIGHT [font=hack\|cantarell] [angle=DEG] [anchor=POSITION] [align=left\|center\|right] [--] WORDS \| text remove ID` | Open an editable sketch. | `text 12 20 5 Machine base` | 4 |
+| [sketch-trim](../website/manual.html#feature-sketch-trim) | Sketch | Yes | `Usage: sketch-trim X Y` | Open a sketch and pick points or curves. For Trim and Extend pick the target first and the boundaries next. Preview, apply or discard. | `trim 8 0` | 0 |
+| [sketch-vertical](../website/manual.html#feature-sketch-vertical) | Sketch | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. | `constrain vertical` | 1 |
+| [sphere](../website/manual.html#feature-sphere) | Model | Yes | `sphere X Y Z RADIUS [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. | `sphere 1 2 3 0.5 cm` | 6 |
+| [spline](../website/manual.html#feature-spline) | Sketch | Yes | `spline <x1> <y1> ... <x4> <y4> ... [closed] (cubic control poles, mm)` | Open an editable sketch. | `spline 0 0 10 20 25 15 40 0` | 0 |
+| [split](../website/manual.html#feature-split) | Model | No | `split · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose one or more body targets and one separate plane or closed model. Finish pending edits first. Both resulting sides must be nonempty and connected. | `split` | 2 |
+| [stairs](../website/manual.html#feature-stairs) | Model | No | `stairs · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, an existing level and no pending edits. | `stairs` | 5 |
+| [surface-structure](../website/manual.html#feature-surface-structure) | Model | No | `surface-structure · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires up to four named planar faces of one current Part and native modeling. | `surface-structure` | 4 |
+| [sweep](../website/manual.html#feature-sweep) | Model | No | `sweep · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose current closed sketch profiles and an explicitly ordered path or section list. Native Preview validates the resulting solid. | `sweep` | 3 |
+| [symbol](../website/manual.html#feature-symbol) | Model | No | `symbol` |  | `symbol` | 4 |
+| [system32](../website/manual.html#feature-system32) | Model | No | `system32 · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires rectangular panels and no pending edits. Rows are blind holes on each panel's inside face; settings are project choices, not a hardware compatibility claim. | `system32` | 7 |
+| [text](../website/manual.html#feature-text) | Drawings | No | `drawing-note` |  | `drawing-note` | 0 |
+| [thread](../website/manual.html#feature-thread) | Model | No | `thread · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Receiving cuts need a complete matching cylinder/cone or sufficient internal wall; a new shaft does not require a sketch. | `thread` | 9 |
+| [transfer](../website/manual.html#feature-transfer) | Model | No | `transfer` |  | `transfer` | 6 |
+| [tube](../website/manual.html#feature-tube) | Model | No | `tube · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, profile stock defined in Project → Materials and no pending edits. Members follow straight sketch lines or point pairs. | `tube` | 6 |
+| [undo](../website/manual.html#feature-undo) | Project | No | `undo` |  | `undo` | 0 |
+| use-project | Shared | Yes | `use-project NAME_OR_ID` |  |  | 0 |
+| [vertical-cutout](../website/manual.html#feature-vertical-cutout) | Model | No | `vertical-cutout · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires an existing wall or floor slab, native modeling and no pending edits. Choose what it cuts: the full wall height, through the wall or as a chase from one face, and/or the floor slabs under it on a range of levels (shafts, floor penetrations). Cutouts that would split the wall or cross a slab edge are refused. | `vertical-cutout` | 4 |
+| viewport-png | Shared | Yes | `viewport-png [ABSOLUTE_PATH]` |  |  | 0 |
+| [wall](../website/manual.html#feature-wall) | Model | No | `wall · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Wall and opening types are created with the wall or reused from the project. | `wall` | 6 |
+| [weld-joint](../website/manual.html#feature-weld-joint) | Model | No | `weld-joint · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, a member connection and no pending edits. Welds and sequences are documentation, not welding procedures or calculations. | `weld-joint` | 4 |
+| [weld-list](../website/manual.html#feature-weld-list) | Model | No | `weld-list · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Open the saved or suggested weld order for the current model. | `weld-list` | 0 |
+| [window-tool](../website/manual.html#feature-window-tool) | Model | No | `window-tool · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires an existing wall, native modeling and no pending edits. Places one opening of a reusable type at a segment offset; misfitting, top-reaching or overlapping openings are refused. Reopen an existing opening from the same tool to edit or remove it. | `window-tool` | 11 |
+| [wood-box](../website/manual.html#feature-wood-box) | Model | No | `wood-box · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. | `wood-box` | 6 |
+| [wood-cabinet](../website/manual.html#feature-wood-cabinet) | Model | No | `wood-cabinet · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. | `wood-cabinet` | 11 |
+| [wood-joint](../website/manual.html#feature-wood-joint) | Model | No | `wood-joint · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires solid rectangular battens or compatible rectangular panel pairs, native modeling, and no pending edits. | `wood-joint` | 4 |
+| [wood-screw-pilot](../website/manual.html#feature-wood-screw-pilot) | Model | No | `wood-screw-pilot · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires current native receiving geometry and complete source-specific hardware/installation inputs; no guessed usable thread or wood point. | `wood-screw-pilot` | 1 |

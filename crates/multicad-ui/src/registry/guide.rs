@@ -30,9 +30,9 @@ impl Tool {
         match self.action {
             action if action.file_destination() => format!("{} [ABSOLUTE_PATH]", self.id),
             Command::Draw(tool) => tool.usage().into(),
-            Command::Modeling(tool) => tool.usage().trim_start_matches("Usage: ").into(),
+            Command::Modeling(tool) if matches!(tool,ModelingTool::Box|ModelingTool::Cylinder|ModelingTool::Sphere) => tool.usage().trim_start_matches("Usage: ").into(),
             Command::SketchOperation(tool) => tool.usage(),
-            Command::Assembly(tool) => tool.usage().into(),
+            Command::Assembly(_) | Command::Modeling(_) | Command::WoodPreset(_) | Command::EquipmentPreset(_) | Command::PlantPreset(_) | Command::BooleanOperation(_) => format!("{} · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL",self.id),
             Command::Parameter => "param NAME UNIT VALUE_OR_EXPRESSION".into(),
             Command::NewSketch => "new-sketch [xy|xz|yz [OFFSET_MM [ROTATION_DEG]]]".into(),
             Command::Dimension => "dim [VALUE [UNIT]]".into(),
@@ -63,7 +63,13 @@ impl Tool {
             Command::Modeling(tool) => tool.requirements(),
             Command::WoodPreset(preset) => preset.tool().requirements(),
             Command::BooleanOperation(_) => ModelingTool::Boolean.requirements(),
-            Command::Draw(_) | Command::SketchOperation(_) => "Open an editable sketch.",
+            Command::Draw(_) => "Open an editable sketch.",
+            Command::SketchOperation(_) => {
+                "Open a sketch and pick points or curves. For Trim and Extend pick the target first and the boundaries next. Preview, apply or discard."
+            }
+            Command::EquipmentPreset(_) | Command::PlantPreset(_) => {
+                "Use at X Y or at wall SEGMENT OFFSET_MM. Apply or discard."
+            }
             Command::Extension("constrain") => {
                 "Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard."
             }

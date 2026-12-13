@@ -1304,6 +1304,46 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
     #[test]
+    fn every_manual_example_resolves_to_an_executable_command() {
+        let registry = Registry::default();
+        let html = include_str!("../../../website/manual.html");
+        let mut count = 0;
+        for article in html
+            .split("<article class=\"manual-entry\" id=\"feature-")
+            .skip(1)
+        {
+            let id = article.split('"').next().unwrap();
+            let entry = article.split("</article>").next().unwrap();
+            let command = entry
+                .split_once("class=\"command-example\"")
+                .unwrap_or_else(|| panic!("{id} has no example"))
+                .1
+                .split_once("<code>")
+                .unwrap()
+                .1
+                .split_once("</code>")
+                .unwrap()
+                .0;
+            let (action, args) = registry
+                .parse_line(command)
+                .unwrap_or_else(|e| panic!("{id} {command} {e}"));
+            let tool = registry
+                .resolve(command.split_whitespace().next().unwrap())
+                .unwrap();
+            assert!(
+                args.is_empty() || tool.accepts_values(),
+                "{id} {command} does not accept values"
+            );
+            if let Some(expected) = registry.tool(id) {
+                assert_eq!(action, expected.action, "{id} {command}");
+            }
+            count += 1;
+        }
+        let recipes: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../tools/manual-recipes.json")).unwrap();
+        assert_eq!(count, recipes.len());
+    }
+    #[test]
     fn drawing_weld_authoring_is_absent_and_model_weld_tools_stay_available() {
         let registry = Registry::default();
         assert!(registry.tool("drawing-weld").is_none());

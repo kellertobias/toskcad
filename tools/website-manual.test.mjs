@@ -63,3 +63,18 @@ test('reject a removed figure, generic fallback or swapped image', () => {
   assert.throws(() => validateImage(article.replace('assets/manual/', 'assets/'), id, bytes), /own screenshot/);
   assert.throws(() => validateImage(article, id, read('website/assets/manual/' + names[1] + '.webp')), /substituted/);
 });
+
+test('each manual topic has a command example and safe field documentation', () => {
+  for (const [article,id] of articles) {
+    assert.equal(article.match(/class="command-example"/g)?.length, 1, id);
+    assert.match(article, /class="command-example">.*?<code>[^<]+<\/code>/, id);
+    assert.match(article, /class="command-note">[^<\s]/, id);
+    assert.doesNotMatch(article, /pending verification|run this token/i, id);
+    const fields = article.match(/<details class="command-fields">.*?<\/details>/g) ?? [];
+    assert.ok(fields.length <= 1, id);
+    for (const field of fields) {
+      assert.match(field, /<code>(set |choose |controls )/, id);
+      assert.doesNotMatch(field, /\/Users\/|\/private\/|[a-f0-9]{8}-[a-f0-9]{4}-/i, id);
+    }
+  }
+});
