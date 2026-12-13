@@ -1,11 +1,16 @@
 //! Body loads, rectangular panel bending and floor stability.
 mod body;
+pub mod deformation;
+mod forces;
 use crate::{
     commands::{Actor, Channel, Request, Session},
     document::{Definition, Entity, EntityData, EntityId, Link, Mutation},
     model::{PanelBox, PanelShape, panel_feature, read_panel, resolve_panel},
 };
 pub use body::{BodyLoad, BodyResult, BodyStudy, MassLoad};
+pub use forces::{
+    ForceInput, ForceResult, ForceScope, ForceStudy, force_scopes, force_study, save_force_study,
+};
 use serde::{Deserialize, Serialize};
 
 pub const FORCE_STUDY_TYPE: &str = "simulation.panel_force_study";
@@ -309,6 +314,12 @@ fn material_strengths(
             .ok()
             .map(|value| (entity, value))
     })
+}
+
+/// A stored strength applies to all occurrences carrying this project material.
+pub fn elastic_modulus_mpa(session: &Session, material: EntityId) -> Option<f64> {
+    let (_, values) = material_strengths(session, material)?;
+    positive(values.elastic_modulus_mpa).then_some(values.elastic_modulus_mpa)
 }
 
 pub fn project_material(

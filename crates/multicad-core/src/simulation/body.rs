@@ -1,13 +1,13 @@
 //! Static body forces on physical occurrences. A fixed support can balance
 //! the free parts as a group. No contacts or individual reactions are inferred.
-use super::GRAVITY_M_S2;
+use super::{ForceInput, GRAVITY_M_S2};
 use crate::{
     document::{Document, EntityData, EntityId},
     materials::Resolver,
-    model::{AssemblyEvaluationInfo, OccurrencePath},
+    model::{AssemblyEvaluationInfo, AssemblyLeafReceipt, OccurrencePath},
     project_file::ContentHash,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BodyStudy {
@@ -47,7 +47,7 @@ pub struct BodyResult {
     /// Includes the self-weight of the fixed parts. Never a partial sum.
     pub total_mass_kg: Option<f64>,
     pub total_force_n: Option<[f64; 3]>,
-    /// Combined force the fixed parts would need to exert on all free parts
+    /// Combined force the fixed parts would need to exert on supported free parts
     /// for translational equilibrium. Absent without supports or complete data.
     pub support_force_n: Option<[f64; 3]>,
 }
@@ -62,23 +62,36 @@ impl BodyStudy {
         assembly: &AssemblyEvaluationInfo,
         volume_mm3: impl Fn(EntityId) -> Option<f64>,
     ) -> Result<BodyResult, String> {
+        validate_source(document, assembly)?;
+        self.calculate(
+            document,
+            assembly.leaves.iter(),
+            volume_mm3,
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+        )
+    }
+
+    pub(super) fn calculate<'a>(
+        &self,
+        document: &Document,
+        leaves: impl Iterator<Item = &'a AssemblyLeafReceipt>,
+        volume_mm3: impl Fn(EntityId) -> Option<f64>,
+        inputs: &BTreeMap<OccurrencePath, ForceInput>,
+        unsupported: &BTreeSet<OccurrencePath>,
+    ) -> Result<BodyResult, String> {
         if self.acceleration_m_s2.iter().any(|a| !a.is_finite()) {
             return Err("Enter a finite acceleration for each axis.".into());
-        }
-        if ContentHash::document(document)? != assembly.source_hash {
-            return Err("Rebuild the model before calculating loads.".into());
-        }
-        assembly.validate().map_err(|e| e.to_string())?;
-        if assembly.leaves.is_empty() {
-            return Err("Add a solid part to calculate loads.".into());
         }
         let materials = Resolver::new(document).map_err(|e| e.to_string())?;
         let mut fixed_count = 0;
         let mut total_mass = 0.;
-        let mut free_mass = 0.;
+        let mut free_force = [0.; 3];
+        let mut total_force = [0.; 3];
         let mut complete = true;
-        let mut loads = Vec::with_capacity(assembly.leaves.len());
-        for leaf in &assembly.leaves {
+        let mut loads = Vec::with_capacity(leaves.size_hint().0);
+        for leaf in leaves {
+            let input = inputs.get(&leaf.path).copied().unwrap_or_default();
             let fixed = self.fixed.contains(&leaf.path);
             fixed_count += usize::from(fixed);
             let mut material = None;
@@ -89,20 +102,33 @@ impl BodyStudy {
                 material = properties
                     .material
                     .or_else(|| properties.stock.map(|(_, stock)| stock.material));
-                let Some(EntityData::Material { density_kg_m3, .. }) =
-                    material.and_then(|id| document.get(id)).map(|e| &e.data)
-                else {
-                    return Err("Assign a material to this part.".into());
-                };
-                let density_kg_m3 = density_kg_m3
-                    .filter(|d| d.is_finite() && *d > 0.)
-                    .ok_or("Set a positive density in Project materials.")?;
                 let volume_mm3 = volume_mm3(leaf.producer)
                     .filter(|v| v.is_finite() && *v > 0.)
                     .ok_or("No valid native solid volume for this part.")?;
-                let mass_kg = volume_mm3 * 1e-9 * density_kg_m3;
-                let force_n = self.acceleration_m_s2.map(|a| a * mass_kg);
-                if !mass_kg.is_finite() || mass_kg <= 0. || force_n.iter().any(|n| !n.is_finite()) {
+                let volume_m3 = volume_mm3 * 1e-9;
+                let density_kg_m3 = if let Some(mass) = input.mass_kg {
+                    mass / volume_m3
+                } else if let Some(density) = input.density_kg_m3 {
+                    density
+                } else {
+                    let Some(EntityData::Material { density_kg_m3, .. }) =
+                        material.and_then(|id| document.get(id)).map(|e| &e.data)
+                    else {
+                        return Err("Assign a material to this part.".into());
+                    };
+                    density_kg_m3
+                        .filter(|d| d.is_finite() && *d > 0.)
+                        .ok_or("Set a positive density in Project materials.")?
+                };
+                let mass_kg = input.mass_kg.unwrap_or(volume_m3 * density_kg_m3);
+                let force_n: [f64; 3] =
+                    std::array::from_fn(|i| self.acceleration_m_s2[i] * mass_kg + input.force_n[i]);
+                if !density_kg_m3.is_finite()
+                    || density_kg_m3 <= 0.
+                    || !mass_kg.is_finite()
+                    || mass_kg <= 0.
+                    || force_n.iter().any(|n| !n.is_finite())
+                {
                     return Err("Mass or force is outside the calculation range.".into());
                 }
                 Ok(MassLoad {
@@ -114,8 +140,12 @@ impl BodyStudy {
             })();
             if let Ok(value) = &load {
                 total_mass += value.mass_kg;
-                if !fixed {
-                    free_mass += value.mass_kg;
+                let supported = !fixed && !unsupported.contains(&leaf.path);
+                for (i, force) in value.force_n.iter().enumerate() {
+                    total_force[i] += force;
+                    if supported {
+                        free_force[i] += force;
+                    }
                 }
             } else {
                 complete = false;
@@ -130,24 +160,41 @@ impl BodyStudy {
         if fixed_count != self.fixed.len() {
             return Err("A fixed part is no longer present. Review the fixed parts.".into());
         }
-        let total_force = self.acceleration_m_s2.map(|a| a * total_mass);
-        if !total_mass.is_finite() || total_force.iter().any(|n| !n.is_finite()) {
+        if !total_mass.is_finite()
+            || total_force
+                .iter()
+                .chain(&free_force)
+                .any(|n| !n.is_finite())
+        {
             return Err("Mass or force is outside the calculation range.".into());
         }
         Ok(BodyResult {
             loads,
             total_mass_kg: complete.then_some(total_mass),
             total_force_n: complete.then_some(total_force),
-            support_force_n: (complete && fixed_count > 0)
-                .then(|| self.acceleration_m_s2.map(|a| -a * free_mass)),
+            support_force_n: (complete && fixed_count > 0).then(|| free_force.map(|f| -f)),
         })
     }
+}
+
+pub(super) fn validate_source(
+    document: &Document,
+    assembly: &AssemblyEvaluationInfo,
+) -> Result<(), String> {
+    if ContentHash::document(document)? != assembly.source_hash {
+        return Err("Rebuild the model before calculating loads.".into());
+    }
+    assembly.validate().map_err(|e| e.to_string())?;
+    if assembly.leaves.is_empty() {
+        return Err("Add a solid part to calculate loads.".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{document::Entity, model::AssemblyLeafReceipt};
+    use crate::document::Entity;
 
     fn pair(density: Option<f64>) -> (Document, AssemblyEvaluationInfo) {
         let mut document = Document::new("Repeated leg").unwrap();
