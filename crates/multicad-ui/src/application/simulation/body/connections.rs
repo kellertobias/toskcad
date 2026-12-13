@@ -1,6 +1,7 @@
-//! Direct shear on an explicitly selected rigid interface. Loads come from
+//! Shear and combined loads on an explicitly selected rigid interface. Loads come from
 //! the force study. Strengths and effective weld dimensions are user inputs.
 use super::*;
+mod row;
 use simulation::{ConnectionCheck, ConnectionDemand, ConnectionKind};
 
 #[derive(Default, PartialEq, Eq)]
@@ -20,15 +21,20 @@ pub(super) struct Editor {
     length: String,
     throat: String,
     rating: String,
+    row: row::RowEditor,
     pub(super) invalid: bool,
 }
 
 fn positive(s: &str) -> Option<f64> {
+    nonnegative(s).filter(|v| *v > 0.)
+}
+
+fn nonnegative(s: &str) -> Option<f64> {
     s.trim()
         .replace(',', ".")
         .parse::<f64>()
         .ok()
-        .filter(|v| v.is_finite() && *v > 0.)
+        .filter(|v| v.is_finite() && *v >= 0.)
 }
 
 fn matches_link(a: &[OccurrencePath; 2], b: &[OccurrencePath; 2]) -> bool {
@@ -52,7 +58,9 @@ impl Editor {
                 ConnectionKind::Screws {
                     count,
                     shear_each_n,
+                    row,
                 } => {
+                    self.row = row.map(Into::into).unwrap_or_default();
                     self.method = Method::Screws;
                     self.count = count.to_string();
                     self.rating = shear_each_n.map(|v| v.to_string()).unwrap_or_default();
@@ -113,13 +121,25 @@ impl Editor {
             ("Weld shear limit", "MPa")
         };
         NumericField::new(text(label), unit)
-            .hint(text("Optional"))
+            .hint(if screws && self.row.enabled {
+                text("Required")
+            } else {
+                text("Optional")
+            })
             .show(ui, &mut self.rating);
+        let row = if screws {
+            self.row.show(ui, self.axis)?
+        } else {
+            None
+        };
         let limit = if self.rating.trim().is_empty() {
             None
         } else {
             Some(positive(&self.rating).ok_or("Enter a positive shear limit or clear the field.")?)
         };
+        if row.is_some() && limit.is_none() {
+            return Err("Enter a shear limit for the combined screw check.");
+        }
         Ok(Some(if screws {
             ConnectionKind::Screws {
                 count: self
@@ -130,6 +150,7 @@ impl Editor {
                     .filter(|n| *n > 0)
                     .ok_or("Enter a positive whole number of screws.")?,
                 shear_each_n: limit,
+                row,
             }
         } else {
             let error = "Enter a positive effective length and throat.";
@@ -284,7 +305,7 @@ impl Workspace {
                     .get(i)
                     .filter(|_| !invalid && current)
                     .and_then(|d| d.as_ref().ok())
-                    .and_then(|d| d.utilization);
+                    .and_then(|d| d.screw.map(|s| s.combined).or(d.utilization));
                 let tint = color(ratio);
                 colors.extend(check.markers.iter().map(|p| (p, tint)));
             }
@@ -302,7 +323,7 @@ pub(super) fn color(ratio: Option<f64>) -> [u8; 4] {
 }
 
 pub(super) fn legend(ui: &mut egui::Ui) {
-    ui.label(text("Direct shear utilization"));
+    ui.label(text("Connection utilization"));
     ui.horizontal_wrapped(|ui| {
         for (ratio, label) in [
             (Some(0.), "0%"),
@@ -324,6 +345,58 @@ pub(super) fn legend(ui: &mut egui::Ui) {
 }
 
 fn results(ui: &mut egui::Ui, d: &ConnectionDemand) {
+    if let Some(screw) = d.screw {
+        controls::form_section(ui, text("Combined loads per screw"), None);
+        let (caption, color) = if screw.combined > 1. {
+            ("Combined limit exceeded", ui.visuals().error_fg_color)
+        } else {
+            ("Within entered limits", ui.visuals().strong_text_color())
+        };
+        ui.colored_label(
+            color,
+            format!("{} · {:.1}%", text(caption), screw.combined * 100.),
+        );
+        let axial_checks = [
+            ("Pullout", screw.pullout),
+            ("Head pull-through", screw.head),
+            ("Tension", screw.tensile),
+        ];
+        let (weakest, axial) = axial_checks
+            .into_iter()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        let shear = d.utilization.unwrap_or_default();
+        let rows = [
+            ("Shear", d.per_screw_n.unwrap_or_default(), "N", shear),
+            (weakest, screw.tension_n, "N", axial),
+            ("Bending", screw.bending_nm, "N·m", screw.bending),
+        ];
+        for (label, amount, unit, ratio) in rows {
+            ui.columns(3, |cols| {
+                cols[0].label(text(label));
+                cols[1].strong(format!("{} {unit}", number(amount)));
+                cols[2].label(format!("{:.1}%", ratio * 100.));
+            });
+        }
+        ui.weak(text("Linear sum of shear, weakest axial limit and bending. Equal sharing in one centered row."));
+        ui.collapsing(text("All axial checks"), |ui| {
+            ui.label(format!(
+                "{} · {} N·m",
+                text("Moment at joint"),
+                number(d.moment_nm)
+            ));
+            ui.label(format!(
+                "{} · {} N",
+                text("Normal force"),
+                number(d.normal_n)
+            ));
+            for (name, ratio) in axial_checks {
+                ui.label(format!("{} · {:.1}%", text(name), ratio * 100.));
+            }
+        });
+        ui.weak(text("Screening only. Replace example limits and verify contact and interaction for your joint."));
+        return;
+    }
     controls::form_section(ui, text("Direct shear"), None);
     let value = |ui: &mut egui::Ui, label: &str, f: f64, unit: &str| {
         ui.horizontal_wrapped(|ui| {

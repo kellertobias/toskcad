@@ -5621,3 +5621,30 @@ Enter positive weld length, throat and optional shear strength.	Positive Nahtlä
 Recalculate the study before checking connections.	Studie vor der Verbindungsprüfung neu berechnen.
 This connection has more than one load path.	Diese Verbindung hat mehrere Lastpfade.
 Connection demand is outside the calculation range.	Die Verbindungslast liegt außerhalb des Berechnungsbereichs.
+Combined loads	Kombinierte Belastung
+Required	Erforderlich
+Geometry and limits per screw	Geometrie und Grenzwerte je Schraube
+Row direction	Reihenrichtung
+Contact arm	Kontaktarm
+Bending arm	Biegehebel
+Pullout	Ausziehen
+Head pull-through	Kopfdurchzug
+Tension	Zug
+Combined loads per screw	Kombinierte Belastung je Schraube
+Combined limit exceeded	Kombinierter Grenzwert überschritten
+Within entered limits	Innerhalb der angegebenen Grenzwerte
+Connection utilization	Auslastung der Verbindung
+All axial checks	Alle axialen Nachweise
+Distance from the centered screw row to the compression line for this load direction.	Abstand von der mittigen Schraubenreihe zur Drucklinie für diese Lastrichtung.
+Effective local lever for screw bending under shear. Enter zero only for negligible bending.	Wirksamer lokaler Hebelarm der Querkraft für die Schraubenbiegung. Nur bei vernachlässigbarer Biegung null eingeben.
+Withdrawal resistance for this material, grain direction and thread engagement.	Ausziehwiderstand für dieses Material, diese Faserrichtung und diese Einschraubtiefe.
+Resistance to the head or washer pulling through the attached part.	Widerstand gegen das Durchziehen von Schraubenkopf oder Scheibe durch das befestigte Teil.
+Use design limits for the installed screw and substrate, with matching safety factors.	Bemessungswerte für die eingebaute Schraube und den Untergrund mit passenden Sicherheitsbeiwerten verwenden.
+Complete Geometry and limits per screw.	Geometrie und Grenzwerte je Schraube vervollständigen.
+Choose a screw row perpendicular to the screw axis.	Schraubenreihe senkrecht zur Schraubenachse wählen.
+Enter positive screw limits and contact arm. The bending arm may be zero.	Positive Schraubengrenzwerte und positiven Kontaktarm eingeben. Der Biegehebel darf null sein.
+Enter a shear limit for the combined screw check.	Für die kombinierte Schraubenprüfung eine Schergrenze eingeben.
+Twisting or off-axis moment requires a screw group analysis.	Torsion oder ein schräges Moment erfordert die Berechnung einer Schraubengruppe.
+Cannot determine the direction of screw withdrawal.	Die Ausziehrichtung der Schraube ist unklar.
+Linear sum of shear, weakest axial limit and bending. Equal sharing in one centered row.	Lineare Summe der Auslastungen für Scherung, schwächsten axialen Widerstand und Biegung. Gleichmäßige Verteilung auf eine mittige Reihe.
+Screening only. Replace example limits and verify contact and interaction for your joint.	Nur zur Vorprüfung. Beispielwerte ersetzen und Kontakt sowie Wechselwirkungen der Verbindung prüfen.

@@ -666,6 +666,8 @@ mod tests {
             )
             .unwrap();
             let mut h = Harness::with_size(loaded.project.document, egui::vec2(1440., 1000.));
+            // Exercise the fields only once the geometry panel is fully open.
+            h.ctx.all_styles_mut(|style| style.animation_time = 0.);
             h.click_label("Simulation");
             h.click_label("Forces");
             h.until("connection loads", |app| {
@@ -686,31 +688,59 @@ mod tests {
                         .all(|p| colors[p] != super::connections::color(ratio))
                 );
             };
-            check_color(&h.app.current().simulation.body, Some(0.8));
+            let screws = input == "-2400";
+            check_color(
+                &h.app.current().simulation.body,
+                Some(if screws { 1.4 } else { 0.8 }),
+            );
             let labels = h.texts();
             assert!(labels.iter().any(|label| label == shear), "{labels:?}");
-            assert!(
-                labels
-                    .iter()
-                    .any(|label| label == "Of entered shear limit · 80.0%")
-            );
+            assert!(labels.iter().any(|label| label
+                == if screws {
+                    "Combined limit exceeded · 140.0%"
+                } else {
+                    "Of entered shear limit · 80.0%"
+                }));
+            if screws {
+                for label in ["400.000 N", "1.200 N·m", "80.0%", "40.0%", "20.0%"] {
+                    assert!(labels.iter().any(|s| s == label), "{labels:?}");
+                }
+                h.click_label("Combined loads");
+                check_color(&h.app.current().simulation.body, Some(0.8));
+                h.click_label("Combined loads");
+                h.type_into_field("Pullout", "0");
+                check_color(&h.app.current().simulation.body, None);
+                h.type_into_field("Pullout", "1000");
+                check_color(&h.app.current().simulation.body, Some(1.4));
+                h.click_label("Geometry and limits per screw");
+                h.click_label("Adjust forces");
+                h.type_into_field("Force Z", "-600");
+                h.click_label("Connections");
+                assert!(
+                    h.texts()
+                        .iter()
+                        .any(|s| s == "Within entered limits · 70.0%")
+                );
+                check_color(&h.app.current().simulation.body, Some(0.7));
+            }
             h.click_label("Adjust forces");
             h.type_into_field("Force Z", input);
             check_color(&h.app.current().simulation.body, Some(1.6));
             h.click_label("Connections");
             check_color(&h.app.current().simulation.body, Some(1.6));
-            assert!(
-                h.texts()
-                    .iter()
-                    .any(|label| label == "Shear limit exceeded · 160.0%")
-            );
+            assert!(h.texts().iter().any(|label| label
+                == if screws {
+                    "Combined limit exceeded · 280.0%"
+                } else {
+                    "Shear limit exceeded · 160.0%"
+                }));
             h.type_into_field(rating, "0");
             assert!(h.app.current().simulation.body.connection.invalid);
             check_color(&h.app.current().simulation.body, None);
             assert!(
                 !h.texts()
                     .iter()
-                    .any(|label| label.starts_with("Shear limit exceeded"))
+                    .any(|label| label.contains("limit exceeded"))
             );
             h.type_into_field(rating, "100");
             let body = &mut h.app.current_mut().simulation.body;
