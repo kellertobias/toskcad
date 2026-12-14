@@ -1,0 +1,21 @@
+[package]
+name = "multicad-script"
+description = "Bounded TypeScript and JavaScript generators for native ToskCAD models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+multicad-core.workspace = true
+oxc = { version = "=0.162.0", default-features = false, features = ["semantic", "transformer", "codegen"] }
+rquickjs = { version = "=0.12.2", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+multicad-model.workspace = true
+
+[lints]
+workspace = true

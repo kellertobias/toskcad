@@ -13,6 +13,7 @@ autotests = false
 # not regain OpenCascade through this crate's development dependencies.
 
 [dependencies]
+multicad-script.workspace = true
 multicad-precision.workspace = true
 eframe.workspace = true
 multicad-core.workspace = true

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/multicad-core", "crates/multicad-app", "crates/multicad-kernel", "crates/multicad-precision", "crates/multicad-rust-kernel", "crates/multicad-solver", "crates/multicad-model", "crates/multicad-ui", "crates/multicad-mcp"]
+members = ["crates/multicad-core", "crates/multicad-app", "crates/multicad-kernel", "crates/multicad-precision", "crates/multicad-rust-kernel", "crates/multicad-solver", "crates/multicad-model", "crates/multicad-ui", "crates/multicad-mcp", "crates/multicad-script"]
 default-members = ["crates/multicad-app"]
 resolver = "3"
 
@@ -11,6 +11,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
+multicad-script = { path = "crates/multicad-script" }
 multicad-core = { path = "crates/multicad-core" }
 multicad-kernel = { path = "crates/multicad-kernel", default-features = false }
 multicad-rust-kernel = { path = "crates/multicad-rust-kernel" }
