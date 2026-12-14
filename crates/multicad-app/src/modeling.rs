@@ -27,6 +27,9 @@ mod curved_cutout_tests;
 #[path = "modeling/curved_wall_tests.rs"]
 mod curved_wall_tests;
 #[cfg(test)]
+#[path = "modeling/ground_tests.rs"]
+mod ground_tests;
+#[cfg(test)]
 #[path = "modeling/modeled_fence_tests.rs"]
 mod modeled_fence_tests;
 #[path = "modeling/opening_display.rs"]

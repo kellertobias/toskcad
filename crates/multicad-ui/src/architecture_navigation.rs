@@ -240,6 +240,13 @@ pub fn tools() -> Vec<Tool> {
         },
     }));
     tools.push(Tool {
+        id: "ground",
+        label: "Ground",
+        icon: Icon::Grid,
+        action: Command::Extension("ground"),
+        aliases: &["terrain", "site-ground"],
+    });
+    tools.push(Tool {
         id: "architecture-back",
         label: "Back",
         icon: Icon::Back,
@@ -371,7 +378,7 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
             group("Library", &["library"]),
         ],
         Category::Landscaping => vec![
-            group("Create", &["plant", "fence"]),
+            group("Create", &["ground", "plant", "fence"]),
             group("Library", &["library"]),
         ],
     }

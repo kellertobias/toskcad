@@ -5895,3 +5895,19 @@ Choose this option to replace the current choice in this group.	Diese Option ers
 Open the list and choose a value for this setting.	Liste öffnen und einen Wert für diese Einstellung wählen.
 Click an object to select it. Scroll to zoom and use the view controls to change direction.	Ein Objekt zum Auswählen anklicken. Zum Zoomen scrollen und mit den Ansichtsoptionen die Richtung ändern.
 Choose this control in the current workspace. If it is unavailable, check the selection and finish any active edit first.	Dieses Bedienelement im aktuellen Arbeitsbereich wählen. Ist es inaktiv, die Auswahl prüfen und eine laufende Bearbeitung abschließen.
+Ground	Gelände
+Site ground	Gelände
+Ground elevation	Geländehöhe
+Use ground elevation	Geländehöhe übernehmen
+Ground extends across the site. Changing its elevation leaves levels and walls in place.	Das Gelände ist unbegrenzt. Beim Ändern der Höhe bleiben Geschosse und Wände an ihrem Ort.
+Local grades	Geländeflächen
+Add grade	Fläche hinzufügen
+Remove grade	Fläche entfernen
+Add a local grade to raise or lower a rectangular area.	Eine Fläche hinzufügen, um einen rechteckigen Bereich anzuheben oder abzusenken.
+Grade	Fläche
+Grade width	Flächenbreite
+Grade depth	Flächentiefe
+Rise or drop	Anhebung oder Absenkung
+A positive value raises the center. A negative value lowers it. The outer slopes meet the surrounding ground.	Positive Werte heben die Mitte an, negative senken sie ab. Die Böschungen schließen an das umgebende Gelände an.
+Apply ground	Gelände übernehmen
+Remove ground	Gelände entfernen

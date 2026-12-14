@@ -36,6 +36,7 @@ pub(super) struct PlantPanel {
     spread: f64,
     tree_dimensions: Option<PlantTreeDimensions>,
     position: [f64; 3],
+    ground: Option<model::GroundDefinition>,
     rotation_deg: f64,
     size_basis: SizeBasis,
     label: String,
@@ -52,6 +53,12 @@ impl PlantPanel {
     }
     pub(super) fn for_preset(document: &Document, kind: PlantKind) -> Result<Self, String> {
         let mut panel = Self::draft(kind);
+        panel.ground = model::ground(document)
+            .map_err(|e| e.to_string())?
+            .map(|(_, ground)| ground);
+        if let Some(ground) = &panel.ground {
+            panel.position[2] = ground.elevation_mm;
+        }
         let session = Session::new(document.clone()).map_err(|error| error.to_string())?;
         let definition = plants::generic_definition(kind).map_err(|error| error.to_string())?;
         panel.seed = Some(
@@ -81,6 +88,7 @@ impl PlantPanel {
             spread,
             tree_dimensions,
             position: [0.; 3],
+            ground: None,
             rotation_deg: 0.,
             size_basis: SizeBasis::PlannedMature,
             label: String::new(),
@@ -344,6 +352,9 @@ impl PlantPanel {
         if !self.placing {
             return Err("Start plant placement first".into());
         }
+        if let Some(ground) = &self.ground {
+            self.position[2] = ground.height_at(p);
+        }
         self.position[0] = p[0];
         self.position[1] = p[1];
         self.placed = true;
@@ -357,13 +368,21 @@ impl PlantPanel {
             v: [0., 1., 0.],
             n: [0., 0., 1.],
         };
-        let hit = view
-            .pointer
-            .and_then(|p| view.camera.on_plane(p, view.rect, frame));
+        let hit = view.pointer.and_then(|p| match &self.ground {
+            Some(g) => terrain_hit(g, view.camera.ray(p, view.rect)?, view.camera.perspective),
+            None => view.camera.on_plane(p, view.rect, frame),
+        });
         let center = if self.placing {
             hit.unwrap_or([self.position[0], self.position[1]])
         } else {
             [self.position[0], self.position[1]]
+        };
+        let z = if self.placing {
+            self.ground
+                .as_ref()
+                .map_or(self.position[2], |g| g.height_at(center))
+        } else {
+            self.position[2]
         };
         let points = (0..=64)
             .map(|i| {
@@ -372,7 +391,7 @@ impl PlantPanel {
                     [
                         (center[0] + self.spread / 2. * a.portable_cos()) as f32,
                         (center[1] + self.spread / 2. * a.portable_sin()) as f32,
-                        self.position[2] as f32,
+                        z as f32,
                     ],
                     view.rect,
                 );
@@ -391,6 +410,50 @@ impl PlantPanel {
         }
         false
     }
+}
+
+// Intersect the actual sloping grade under the pointer. Projecting
+// onto z=0 first would offset plants sideways in perspective.
+fn terrain_hit(
+    ground: &model::GroundDefinition,
+    ray: crate::viewport::Ray,
+    perspective: bool,
+) -> Option<[f64; 2]> {
+    let o = ray.origin();
+    let d = ray.direction();
+    let mut best = f64::INFINITY;
+    let mut result = None;
+    let mut accept = |t: f64| {
+        if t >= best || !t.is_finite() || (perspective && t < 0.) {
+            return;
+        }
+        let xy = [o[0] + t * d[0], o[1] + t * d[1]];
+        if (ground.height_at(xy) - o[2] - t * d[2]).abs() < 1e-6 {
+            best = t;
+            result = Some(xy);
+        }
+    };
+    if d[2].abs() > 1e-10 {
+        accept((ground.elevation_mm - o[2]) / d[2]);
+    }
+    for patch in &ground.patches {
+        if d[2].abs() > 1e-10 {
+            accept((ground.elevation_mm + patch.rise_mm - o[2]) / d[2]);
+        }
+        for axis in 0..2 {
+            for sign in [-1., 1.] {
+                let slope = -sign * 2. * patch.rise_mm / patch.half_size_mm[axis];
+                let denom = d[2] - slope * d[axis];
+                if denom.abs() > 1e-10 {
+                    let plane = ground.elevation_mm
+                        + 2. * patch.rise_mm
+                        + slope * (o[axis] - patch.center_mm[axis]);
+                    accept((plane - o[2]) / denom);
+                }
+            }
+        }
+    }
+    result
 }
 
 fn number(
@@ -413,6 +476,33 @@ fn number(
 mod tests {
     use super::*;
     use multicad_core::commands::Channel;
+    #[test]
+    fn planting_intersects_the_ramp_before_the_baseline_in_perspective() {
+        let mut session = Session::new(Document::new("Site").unwrap()).unwrap();
+        let ground = model::GroundDefinition {
+            elevation_mm: 200.,
+            patches: vec![model::GradePatch {
+                center_mm: [0., 0.],
+                half_size_mm: [2000., 1000.],
+                rise_mm: 300.,
+            }],
+        };
+        let edit = model::prepare_ground(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            Some(&ground),
+        )
+        .unwrap();
+        session.commit(edit).unwrap();
+        let mut plant = PlantPanel::for_preset(session.document(), PlantKind::Shrub).unwrap();
+        let ray = crate::viewport::Ray::new([2500., 0., 1350.], [-1., 0., -1.]).unwrap();
+        let xy = terrain_hit(&ground, ray, true).unwrap();
+        plant.position_at(xy).unwrap();
+        for (value, expected) in plant.position.into_iter().zip([1500., 0., 350.]) {
+            assert!((value - expected).abs() < 1e-6);
+        }
+    }
     #[test]
     fn viewport_click_configures_a_cancellable_native_plant_then_reopens_and_edits_it() {
         let mut session = Session::new(Document::new("Garden UI").unwrap()).unwrap();

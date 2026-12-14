@@ -1286,6 +1286,14 @@ impl ArchitecturePanel {
         match self.kind {
             ArchitectureKind::Level => {
                 changed |= self.show_level_dimensions(ui, true);
+                if let Ok(Some((_, ground))) = model::ground(document)
+                    && ui
+                        .button(crate::localization::text("Use ground elevation"))
+                        .clicked()
+                {
+                    self.elevation.set_exact_literal(ground.elevation_mm, "mm");
+                    changed = true;
+                }
                 if self.existing.is_some() {
                     ui.small(crate::localization::text(
                         "Editing a level rebuilds every slab, stair and wall placed on it.",

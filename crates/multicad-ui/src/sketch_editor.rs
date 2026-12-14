@@ -266,6 +266,7 @@ pub struct SketchEditor {
     reference_image: Option<reference_image::Draft>,
     image_cache: reference_image::Cache,
     architecture: crate::architecture_view::Context,
+    site: Option<(Document, Option<multicad_core::model::GroundDefinition>)>,
     show_source_tree: bool,
     show_inspector: bool,
     model_workspace: bool,
@@ -422,6 +423,7 @@ impl Default for SketchEditor {
     fn default() -> Self {
         Self {
             architecture: Default::default(),
+            site: None,
             spatial: None,
             reference_image: None,
             image_cache: Default::default(),
@@ -6086,6 +6088,28 @@ impl SketchEditor {
             for pane in &passive {
                 for [a, b] in crate::viewport::floor_grid(pane.camera, pane.rect, self.spacing) {
                     pane.segment(a, b, Stroke::new(0.5, Color32::from_gray(47)));
+                }
+            }
+        }
+        if self.model_workspace && !developed_view && !sketch_mode && !reference_camera {
+            // Document snapshots share their backing revision. Avoid decoding
+            // and checking every patch on each pointer or orbit frame.
+            let document = session.document();
+            if self
+                .site
+                .as_ref()
+                .is_none_or(|(saved, _)| saved != document)
+            {
+                let ground = multicad_core::model::ground(document)
+                    .ok()
+                    .flatten()
+                    .map(|(_, ground)| ground);
+                self.site = Some((document.clone(), ground));
+            }
+            if let Some((_, Some(ground))) = &self.site {
+                crate::viewport::paint_ground(&painter, self.camera, rect, ground);
+                for pane in &passive {
+                    crate::viewport::paint_ground(&pane.painter, pane.camera, pane.rect, ground);
                 }
             }
         }

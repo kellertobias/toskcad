@@ -312,10 +312,9 @@ impl Harness {
                     }
                     _ => None,
                 })
-            })
-            .unwrap_or_else(|| panic!("Missing {label}"));
+            });
         out.drop_without_applying_deltas();
-        pos
+        pos.unwrap_or_else(|| panic!("Missing {label}"))
     }
     /// Click the `nth` (top to bottom) checkbox whose label starts with `prefix`.
     pub(super) fn click_nth_checkbox(&mut self, prefix: &str, nth: usize) {

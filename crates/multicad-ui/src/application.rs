@@ -31,6 +31,7 @@ mod external_reference_tests;
 mod fdm_retirement_tests;
 mod files;
 mod global_actions;
+mod ground;
 mod library;
 mod mechanical_imports;
 mod mesh_files;
@@ -97,6 +98,7 @@ pub struct Project {
     architecture_category: Option<crate::architecture_navigation::Category>,
     equipment_catalog: Option<architecture::EquipmentCatalog>,
     planting_catalog: bool,
+    ground_editor: Option<ground::Editor>,
     view: crate::recent_projects::RecentView,
     view_restore_pending: bool,
     view_needs_record: bool,
@@ -138,6 +140,7 @@ impl Project {
             architecture_category: None,
             equipment_catalog: None,
             planting_catalog: false,
+            ground_editor: None,
             view: Default::default(),
             view_restore_pending: false,
             view_needs_record: false,
@@ -178,6 +181,7 @@ impl Project {
     }
     fn pending_non_metadata_edits(&self) -> bool {
         self.editor.rows_dirty()
+            || self.ground_editor.is_some()
             || self.sketch.has_pending_edits()
             || self.drawings.dirty()
             || self.exchange.dirty()
@@ -1653,6 +1657,7 @@ impl Application {
             ) => self.request_mechanical_import(id)?,
             Command::Extension("print-plate") => self.begin_print_plate()?,
             Command::Extension("cut-list") => self.open_panel_cut_list(args, channel)?,
+            Command::Extension("ground") => self.edit_ground(channel)?,
             Command::Extension("settings") => {
                 self.settings_centering |= !self.settings_open;
                 self.settings_open = true;
@@ -2383,6 +2388,7 @@ impl Application {
                 | mechanical_imports::IMPORT_KICAD
                 | mechanical_imports::IMPORT_UPDATE),
             ) => self.mechanical_import_enabled(id),
+            Command::Extension("ground") => self.mode == Mode::Model && !pending(),
             Command::Extension("settings") => true,
             Command::Extension(_) => false,
             _ => true,
@@ -3210,6 +3216,7 @@ impl Application {
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if self.startup_update.modal_visible()
+            || self.current().ground_editor.is_some()
             || self.current().sketch.gizmo_custom_orientation_open()
             || self.drawing_title_edit_open()
         {
@@ -3759,7 +3766,8 @@ impl Application {
                         || self.current().sketch.gizmo_custom_orientation_open()
                         || self.current().sketch.symbol_library_active()
                         || self.current().equipment_catalog.is_some()
-                        || self.current().planting_catalog)),
+                        || self.current().planting_catalog
+                        || self.current().ground_editor.is_some())),
         );
         if self.welcome {
             self.show_welcome(ui);
@@ -4149,6 +4157,7 @@ impl Application {
         self.poll_symbol_actions();
         self.show_equipment_catalog(&ctx);
         self.show_planting_catalog(&ctx);
+        self.show_ground(&ctx);
         self.drawing_pdf_dialog(&ctx);
         self.panel_cut_list_dialog(&ctx);
         self.file_windows(&ctx);

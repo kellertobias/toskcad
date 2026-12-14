@@ -22,6 +22,8 @@ pub use feed::{BackendFactory, ReferenceEvaluation, SceneBackend, SceneFeed, Sce
 mod interaction;
 pub use interaction::Interaction;
 mod grid;
+mod ground;
+pub(crate) use ground::paint_ground;
 mod overlay;
 pub use grid::{floor_grid, grid_step};
 pub use overlay::overlay_painter;

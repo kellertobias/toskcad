@@ -357,6 +357,7 @@ fn implemented(command: Command) -> bool {
     matches!(
         id,
         "duplicate"
+            | "ground"
             | "sketch-3d"
             | "library"
             | "place-hardware"
