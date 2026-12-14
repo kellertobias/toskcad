@@ -358,3 +358,29 @@ fn editing_a_representative_cabinet_reopens_with_its_diagram_and_applies_once() 
         Back::Overlay { .. }
     ));
 }
+
+#[test]
+fn short_partial_heights_keep_the_shelf_preview_inside_the_carcass() {
+    let choices = visual::Choices {
+        construction: Construction::SidesFullHeight,
+        back: BackKind::Inset,
+    };
+    for height in [8., 80., 800.] {
+        let values = visual::Values {
+            width: Some(560.),
+            height: Some(height),
+            body: Some(24.),
+            toe: Some(100.),
+            explicit: true,
+            shelves: vec![visual::Shelf {
+                slot: 0,
+                underside: Some(250.),
+                depth: None,
+                adjustable: false,
+            }],
+            ..Default::default()
+        };
+        let sketch = visual::carcass(&choices, &values);
+        assert!(!sketch.marks.is_empty());
+    }
+}

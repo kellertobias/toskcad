@@ -117,7 +117,9 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
     } else {
         0.
     };
-    let t = legible(v.body, 18., 0.02 * w, 0.08 * w);
+    // While typing a height, even the first digit must yield a drawable
+    // top, bottom and shelf. This cap only affects the schematic.
+    let t = legible(v.body, 18., 0.02 * w, 0.08 * w).min((h - toe) / 3.);
     let bt = legible(v.back, 8., 0.01 * w, 0.06 * w);
     let recess = legible(v.recess, 10., 0., 0.3 * depth);
     let setback = legible(v.setback, 20., 0., 0.5 * depth);
@@ -166,7 +168,7 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
             .map(|u| u as f32)
             .filter(|u| u.is_finite())
             .unwrap_or(fallback)
-            .clamp(interior.0, interior.1 - t);
+            .clamp(interior.0, (interior.1 - t).max(interior.0));
         let gap = if shelf.adjustable { 0.012 * w } else { 0. };
         d = d.rect(t + gap, y, w - t - gap, y + t);
         if shelf.adjustable {
