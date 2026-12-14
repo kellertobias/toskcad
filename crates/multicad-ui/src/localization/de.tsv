@@ -5870,3 +5870,8 @@ Wall tilt	Wandneigung
 Positive tilts left along the path. Negative tilts right. Zero is vertical.	Positiv neigt die Wand in Pfadrichtung nach links, negativ nach rechts. Null bedeutet senkrecht.
 Sloped stair slab	Geneigte Treppenplatte
 Stair slab thickness	Treppenplattendicke
+Stair cut	Treppenausschnitt
+No stair cut	Kein Treppenausschnitt
+Unavailable stair	Treppe nicht verfügbar
+Fit below slab	Unter Treppenplatte einpassen
+Trim through stair	Treppe ausschneiden

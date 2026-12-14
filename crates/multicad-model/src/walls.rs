@@ -45,6 +45,7 @@ pub(crate) struct WallCut {
     pub cut_z: f64,
     pub top_z: f64,
     pub curved: bool,
+    pub stair_section: bool,
 }
 
 fn view_normal(view: &multicad_core::drawings::DrawingView) -> [f64; 3] {
@@ -95,6 +96,7 @@ pub(crate) fn wall_cuts(
                 cut_z,
                 top_z: wall.base_z_mm + wall.height_mm,
                 curved: source.route.is_some(),
+                stair_section: source.route.is_some() && source.stair_cut.is_some(),
             })
         })
         .collect()
@@ -167,6 +169,23 @@ pub(crate) fn project_plan(
             hatch: input.hatch,
         }];
         let crosses = cut.cut_z < cut.top_z;
+        // The axially projected outline is not the plan of a cut wall.
+        // Trace the retained cells at the actual floor-plan elevation.
+        if cut.stair_section && crosses {
+            let vectors = multicad_kernel::project_drawing(
+                &one,
+                DrawingProjection {
+                    section_offset_mm: Some(cut.cut_z - origin_z),
+                    section_only: true,
+                    ..options
+                },
+            )?;
+            out.extend(vectors.into_iter().map(|mut v| {
+                v.source_index = cut.index;
+                v
+            }));
+            continue;
+        }
         let projection = if crosses {
             multicad_kernel::project_drawing(
                 &one,
@@ -723,7 +742,57 @@ pub(crate) fn build(
     } else {
         None
     };
-    let tools = cut_tools_with_backend(&wall, &plan, id, policy, interrupt, backend)?;
+    let mut tools = cut_tools_with_backend(&wall, &plan, id, policy, interrupt, backend)?;
+    if let Some(cut) = source.stair_cut {
+        let first_stair_tool = tools.len();
+        let host = host_solids
+            .get(&cut.stair)
+            .ok_or_else(|| error(Some(id), "Attached stair has no active solid"))?;
+        if cut.fit_under {
+            let stair = model::resolve_stair(
+                document,
+                parameters,
+                &model::read_stair(document, cut.stair).map_err(e)?,
+            )
+            .map_err(e)?;
+            for piece in &stair.pieces {
+                if piece
+                    .profile
+                    .iter()
+                    .all(|p| piece.base_z_mm + p[1] <= wall.base_z_mm)
+                {
+                    continue;
+                }
+                let cap = wall.base_z_mm + wall.height_mm - piece.base_z_mm + 1.;
+                if cap <= 0. {
+                    continue;
+                }
+                let bottom = &piece.underside;
+                let [end, top] = *bottom
+                    .last()
+                    .ok_or_else(|| error(Some(id), "Stair has no underside"))?;
+                let cap = cap.max(top + 1.);
+                let mut section = vec![bottom[0], [0., cap], [end, cap]];
+                section.extend(bottom[1..].iter().rev().copied());
+                tools.push(crate::levels::sweep_flight(
+                    piece, &section, cut.stair, policy, backend,
+                )?);
+            }
+        } else {
+            tools.push(host.share().map_err(|e| error(Some(id), e))?);
+        }
+        // A door or window needs an intact host around the opening.
+        for opening in tools.iter().take(wall.openings.len()) {
+            for cutter in &tools[first_stair_tool..] {
+                let pair = opening
+                    .inspect_pair(cutter, policy.linear_tolerance_mm, policy)
+                    .map_err(|e| error(Some(id), e))?;
+                if pair.relation != multicad_kernel::SolidPairRelation::Separated {
+                    return Err(error(Some(id), "Move the opening clear of the stair cut"));
+                }
+            }
+        }
+    }
     let Some(layers) = &wall.layers else {
         let solid = cut_region(
             extrude_region(&wall, &plan, id, policy, None, chart, backend)?,
@@ -733,7 +802,7 @@ pub(crate) fn build(
             interrupt,
         )?
         .ok_or_else(|| error(Some(id), "Openings removed all wall material"))?;
-        if solid.solid_count().map_err(|e| error(Some(id), e))? != 1 {
+        if source.stair_cut.is_none() && solid.solid_count().map_err(|e| error(Some(id), e))? != 1 {
             return Err(error(
                 Some(id),
                 "Openings split the wall into separate pieces; keep wall above and beside each opening",

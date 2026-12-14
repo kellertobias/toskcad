@@ -545,17 +545,23 @@ pub fn read_stair(document: &Document, id: EntityId) -> Result<StairDefinition, 
         if read_slab(document, pedestal)?.kind != SlabKind::Pedestal {
             return Err(invalid("The stair destination must be a pedestal"));
         }
-        check_attached_stair_transform(document, id, v.output.body)?;
+        check_linked_placement(
+            document,
+            id,
+            v.output.body,
+            "Edit the stair to move it while it is attached to a pedestal",
+        )?;
     }
     check_output(document, id, v.output.body)?;
     Ok(v)
 }
 // A connected stair is moved through its authored start and direction so
 // the receiving pedestal always cuts the same placement.
-fn check_attached_stair_transform(
+pub(super) fn check_linked_placement(
     document: &Document,
     feature: EntityId,
     body: EntityId,
+    message: &str,
 ) -> Result<(), DocumentError> {
     let Some(EntityData::Part { features, .. }) = document.get(body).map(|part| &part.data) else {
         return Ok(());
@@ -567,12 +573,10 @@ fn check_attached_stair_transform(
         .filter_map(|id| document.get(*id))
         .any(|entity| {
             matches!(&entity.data, EntityData::Feature { definition, suppressed: false, .. }
-                if definition.type_id == super::TRANSFORM_TYPE)
+                if matches!(definition.type_id.as_str(),super::TRANSFORM_TYPE|super::ALIGN_TYPE|super::SCALE_TYPE))
         });
     if has_downstream_transform {
-        return Err(invalid(
-            "Edit the stair to move it while it is attached to a pedestal",
-        ));
+        return Err(invalid(message));
     }
     Ok(())
 }

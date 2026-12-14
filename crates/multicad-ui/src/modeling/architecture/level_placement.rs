@@ -156,6 +156,7 @@ mod tests {
                 path: vec![[length(0.), length(0.)], [length(4000.), length(0.)]],
                 closed: false,
                 tilt_deg: 0.,
+                stair_cut: None,
                 automatic_slab: false,
                 level: Some(ground),
                 base_z: length(125.123456),

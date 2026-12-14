@@ -28,6 +28,8 @@ impl LevelAdditions {
                 ));
             };
             wall.level = Some(destination);
+            // No corresponding stair is copied to the new storey.
+            wall.stair_cut = None;
             for opening in &mut wall.openings {
                 opening.id = EntityId::new();
             }

@@ -70,6 +70,7 @@ pub(super) fn configure(
                     },
                 top_z: bounds.max[2],
                 curved: false,
+                stair_section: false,
             });
         }
     }

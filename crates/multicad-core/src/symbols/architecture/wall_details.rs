@@ -12,6 +12,10 @@ pub struct ArchitectureOpeningTypeRequest {
 #[serde(deny_unknown_fields)]
 pub struct ArchitectureWallDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stair_cut: Option<model::StairWallCut>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clear_stair_cut: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilt_deg: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic_slab: Option<bool>,
@@ -26,6 +30,9 @@ pub struct ArchitectureWallDetails {
 }
 pub(super) fn apply(wall: &mut model::WallDefinition, details: &Option<ArchitectureWallDetails>) {
     if let Some(details) = details {
+        if details.clear_stair_cut || details.stair_cut.is_some() {
+            wall.stair_cut = details.stair_cut;
+        }
         if let Some(tilt) = details.tilt_deg {
             wall.tilt_deg = tilt;
         }
@@ -56,6 +63,9 @@ pub(super) fn mutations(
     else {
         return Ok(Vec::new());
     };
+    if details.clear_stair_cut && details.stair_cut.is_some() {
+        return Err(invalid("Choose a stair cut or clear it, not both").into());
+    }
     if details.new_opening_types.len() > model::MAX_WALL_OPENINGS {
         return Err(invalid("Receiving wall details exceed the opening type budget").into());
     }

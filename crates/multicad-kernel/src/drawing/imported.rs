@@ -91,17 +91,30 @@ pub(super) fn section_through_export(
     options: DrawingProjection,
     offset: f64,
 ) -> Option<Result<Vec<ProjectedVector>, GeometryError>> {
-    let retained = solids
+    // Export independent cells separately. Adjacent caps can touch
+    // without forming a single, importable manifold.
+    let members = super::projection_members(solids);
+    if members.len() > 4096 {
+        return None;
+    }
+    let retained = members
         .iter()
-        .map(|input| input.solid.retained_boundary())
+        .map(|(_, solid)| solid.retained_boundary())
         .collect::<Option<Vec<_>>>()?;
-    let inputs: Vec<_> = solids
+    let inputs: Vec<_> = members
         .iter()
         .zip(&retained)
-        .map(|(input, solid)| DrawingSolid {
+        .map(|((source, _), solid)| DrawingSolid {
             solid,
-            hatch: input.hatch,
+            hatch: solids[*source].hatch,
         })
         .collect();
-    section(&inputs, options, offset)
+    section(&inputs, options, offset).map(|result| {
+        result.map(|mut vectors| {
+            for v in &mut vectors {
+                v.source_index = members[v.source_index].0;
+            }
+            vectors
+        })
+    })
 }

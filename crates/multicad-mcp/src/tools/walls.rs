@@ -170,6 +170,14 @@ struct WallSketchRouteArg {
     curves: Vec<String>,
 }
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct StairCutArg {
+    /// Stair feature ID. The stair must have a sloped slab.
+    stair: String,
+    /// True fits the wall below the slab. False removes only the stair volume.
+    fit_under: bool,
+}
+#[derive(Deserialize, JsonSchema)]
 pub struct WallArgs {
     pub expected_revision: u64,
     pub wall_type: String,
@@ -192,6 +200,12 @@ pub struct WallArgs {
     /// Close a straight path into a loop (a room). Sketch routes infer closure.
     #[serde(default)]
     pub closed: bool,
+    /// Link a stair cut. Omit on edits to keep the current cut.
+    #[serde(default)]
+    stair_cut: Option<StairCutArg>,
+    /// Detach the linked stair and restore the wall.
+    #[serde(default)]
+    clear_stair_cut: bool,
     /// Signed lean in degrees from vertical toward path-left. Zero restores a vertical wall.
     #[serde(default)]
     pub tilt_deg: Option<f64>,
@@ -324,7 +338,21 @@ fn wall_value(
             sill: opt(&o.sill)?,
         });
     }
+    let stair_cut = match (&args.stair_cut, args.clear_stair_cut) {
+        (Some(_), true) => {
+            return Err(ToolError::invalid(
+                "Choose a stair cut or clear it, not both",
+            ));
+        }
+        (Some(cut), false) => Some(model::StairWallCut {
+            stair: id(&cut.stair)?,
+            fit_under: cut.fit_under,
+        }),
+        (None, true) => None,
+        (None, false) => previous.and_then(|wall| wall.stair_cut),
+    };
     let mut wall = WallDefinition {
+        stair_cut,
         route,
         layer_placement: if matches!(
             model::read_wall_construction(document, id(&args.wall_type)?)?,
@@ -1245,6 +1273,7 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
         "wall": feature,
         "part": source.output.body,
         "wall_type":source.wall_type,
+        "stair_cut":source.stair_cut,
         "layer_placement":source.layer_placement,
         "layers":layers,
         "junctions":wall.junctions,

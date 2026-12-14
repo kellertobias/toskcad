@@ -72,6 +72,7 @@ fn room() -> Room {
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),
@@ -273,6 +274,7 @@ fn configured_window_types_publish_motion_and_keep_reused_and_legacy_openings_on
                 },
                 wall_type,
                 tilt_deg: 0.,
+                stair_cut: None,
                 automatic_slab: false,
                 layer_placement: None,
                 path: [0., 5200.].map(|x| [length(x), length(y)]).to_vec(),

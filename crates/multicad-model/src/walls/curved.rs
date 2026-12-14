@@ -14,6 +14,7 @@ use multicad_core::{
 use multicad_kernel::{CurvedProfile, GeometryPolicy, NativeRegionQueries, PlaneFrame, Solid};
 use multicad_precision::PortableMath as _;
 
+mod curved_cut;
 mod spline;
 
 type Point = [f64; 2];
@@ -21,6 +22,7 @@ type Point = [f64; 2];
 pub(crate) fn build(
     wall: &ResolvedWall,
     route: &ResolvedWallRoute,
+    cut: Option<(&multicad_core::model::ResolvedStair, bool)>,
     id: EntityId,
     policy: GeometryPolicy,
     backend: GeometryBackend,
@@ -36,6 +38,16 @@ pub(crate) fn build(
         control: QueryControl::new(interrupt),
     };
     let [outer, hole] = native.boundaries(route, left, right)?;
+    if let Some((stair, fit_under)) = cut {
+        return curved_cut::build_trimmed(
+            &native,
+            [outer, hole],
+            wall,
+            stair,
+            fit_under,
+            interrupt,
+        );
+    }
     let origins = outer
         .iter()
         .chain(&hole)
@@ -512,6 +524,7 @@ mod tests {
         build(
             &wall(alignment),
             &resolve_wall_route(route).unwrap(),
+            None,
             EntityId::new(),
             GeometryPolicy::default(),
             GeometryBackend::Rust,
@@ -605,6 +618,7 @@ mod tests {
                     cut_z: 1100.,
                     top_z: 2500.,
                     curved: true,
+                    stair_section: false,
                 },
                 WallCut {
                     index: 1,
@@ -613,6 +627,7 @@ mod tests {
                     cut_z: 1100.,
                     top_z: 2500.,
                     curved: false,
+                    stair_section: false,
                 },
             ],
         )

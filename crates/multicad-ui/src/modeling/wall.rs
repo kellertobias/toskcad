@@ -130,6 +130,8 @@ pub(super) struct WallPanel {
     override_size: bool,
     outline: OutlineEditor,
     route: RoutePanel,
+    stair_cut: Option<model::StairWallCut>,
+    stairs: Vec<(EntityId, String)>,
     tilt_deg: f64,
     automatic_slab: bool,
     /// Snap targets from other walls and slabs, cached per document revision.
@@ -151,6 +153,25 @@ fn literal(d: &Dimension) -> String {
         Dimension::Literal { value, .. } => format!("{value}"),
         Dimension::Expression { expression } => expression.text.clone(),
     }
+}
+fn stairs_with_slabs(document: &Document) -> Vec<(EntityId, String)> {
+    model::stairs(document)
+        .filter_map(|entity| {
+            if matches!(
+                &entity.data,
+                multicad_core::document::EntityData::Feature {
+                    suppressed: true,
+                    ..
+                }
+            ) {
+                return None;
+            }
+            let stair = model::read_stair(document, entity.id).ok()?;
+            stair.slab_thickness?;
+            let body = document.get(stair.output.body)?;
+            Some((entity.id, body.name.clone()))
+        })
+        .collect()
 }
 impl WallPanel {
     pub(super) fn seed_new_level(&mut self, level: Option<EntityId>) {
@@ -192,6 +213,8 @@ impl WallPanel {
             override_size: false,
             outline: OutlineEditor::from_mm(OutlineKind::WallPath, &[[0., 0.], [4000., 0.]], false),
             route: RoutePanel::default(),
+            stair_cut: None,
+            stairs: stairs_with_slabs(document),
             tilt_deg: 0.,
             automatic_slab: true,
             targets: None,
@@ -283,6 +306,7 @@ impl WallPanel {
                 .filter(|e| !owned.contains(&e.id))
                 .map(|e| (e.id, e.name.clone()))
                 .collect();
+            self.stairs = stairs_with_slabs(session.document());
             self.levels = model::levels(session.document())
                 .map(|e| (e.id, e.name.clone()))
                 .collect();
@@ -336,6 +360,7 @@ impl WallPanel {
         panel.outline.inline_entry = true;
         panel.outline.chain_drawing = true;
         panel.level = wall.level;
+        panel.stair_cut = wall.stair_cut;
         panel.tilt_deg = wall.tilt_deg;
         panel.automatic_slab = wall.automatic_slab;
         panel.base_z = DimensionField::from_dimension(&wall.base_z, "mm")?;
@@ -768,6 +793,7 @@ impl WallPanel {
                 },
                 route,
                 closed: !curved && self.outline.closed(),
+                stair_cut: self.stair_cut,
                 tilt_deg: self.tilt_deg,
                 automatic_slab: !curved && self.automatic_slab,
                 level: self.level,
@@ -815,6 +841,8 @@ impl WallPanel {
             flipped: self.layer_placement.flipped,
             details: Some(
                 multicad_core::symbols::architecture::ArchitectureWallDetails {
+                    stair_cut: command.wall.stair_cut,
+                    clear_stair_cut: command.wall.stair_cut.is_none(),
                     tilt_deg: Some(command.wall.tilt_deg),
                     automatic_slab: Some(command.wall.automatic_slab),
                     openings: Some(command.wall.openings),
@@ -1044,6 +1072,45 @@ impl WallPanel {
         }
         changed
     }
+    fn stair_cut_controls(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::localization::text;
+        if self.stairs.is_empty() && self.stair_cut.is_none() {
+            return false;
+        }
+        let current = self.stair_cut.map(|cut| cut.stair);
+        let mut selected = current;
+        let none = text("No stair cut");
+        let label = current.map_or(none, |id| {
+            self.stairs
+                .iter()
+                .find(|(key, _)| *key == id)
+                .map_or_else(|| text("Unavailable stair"), |(_, name)| name.as_str())
+        });
+        ui.label(text("Stair cut"));
+        controls::inspector_combo(ui, "wall-stair-cut")
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut selected, None, none);
+                for (id, name) in &self.stairs {
+                    ui.selectable_value(&mut selected, Some(*id), name);
+                }
+            });
+        let mut changed = selected != current;
+        if changed {
+            let fit_under = self.stair_cut.is_none_or(|cut| cut.fit_under);
+            self.stair_cut = selected.map(|stair| model::StairWallCut { stair, fit_under });
+        }
+        if let Some(cut) = &mut self.stair_cut {
+            changed |= ui
+                .radio_value(&mut cut.fit_under, true, text("Fit below slab"))
+                .changed();
+            changed |= ui
+                .radio_value(&mut cut.fit_under, false, text("Trim through stair"))
+                .changed();
+        }
+        changed
+    }
+
     fn junction_controls(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let (changed, align) = self.junction_editor.show(
             ui,
@@ -1149,6 +1216,7 @@ impl WallPanel {
                 ));
             }
         }
+        changed |= self.stair_cut_controls(ui);
         if self.layers.is_none() && !self.symbol.active() {
             changed |= self.justification_controls(ui, document);
         }
@@ -1661,6 +1729,7 @@ mod tests {
         let host = model::WallRequest::new(
             "Main",
             WallDefinition {
+                stair_cut: None,
                 tilt_deg: 0.,
                 automatic_slab: false,
                 output: BodyOutput {
@@ -2284,6 +2353,58 @@ mod tests {
         let prepared = command.prepare(session, Actor::local(Channel::Ui)).unwrap();
         session.commit(prepared.prepared).unwrap();
         command.feature
+    }
+
+    #[test]
+    fn stair_cut_reopens_in_the_wall_inspector_changes_mode_and_detaches() {
+        let (mut session, level) = floor_test_level(200.);
+        let prepared = model::prepare_stair(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            "Main stair",
+            &model::StairDefinition {
+                output: BodyOutput {
+                    body: EntityId::new(),
+                },
+                level,
+                to_level: None,
+                to_pedestal: None,
+                automatic_stairwell: false,
+                slab_thickness: Some(length(150.)),
+                form: model::StairForm::Straight,
+                start: [length(0.), length(0.)],
+                direction_deg: 0.,
+                width: length(1000.),
+                risers: 16,
+                going: length(280.),
+            },
+            None,
+        )
+        .unwrap();
+        let stair = prepared.outputs[0].feature;
+        session.commit(prepared.prepared).unwrap();
+        let mut panel = WallPanel::new(session.document(), "Wall".into()).unwrap();
+        assert_eq!(panel.stairs, vec![(stair, "Main stair".to_owned())]);
+        panel.outline.set_points(&[[800., 0.], [3200., 0.]], false);
+        panel.stair_cut = Some(model::StairWallCut {
+            stair,
+            fit_under: true,
+        });
+        let id = apply_wall_panel(&panel, &mut session);
+        let reopen =
+            |session: &Session| WallPanel::existing(session.document(), id, "Wall".into()).unwrap();
+        let mut edit = reopen(&session);
+        let cut = edit.stair_cut.as_mut().unwrap();
+        assert_eq!(cut.stair, stair);
+        assert!(cut.fit_under);
+        cut.fit_under = false;
+        assert_eq!(apply_wall_panel(&edit, &mut session), id);
+        let mut edit = reopen(&session);
+        assert!(!edit.stair_cut.unwrap().fit_under);
+        edit.stair_cut = None;
+        assert_eq!(apply_wall_panel(&edit, &mut session), id);
+        assert!(reopen(&session).stair_cut.is_none());
     }
 
     #[test]

@@ -66,6 +66,7 @@ pub(in crate::viewport) fn room() -> (Session, Arc<Scene>, [EntityId; 4]) {
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),

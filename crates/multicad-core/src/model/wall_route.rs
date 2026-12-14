@@ -447,6 +447,7 @@ mod tests {
             path: vec![],
             closed: false,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             level: None,
             base_z: length(300.),

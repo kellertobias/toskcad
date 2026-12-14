@@ -200,6 +200,39 @@ fn slab_profile(slab: &model::ResolvedSlab, id: EntityId) -> (CurvedProfile, Vec
     (profile, roles)
 }
 
+pub(crate) fn sweep_flight(
+    piece: &model::StairPiece,
+    section: &[[f64; 2]],
+    id: EntityId,
+    policy: GeometryPolicy,
+    backend: GeometryBackend,
+) -> Result<Solid, ModelError> {
+    let profile = CurvedProfile {
+        frame: PlaneFrame {
+            origin: [piece.origin[0], piece.origin[1], piece.base_z_mm],
+            u: [piece.along[0], piece.along[1], 0.],
+            v: [0., 0., 1.],
+        },
+        outer: closed(section),
+        holes: vec![],
+    };
+    let left = [
+        -piece.along[1] * piece.width_mm,
+        piece.along[0] * piece.width_mm,
+        0.,
+    ];
+    let roles = named(id, &format!("{}.edge", piece.role), section.len());
+    match backend {
+        GeometryBackend::OpenCascade => {
+            Solid::extrude_curved_profile_vector_named(&profile, left, id, &roles, policy)
+        }
+        GeometryBackend::Rust => {
+            Solid::rust_extrude_linear_named(&profile, left, 0., id, &roles, policy)
+        }
+    }
+    .map_err(|e| error(Some(id), e))
+}
+
 pub(crate) fn build_stair(
     document: &Document,
     parameters: &EvaluatedParameters,
@@ -214,32 +247,10 @@ pub(crate) fn build_stair(
         &model::read_stair(document, id).map_err(e)?,
     )
     .map_err(e)?;
-    let pieces = stair.pieces.iter().map(|piece| {
-        let profile = CurvedProfile {
-            frame: PlaneFrame {
-                origin: [piece.origin[0], piece.origin[1], piece.base_z_mm],
-                u: [piece.along[0], piece.along[1], 0.],
-                v: [0., 0., 1.],
-            },
-            outer: closed(&piece.profile),
-            holes: vec![],
-        };
-        let left = [
-            -piece.along[1] * piece.width_mm,
-            piece.along[0] * piece.width_mm,
-            0.,
-        ];
-        let roles = named(id, &format!("{}.edge", piece.role), piece.profile.len());
-        match backend {
-            GeometryBackend::OpenCascade => {
-                Solid::extrude_curved_profile_vector_named(&profile, left, id, &roles, policy)
-            }
-            GeometryBackend::Rust => {
-                Solid::rust_extrude_linear_named(&profile, left, 0., id, &roles, policy)
-            }
-        }
-        .map_err(|e| error(Some(id), e))
-    });
+    let pieces = stair
+        .pieces
+        .iter()
+        .map(|piece| sweep_flight(piece, &piece.profile, id, policy, backend));
     let solid = if backend == GeometryBackend::Rust && stair.pieces.len() > 1 {
         let solids = pieces.collect::<Result<Vec<_>, _>>()?;
         let operands = solids.iter().collect::<Vec<_>>();

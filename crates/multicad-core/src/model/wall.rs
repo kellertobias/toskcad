@@ -215,9 +215,19 @@ pub struct VerticalCutout {
     #[serde(default)]
     pub face: WallFace,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StairWallCut {
+    pub stair: EntityId,
+    /// Stop at the soffit instead of retaining wall material above the treads.
+    pub fit_under: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WallDefinition {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stair_cut: Option<StairWallCut>,
     pub output: BodyOutput,
     pub wall_type: EntityId,
     /// Explicit layer orientation/reference, absent on legacy uniform walls.
@@ -499,6 +509,7 @@ impl WallDefinition {
     pub fn inputs(&self) -> Vec<Link> {
         let mut links = parameter_links(self.dimensions());
         links.push(Link::new(self.wall_type, "wall_type"));
+        links.extend(self.stair_cut.map(|cut| Link::new(cut.stair, "stair")));
         links.extend(self.level.map(|l| Link::new(l, "level")));
         if let Some(WallRoute::Sketch { sketch, .. }) = &self.route {
             links.push(Link::new(*sketch, "route_sketch"));
@@ -577,6 +588,22 @@ pub fn read_wall(document: &Document, feature: EntityId) -> Result<WallDefinitio
         return Err(invalid("Choose a wall feature"));
     };
     let wall = WallDefinition::from_definition(definition)?;
+    if let Some(cut) = wall.stair_cut {
+        let stair = super::read_stair(document, cut.stair)?;
+        if stair.slab_thickness.is_none() {
+            return Err(invalid(
+                "Enable the sloped stair slab before attaching a wall",
+            ));
+        }
+        for (producer, body) in [(feature, wall.output.body), (cut.stair, stair.output.body)] {
+            super::level::check_linked_placement(
+                document,
+                producer,
+                body,
+                "Edit the stair start or wall path to move a linked stair cut. Detach the cut before transforming the part.",
+            )?;
+        }
+    }
     if let Some(route) = &wall.route {
         route.check_source(document)?;
     }
@@ -2126,6 +2153,7 @@ mod tests {
         let wall = WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

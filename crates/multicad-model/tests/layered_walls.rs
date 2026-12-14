@@ -96,6 +96,7 @@ fn request(ty: EntityId, points: &[[f64; 2]], closed: bool) -> WallRequest {
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),

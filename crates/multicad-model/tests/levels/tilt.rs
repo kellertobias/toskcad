@@ -26,6 +26,7 @@ fn signed_wall_tilt_moves_only_the_top_and_survives_sections_and_reopen() {
             WallDefinition {
                 tilt_deg,
                 route: None,
+                stair_cut: None,
                 automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {

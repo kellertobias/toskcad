@@ -40,6 +40,7 @@ pub fn wall() -> Result<ProjectFile, Error> {
         model::WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             layer_placement: None,
             output: model::BodyOutput {

@@ -33,6 +33,7 @@ fn stair_wall_fixture() -> (Session, EntityId, multicad_core::model::WallRequest
         model::WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             layer_placement: None,
             output: model::BodyOutput {

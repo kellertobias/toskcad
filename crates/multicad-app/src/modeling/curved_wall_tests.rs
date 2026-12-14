@@ -53,6 +53,7 @@ fn route_wall(
             route: Some(route),
             closed: false,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             level: None,
             base_z: length(0.),

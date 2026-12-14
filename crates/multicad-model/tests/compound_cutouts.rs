@@ -115,6 +115,7 @@ fn add_wall(session: &mut Session, y: f64) -> CompoundCutoutReceiver {
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

@@ -293,6 +293,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
                 WallDefinition {
                     route: None,
                     tilt_deg: 0.,
+                    stair_cut: None,
                     automatic_slab: false,
                     layer_placement: None,
                     output: BodyOutput {
@@ -491,6 +492,7 @@ fn service_envelope_workflow(backend: GeometryBackend) {
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

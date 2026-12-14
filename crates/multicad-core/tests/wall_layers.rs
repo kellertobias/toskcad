@@ -483,6 +483,7 @@ fn wall_request(wall_type: EntityId) -> multicad_core::model::WallRequest {
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),

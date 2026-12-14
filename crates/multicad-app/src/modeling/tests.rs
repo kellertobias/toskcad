@@ -1013,6 +1013,7 @@ fn native_architecture_plan_exposes_real_opening_gaps_symbols_and_source_bound_p
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),
@@ -1826,6 +1827,7 @@ fn layered_wall_scene_publishes_each_live_source_material_without_flattening_the
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),
@@ -4139,6 +4141,7 @@ fn wall_and_intersecting_columns_stay_individually_pickable_in_the_native_scene(
         WallDefinition {
             route: None,
             tilt_deg: 0.,
+            stair_cut: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

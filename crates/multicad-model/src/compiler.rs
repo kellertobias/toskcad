@@ -2074,7 +2074,27 @@ impl Compiler {
                     let wall = model::resolve_wall(document, context.parameters(), &source)
                         .map_err(|e| error(Some(id), e))?;
                     let route = profiles.wall_route(route, id, &solids, &topologies, interrupt)?;
-                    crate::walls::curved::build(&wall, &route, id, self.policy, backend, interrupt)?
+                    let linked = if let Some(cut) = source.stair_cut {
+                        if !solids.contains_key(&cut.stair) {
+                            return Err(error(Some(id), "Attached stair has no active solid"));
+                        }
+                        let st = model::read_stair(document, cut.stair)
+                            .map_err(|e| error(Some(id), e))?;
+                        let stair = model::resolve_stair(document, context.parameters(), &st)
+                            .map_err(|e| error(Some(id), e))?;
+                        Some((stair, cut.fit_under))
+                    } else {
+                        None
+                    };
+                    crate::walls::curved::build(
+                        &wall,
+                        &route,
+                        linked.as_ref().map(|(s, fit)| (s, *fit)),
+                        id,
+                        self.policy,
+                        backend,
+                        interrupt,
+                    )?
                 }
                 (model::WALL_TYPE, model::WALL_SCHEMA | model::LAYERED_WALL_SCHEMA) => {
                     crate::walls::build(

@@ -1561,6 +1561,7 @@ mod tests {
                 model::WallDefinition {
                     route: None,
                     tilt_deg: 0.,
+                    stair_cut: None,
                     automatic_slab: false,
                     output: model::BodyOutput {
                         body: EntityId::new(),
