@@ -65,6 +65,12 @@ impl Profiles<'_> {
     ) -> Result<Path, ModelError> {
         use multicad_core::model::spatial;
         let document = self.context.document();
+        if multicad_core::sketch::cylinder::support(document, path.sketch).is_some() {
+            return Err(error(
+                Some(feature),
+                "This operation requires a planar or spatial path",
+            ));
+        }
         if document
             .get(path.sketch)
             .is_some_and(|e| spatial::is_sketch(&e.data))

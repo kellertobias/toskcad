@@ -10,6 +10,7 @@ use crate::{
 use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+pub mod cylinder;
 pub const TYPE: &str = "core.datum_sketch";
 /// A parent-local normal-only Plane offset. Origin is [0, 0, offset], normal is
 /// local +Z, and the sketch's U descriptor is a local XY unit vector.
@@ -1016,6 +1017,11 @@ fn placement_source(
     revision: u64,
     report: Option<&ReferenceReport>,
 ) -> Result<(Frame, EntityId), DocumentError> {
+    if cylinder::support(document, id).is_some() {
+        return Err(invalid(
+            "Cylinder sketches stay attached to their side face",
+        ));
+    }
     let constrained=document.get(id).is_some_and(|e|matches!(&e.data,EntityData::Sketch{definition,..} if definition.type_id==crate::constraint_sketch::source::TYPE));
     let (frame, plane) = if constrained {
         let (_, frame, plane) = crate::constraint_sketch::source::Source::read_for_evaluation(

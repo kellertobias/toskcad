@@ -43,10 +43,10 @@ impl crate::Compiler {
             return Err(error(Some(sketch), "Sketch is missing"));
         };
         let mut roots = BTreeSet::from([*plane]);
-        for link in inputs
-            .iter()
-            .filter(|link| link.role == multicad_core::sketch_external::ROLE)
-        {
+        for link in inputs.iter().filter(|link| {
+            link.role == multicad_core::sketch_external::ROLE
+                || link.role == multicad_core::sketch::cylinder::ROLE
+        }) {
             roots.extend(
                 document
                     .evaluation_dependencies(link.target)

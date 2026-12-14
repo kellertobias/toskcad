@@ -392,6 +392,31 @@ pub(crate) fn evaluate_document_sketch_seeded(
         None,
     )
 }
+pub(crate) fn check_cylinder(
+    parameters: &EvaluatedParameters,
+    id: EntityId,
+    solved: &Sketch,
+) -> Result<(), InputError> {
+    if let Some(side) = multicad_core::sketch::cylinder::Cylinder::read(parameters, id)
+        .map_err(|e| error(id, e.to_string()))?
+    {
+        if solved.points.iter().any(|p| !side.contains(p.position_mm)) {
+            return Err(error(
+                id,
+                "Keep the sketch between the cylinder ends and away from the seam opposite the starting point",
+            ));
+        }
+        if solved
+            .curves
+            .iter()
+            .any(|c| !matches!(c.kind, CurveKind::Line { .. }))
+            || !solved.texts.is_empty()
+        {
+            return Err(error(id, "Cylinder sketches support lines and rectangles"));
+        }
+    }
+    Ok(())
+}
 fn evaluate_checked(
     document: &Document,
     stamp: SketchStamp,
@@ -456,6 +481,7 @@ fn evaluate_checked(
     .map_err(|e| error(sketch, e.to_string()))?;
     let mut evaluation = evaluate_with_parameters(&solver_input, parameters, interrupt)?;
     if let Some(candidate) = &mut evaluation.candidate {
+        check_cylinder(parameters, sketch, candidate)?;
         // Existing editing paths reuse solved constraints. External locks are
         // evaluator input only and must never become authored constraints.
         candidate

@@ -190,6 +190,8 @@ pub(crate) fn prepare_edit_after(
     }
     let evaluation = evaluate(&source.sketch).map_err(EditError::Input)?;
     let preview = if let Some(solved) = &evaluation.candidate {
+        crate::evaluated::check_cylinder(session.parameters(), id, solved)
+            .map_err(EditError::Input)?;
         let solved_source = Source {
             u: source.u,
             sketch: solved.clone(),

@@ -205,6 +205,12 @@ impl<'a> Profiles<'a> {
         mode: SketchRegionMode,
     ) -> Result<(CurvedProfile, Vec<Origin>), ModelError> {
         let (sketch, intent) = source;
+        if multicad_core::sketch::cylinder::support(self.context.document(), sketch).is_some() {
+            return Err(error(
+                Some(feature),
+                "This operation requires a planar profile. A cylinder sketch cannot be flattened.",
+            ));
+        }
         let key = (sketch, mode);
         let external = self.external_sources(solids, topologies);
         if let std::collections::btree_map::Entry::Vacant(entry) = self.cache.entry(key) {
