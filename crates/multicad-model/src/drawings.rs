@@ -13,6 +13,7 @@ mod columns;
 mod dimension_edges;
 mod dimension_points;
 mod grain;
+mod ground;
 mod holes;
 mod poses;
 mod surface_edges;
@@ -426,9 +427,10 @@ impl Model {
         revision: u64,
         view: &DrawingView,
         providers: &DrawingProviders,
-        filter: Option<&ViewPartFilter>,
+        page: Option<&Page>,
         welds: weld_symbols::Projection<'_>,
     ) -> Result<(ViewEvaluation, Vec<Annotation>), ModelError> {
+        let filter = page.and_then(|p| p.part_filter(view.id));
         // A guided view takes its frame, cut and sources from the current
         // guide and levels; a deleted guide or level is reported here.
         let guided;
@@ -742,6 +744,7 @@ impl Model {
             vectors.extend(plan.vectors);
             labels.extend(plan.labels);
         }
+        ground::append(document, view, page, &mut vectors)?;
         if vectors.is_empty() {
             return Err(error(
                 Some(view.id),
@@ -931,7 +934,14 @@ impl Model {
                             .min((budget.preview_points - points_used) / MODEL_WELD_POINT_UNITS),
                     };
                     model
-                        .project_drawing_view(document, revision, view, providers, filter, welds)
+                        .project_drawing_view(
+                            document,
+                            revision,
+                            view,
+                            providers,
+                            Some(page),
+                            welds,
+                        )
                         .and_then(|(mut evaluation, symbols)| {
                             // Display-only grain draws first, beneath outlines.
                             if page.settings.panel_grain

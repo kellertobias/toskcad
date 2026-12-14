@@ -693,6 +693,7 @@ pub(crate) fn validate(document: &Document) -> Result<(), DocumentError> {
     super::wall::validate_document(document)?;
     super::fence::validate_fences(document)?;
     super::level::validate_document(document)?;
+    super::ground::validate_document(document)?;
     super::cabinetry::validate_document(document)?;
     super::imports::validate_document(document)?;
     super::fdm::validate_document(document)?;
@@ -965,6 +966,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::MODELED_FENCE_KIND,
                     super::OPENING_TYPE_KIND,
                     super::LEVEL_KIND,
+                    super::GROUND_KIND,
                     super::ENVELOPE_KIND,
                     super::CARCASS_KIND,
                     super::WOOD_BOX_KIND,
