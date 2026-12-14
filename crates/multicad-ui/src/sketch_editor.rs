@@ -259,9 +259,11 @@ pub(crate) struct RepeatTool {
     pub construction: bool,
     pub corner_size_mm: f64,
 }
+mod generator;
 mod reference_image;
 mod spatial;
 pub struct SketchEditor {
+    pub(crate) generator: Option<generator::Editor>,
     spatial: Option<spatial::Draft>,
     reference_image: Option<reference_image::Draft>,
     image_cache: reference_image::Cache,
@@ -424,6 +426,7 @@ impl Default for SketchEditor {
         Self {
             architecture: Default::default(),
             site: None,
+            generator: None,
             spatial: None,
             reference_image: None,
             image_cache: Default::default(),
@@ -1604,7 +1607,10 @@ impl SketchEditor {
         session: &Session,
         resources: &multicad_core::project_file::ProjectResources,
     ) -> Option<std::sync::Arc<crate::viewport::Scene>> {
-        self.model.display_scene(session, resources)
+        self.generator
+            .as_ref()
+            .and_then(|g| g.scene(session, resources))
+            .or_else(|| self.model.display_scene(session, resources))
     }
     pub fn model_can_apply(
         &self,
@@ -1614,7 +1620,9 @@ impl SketchEditor {
         if self.gizmo_reference_pick.is_some() {
             return false;
         }
-        if self.symbols.active() {
+        if let Some(generator) = &self.generator {
+            generator.can_apply(session, resources)
+        } else if self.symbols.active() {
             self.symbols.can_apply(session, resources)
         } else if self.transfer.active() {
             self.transfer.can_apply(session, resources)
@@ -1878,6 +1886,7 @@ impl SketchEditor {
         self.model.viewport_dimension_input_focused()
     }
     pub fn cancel_model(&mut self) {
+        self.generator = None;
         self.reference_image = None;
         self.spatial = None;
         self.cancel_gizmo_reference_pick();
@@ -2750,7 +2759,11 @@ impl SketchEditor {
         Pos2::new(s[0], s[1])
     }
     pub fn has_pending_edits(&self) -> bool {
-        if self.image_active() || self.spatial_active() || self.materials.pending() {
+        if self.generator.is_some()
+            || self.image_active()
+            || self.spatial_active()
+            || self.materials.pending()
+        {
             return true;
         }
         self.preview.is_some()
@@ -2770,6 +2783,7 @@ impl SketchEditor {
             || self.projection.is_some()
     }
     pub fn cancel(&mut self) {
+        self.generator = None;
         self.reference_image = None;
         self.spatial = None;
         if self.measurement.active() {
@@ -5393,6 +5407,16 @@ impl SketchEditor {
             }
             Ok(None) => {}
             Err(error) => self.message = error,
+        }
+        self.poll_generator(session, resources);
+        if let Some(preview) = self
+            .generator
+            .as_ref()
+            .and_then(|g| g.scene(session, resources))
+        {
+            scene = Some(preview);
+            current = false;
+            model_view = true;
         }
         if self.architecture.planar()
             && let Some(candidate) = &scene

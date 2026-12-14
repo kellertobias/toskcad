@@ -532,6 +532,13 @@ impl Default for Registry {
                 aliases: &["window"],
             },
             Tool {
+                id: "script-generator",
+                label: "Script",
+                icon: Icon::Keyboard,
+                action: Command::Extension("script-generator"),
+                aliases: &["script", "generator", "javascript", "typescript"],
+            },
+            Tool {
                 id: "sketch-3d",
                 label: "3D Sketch",
                 icon: Icon::Sketch,
@@ -942,7 +949,7 @@ impl Default for Registry {
                             })
                             .map(ModelingTool::id)
                             .chain(BOOLEAN_OPERATIONS.map(|(id, ..)| id))
-                            .chain(["duplicate", "symbol", "sketch-3d"])
+                            .chain(["duplicate", "symbol", "sketch-3d", "script-generator"])
                             .collect(),
                         requires_active_sketch: false,
                     },

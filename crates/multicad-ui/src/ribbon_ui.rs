@@ -271,6 +271,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                 Entry::Tool("extrude"),
                 Entry::Tool("revolve"),
                 Entry::Tool("sketch-3d"),
+                Entry::Tool("script-generator"),
                 Entry::Tool("sweep"),
                 Entry::Tool("loft"),
             ],
@@ -364,6 +365,7 @@ fn implemented(command: Command) -> bool {
         "duplicate"
             | "ground"
             | "sketch-3d"
+            | "script-generator"
             | "library"
             | "place-hardware"
             | "place-from-file"

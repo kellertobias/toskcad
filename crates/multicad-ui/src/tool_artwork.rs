@@ -190,6 +190,9 @@ pub fn description(tool: &str) -> Option<&'static str> {
         "draft" => {
             "Draft: tapers the selected faces by an angle about a neutral plane, measured against the pull direction (for example a mould release taper)."
         }
+        "script-generator" => {
+            "Generate a plate with JavaScript or TypeScript and edit its named inputs."
+        }
         "sketch-3d" => "Draw a path across planes for Sweep or a Loft centerline.",
         "sweep" => "Create a solid by moving a closed profile along a path.",
         "align" => {

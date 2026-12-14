@@ -5979,3 +5979,28 @@ Focus depth	Fokustiefe
 Click opposite corners in the source view.	Gegenüberliegende Ecken in der Quellansicht anklicken.
 Click the center and then the rim in the source view.	Mittelpunkt und dann Rand in der Quellansicht anklicken.
 Center the detail camera along the source viewing axis	Detailkamera entlang der Blickachse der Quellansicht zentrieren
+Apply or discard pending edits before opening the script generator	Vor dem Öffnen des Skriptgenerators die Änderungen übernehmen oder verwerfen
+Apply or discard the script before opening Simulation	Vor dem Öffnen der Simulation das Skript übernehmen oder verwerfen
+Cancel run	Ausführung abbrechen
+Checking generated geometry…	Erzeugte Geometrie wird geprüft…
+Copied toskcad.d.ts	toskcad.d.ts kopiert
+Copy declarations	Deklarationen kopieren
+Finish the current tool before opening the script generator.	Das aktuelle Werkzeug vor dem Öffnen des Skriptgenerators beenden.
+Generate a plate with JavaScript or TypeScript and edit its named inputs.	Mit JavaScript oder TypeScript eine Platte erzeugen und ihre benannten Eingaben bearbeiten.
+Generated plate saved.	Erzeugte Platte gespeichert.
+Named inputs	Benannte Eingaben
+New generator	Neuer Generator
+Preview ready. Apply to save the script and geometry.	Vorschau bereit. Mit Übernehmen werden Skript und Geometrie gespeichert.
+Run cancelled. The project is unchanged.	Ausführung abgebrochen. Das Projekt ist unverändert.
+Run script	Skript ausführen
+Run the current script successfully before applying it.	Das aktuelle Skript vor dem Übernehmen erfolgreich ausführen.
+Run the script to preview the plate and show its named inputs. Dimensions are in mm.	Das Skript ausführen, um die Vorschau und die benannten Eingaben anzuzeigen. Maße in mm.
+Running script…	Skript wird ausgeführt…
+Script	Skript
+Script generator	Skriptgenerator
+Script worker stopped.	Skriptausführung wurde beendet.
+Source code	Quellcode
+The generated body could not be verified.	Der erzeugte Körper konnte nicht geprüft werden.
+The project changed. Reopen the script generator.	Das Projekt wurde geändert. Den Skriptgenerator erneut öffnen.
+The script worker is busy. Try again.	Die Skriptausführung ist ausgelastet. Erneut versuchen.
+Use script defaults	Skriptvorgaben verwenden

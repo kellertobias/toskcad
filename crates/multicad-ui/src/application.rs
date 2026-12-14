@@ -30,6 +30,8 @@ mod external_reference_tests;
 #[path = "application/fdm_retirement_tests.rs"]
 mod fdm_retirement_tests;
 mod files;
+#[cfg(test)]
+mod generator_tests;
 mod global_actions;
 mod ground;
 mod library;
@@ -752,7 +754,7 @@ impl Application {
                     | Command::Discard
                     | Command::Preview
                     | Command::NewSketch
-                    | Command::Extension("sketch-3d")
+                    | Command::Extension("sketch-3d" | "script-generator")
                     | Command::Engraving
                     | Command::ImportArtwork
                     | Command::Draw(_)
@@ -794,7 +796,7 @@ impl Application {
                 command,
                 Command::Parameter
                     | Command::NewSketch
-                    | Command::Extension("sketch-3d")
+                    | Command::Extension("sketch-3d" | "script-generator")
                     | Command::Engraving
                     | Command::ImportArtwork
                     | Command::Draw(_)
@@ -1081,6 +1083,9 @@ impl Application {
         {
             return Err(tool.usage().into());
         }
+        if self.current().sketch.generator.is_some() && command == Command::Mode(Mode::Motion) {
+            return Err("Apply or discard the script before opening Simulation".into());
+        }
         if (self.current().sketch.model_interaction_active()
             || self.current().sketch.hierarchy_tool_active())
             && matches!(
@@ -1310,6 +1315,21 @@ impl Application {
                 }
                 self.mode = mode;
                 self.tab = 0;
+            }
+            Command::Preview if self.current().sketch.generator.is_some() => {
+                let p = self.current_mut();
+                let editor = p.sketch.generator.as_mut().expect("active generator");
+                if let Err(error) = editor.run(&p.session, &p.resources, channel) {
+                    editor.fail(error.clone());
+                    return Err(error);
+                }
+            }
+            Command::Apply if self.current().sketch.generator.is_some() => {
+                let p = self.current_mut();
+                p.sketch
+                    .apply_generator(&mut p.session, &p.resources, channel)?;
+                p.editor.reload(&p.session);
+                self.message = crate::localization::text("Generated plate saved.").into();
             }
             Command::Apply if self.current().sketch.image_active() => {
                 let p = self.current_mut();
@@ -1692,6 +1712,21 @@ impl Application {
                     .sketch
                     .material_library_mut()
                     .create_definition(&project.session, id)?;
+            }
+            Command::Extension("script-generator") => {
+                if self.current().pending_edits() || self.file_busy() {
+                    return Err(
+                        "Apply or discard pending edits before opening the script generator".into(),
+                    );
+                }
+                let backend = self
+                    .model_backends
+                    .as_ref()
+                    .ok_or("Native model preview is unavailable")?();
+                let p = self.current_mut();
+                p.sketch.begin_generator(&p.session, backend)?;
+                self.mode = Mode::Model;
+                self.tab = 0;
             }
             Command::Extension("sketch-3d") => {
                 if self.current().pending_edits() || self.file_busy() {
@@ -2181,6 +2216,16 @@ impl Application {
         if self.drawing_blocks(command) {
             return false;
         }
+        if let Some(editor) = &self.current().sketch.generator {
+            let p = self.current();
+            match command {
+                Command::Apply => return editor.can_apply(&p.session, &p.resources),
+                Command::Preview => return !editor.pending(),
+                Command::Discard => return true,
+                Command::Mode(mode) => return mode == Mode::Model,
+                _ => {}
+            }
+        }
         let pending = || self.current().pending_edits();
         let pending_before_metadata_commit = || {
             if self.mode == Mode::Parameters && self.tab == 0 {
@@ -2347,6 +2392,14 @@ impl Application {
             Command::ExportViewportPng => self.viewport_png_available(),
             Command::RecoverySnapshot => !pending() && !self.file_busy(),
             Command::Open | Command::ImportSource | Command::RecoverProjects => !self.file_busy(),
+            Command::Extension("script-generator") => {
+                !pending()
+                    && !self.current().sketch.editing
+                    && !self.current().sketch.picking
+                    && !self.current().sketch.model_active()
+                    && !self.file_busy()
+                    && self.model_backends.is_some()
+            }
             Command::NewSketch | Command::Extension("sketch-3d") => {
                 !pending() && !self.current().sketch.editing && !self.file_busy()
             }
@@ -4200,6 +4253,15 @@ impl Application {
             self.history_open = open;
         }
         self.import_window(&ctx);
+        if !self.welcome && self.mode == Mode::Model {
+            let p = self.current_mut();
+            if let Some(editor) = &mut p.sketch.generator
+                && let Some(command) = editor.window(&ctx, &p.session, &p.resources)
+            {
+                self.execute(command, &[], Channel::Ui);
+                ctx.request_repaint();
+            }
+        }
         self.settings_window(&ctx);
         self.library_management(&ctx);
         if self.shortcut_help {
