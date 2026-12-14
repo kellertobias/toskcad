@@ -1605,6 +1605,28 @@ impl Compiler {
                             .map_err(|e| error(Some(id), e))?
                     }
                 }
+                (model::STRUCTURAL_TYPE, 1) => {
+                    let source = model::read_structural(document, id)
+                        .and_then(|member| member.resolve(document, context.parameters()))
+                        .map_err(|e| error(Some(id), e))?;
+                    if backend == GeometryBackend::Rust {
+                        crate::rust_backend::primitive(
+                            id,
+                            &source,
+                            context.parameters(),
+                            self.policy,
+                        )?
+                    } else {
+                        build_primitive(
+                            source
+                                .resolve(context.parameters())
+                                .map_err(|e| error(Some(id), e))?,
+                            id,
+                            self.policy,
+                        )
+                        .map_err(|e| error(Some(id), e))?
+                    }
+                }
                 (model::SLAB_TYPE, 1) => {
                     let source = model::read_slab(document, id).map_err(|e| error(Some(id), e))?;
                     let outline = match source.pedestal.and_then(|pedestal| pedestal.footprint) {
