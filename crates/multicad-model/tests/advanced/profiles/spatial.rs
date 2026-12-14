@@ -231,3 +231,107 @@ fn two_rails_control_a_wall_and_a_missed_corner_is_transactional() {
     );
     check_saved_rust_profile(&mut session, &request, 2400.);
 }
+
+#[test]
+fn planar_arc_joins_two_cylindrical_rectangles_without_duplicate_source_bodies() {
+    use multicad_core::{document::Document, references::TopologyKind, sketch::cylinder};
+    let mut session = Session::new(Document::new("Bridge").unwrap()).unwrap();
+    let mut sections = vec![];
+    let mut seams = vec![];
+    let mut bodies = vec![];
+    let x = [1., 0., 0.];
+    let y = [0., 1., 0.];
+    let z = [0., 0., 1.];
+    for (name, origin, u, v, pick) in [
+        ("Upright", [0., 0., 30.], x, y, [10., 0., 50.]),
+        ("Horizontal", [30., 0., 0.], y, z, [50., 0., 10.]),
+    ] {
+        let roll = PrimitiveRequest::new(
+            name,
+            PrimitiveParameters::Cylinder {
+                radius: length(10.),
+                height: length(40.),
+                frame: PrimitiveFrame {
+                    origin: origin.map(length),
+                    u,
+                    v,
+                },
+            },
+        );
+        let draft = model::prepare_primitive(&session, session.revision(), actor(), &roll).unwrap();
+        session.commit(draft.prepared).unwrap();
+        bodies.push(roll.body);
+        let scene = compile(&session);
+        let topology = &scene.snapshot().shapes[&roll.feature].topology;
+        let key = topology
+            .elements
+            .iter()
+            .find(|e| e.key.kind == TopologyKind::Face && e.frames.is_empty())
+            .unwrap()
+            .key;
+        let (candidate, sketch, _) =
+            cylinder::prepare(&session, actor(), topology, key, pick).unwrap();
+        session.commit(candidate).unwrap();
+        let mut source = Source::read(session.document(), sketch).unwrap().0;
+        let corners = [[-4., -5.], [4., -5.], [4., 5.], [-4., 5.]].map(|p| source.add_point(p));
+        for i in 0..4 {
+            let curve = source.add_line(corners[i], corners[(i + 1) % 4]);
+            if i == 0 {
+                seams.push(curve)
+            }
+        }
+        let edits = source.replace(session.document(), sketch).unwrap();
+        session
+            .apply(Request {
+                expected_revision: session.revision(),
+                actor: actor(),
+                label: "Draw opening".into(),
+                edits,
+            })
+            .unwrap();
+        sections.push(ProfileSource {
+            sketch,
+            region: sketch_regions::extract(&source).regions[0].intent(),
+        });
+    }
+    let arc = EntityId::new();
+    let (sketch, _) = add_sketch(&mut session, Datum::Xz, "Axis arc", 0., |s, _| {
+        let center = s.add_point([0., 0.]);
+        let start = s.add_point([0., 50.]);
+        let end = s.add_point([50., 0.]);
+        s.sketch.curves.push(Curve {
+            id: arc,
+            construction: false,
+            kind: CurveKind::Arc {
+                center,
+                start,
+                end,
+                clockwise: true,
+            },
+        });
+    });
+    let mut request = AdvancedRequest::new_body(
+        "Connected cylinders",
+        AdvancedParameters::Loft(LoftParameters {
+            ruled: false,
+            seams,
+        }),
+        sections,
+        Some(SketchPathSource {
+            sketch,
+            curves: vec![arc],
+        }),
+    );
+    request.loft.ends = [model::Continuity::G1; 2];
+    let model = commit(&mut session, &request);
+    assert!(
+        bodies
+            .iter()
+            .all(|body| model.snapshot().consumed_bodies.contains(body))
+    );
+    let volume = model.solid(request.body).unwrap().volume_mm3().unwrap();
+    assert!(volume > 8000. * PI);
+    // The connector has rational walls. Verify the retained STEP boundary,
+    // model file, machining mesh and undo/redo with the general reader.
+    check_saved_rust_profile(&mut session, &request, volume);
+}

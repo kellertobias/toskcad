@@ -242,10 +242,10 @@ pub(super) fn rails(
             ..frame
         };
         let mut vertices = vec![];
-        for corner in 0..n {
+        for (corner, (&from, &to)) in rings[i - 1].iter().zip(&rings[i]).enumerate() {
             let p = match by_corner.get(&corner) {
                 Some(points) => at(points, h),
-                None => at(&[rings[i - 1][corner], rings[i][corner]], h),
+                None => at(&[from, to], h),
             };
             let delta = relative(p, plane.origin);
             vertices.push([dot(delta, plane.u), dot(delta, plane.v)]);
