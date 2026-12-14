@@ -42,6 +42,7 @@ fn build(document: &Document, model: &Model) -> Result<ArchitecturePlan, String>
             Some(EntityData::Part { features, .. }) => features.iter().any(|feature| {
                 model::read_wall(document, *feature).is_ok()
                     || model::read_stair(document, *feature).is_ok()
+                    || model::read_structural(document, *feature).is_ok()
             }),
             _ => false,
         })

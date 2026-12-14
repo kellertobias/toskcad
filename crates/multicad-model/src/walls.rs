@@ -788,7 +788,7 @@ pub(crate) fn build(
 }
 
 /// The wall feature producing a Part, if it is one.
-fn wall_feature(document: &Document, part: EntityId) -> Option<EntityId> {
+pub(crate) fn wall_feature(document: &Document, part: EntityId) -> Option<EntityId> {
     let Some(EntityData::Part { features, .. }) = document.get(part).map(|e| &e.data) else {
         return None;
     };

@@ -9,6 +9,7 @@ use multicad_core::{
 use multicad_kernel::{DrawingHatch, DrawingProjection, DrawingSolid, PlaneFrame, Solid};
 use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
+mod columns;
 mod dimension_edges;
 mod dimension_points;
 mod grain;
@@ -586,7 +587,7 @@ impl Model {
         }
         let bodies = expanded;
         let resolver = materials::Resolver::new(document).map_err(|e| error(Some(view.id), e))?;
-        let properties: Vec<_> = bodies
+        let mut properties: Vec<_> = bodies
             .iter()
             .zip(&material_overrides)
             .map(|(body, material)| {
@@ -598,7 +599,8 @@ impl Model {
             })
             .collect::<Result<_, _>>()?;
         // Walls in a downward view are drawn as an architectural plan cut.
-        let wall_cuts = crate::walls::wall_cuts(document, view, &bodies)?;
+        let mut wall_cuts = crate::walls::wall_cuts(document, view, &bodies)?;
+        let columns = columns::configure(document, view, &bodies, &mut properties, &mut wall_cuts)?;
         let plan_wall = |i: usize| wall_cuts.iter().any(|c| c.index == i);
         let inputs: Vec<_> = bodies
             .iter()
@@ -716,6 +718,7 @@ impl Model {
                 }
             })
             .collect();
+        columns::clip(document, &bodies, &columns, &wall_cuts, &mut vectors);
         crate::walls::plan_vectors(document, view, &bodies, &mut vectors)?;
         let identities = bodies
             .iter()
