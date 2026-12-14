@@ -608,3 +608,57 @@ pub(crate) fn plan_vectors(
     }
     Ok(())
 }
+
+pub(crate) fn build_roof(
+    document: &Document,
+    params: &EvaluatedParameters,
+    id: EntityId,
+    policy: GeometryPolicy,
+    backend: GeometryBackend,
+) -> Result<Solid, ModelError> {
+    let roof = model::read_roof(document, id)
+        .and_then(|r| r.resolve(document, params))
+        .map_err(|e| error(Some(id), e))?;
+    let (s, c) = roof.pitch_rad.portable_sin_cos();
+    let (dy, dx) = if s == 0. {
+        (0., 1.)
+    } else {
+        roof.direction_rad.portable_sin_cos()
+    };
+    let run = |p: &[f64; 2]| p[0] * dx + p[1] * dy;
+    let &[x, y] = roof
+        .outline
+        .iter()
+        .min_by(|a, b| run(a).total_cmp(&run(b)))
+        .ok_or_else(|| error(Some(id), "Empty roof outline"))?;
+    // Stretch only the uphill coordinate on the inclined plane. Its plan
+    // projection then coincides with the source, including reentrant corners.
+    let points = roof
+        .outline
+        .iter()
+        .map(|p| {
+            let (a, b) = (p[0] - x, p[1] - y);
+            [(a * dx + b * dy) / c, b * dx - a * dy]
+        })
+        .collect::<Vec<_>>();
+    let profile = CurvedProfile {
+        frame: PlaneFrame {
+            origin: [x, y, roof.low_mm],
+            u: [dx * c, dy * c, s],
+            v: [-dy, dx, 0.],
+        },
+        outer: closed(&points),
+        holes: vec![],
+    };
+    let roles = named(id, "roof.edge", points.len());
+    let rise = [0., 0., roof.thickness_mm];
+    match backend {
+        GeometryBackend::Rust => {
+            Solid::rust_extrude_linear_named(&profile, rise, 0., id, &roles, policy)
+        }
+        GeometryBackend::OpenCascade => {
+            Solid::extrude_curved_profile_vector_named(&profile, rise, id, &roles, policy)
+        }
+    }
+    .map_err(|e| error(Some(id), e))
+}

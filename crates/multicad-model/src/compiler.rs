@@ -1605,6 +1605,13 @@ impl Compiler {
                             .map_err(|e| error(Some(id), e))?
                     }
                 }
+                (model::ROOF_TYPE, 1) => crate::levels::build_roof(
+                    document,
+                    context.parameters(),
+                    id,
+                    self.policy,
+                    backend,
+                )?,
                 (model::STRUCTURAL_TYPE, 1) => {
                     let source = model::read_structural(document, id)
                         .and_then(|member| member.resolve(document, context.parameters()))

@@ -21,6 +21,8 @@ use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod roof;
+pub use roof::*;
 mod structural;
 pub use structural::*;
 mod exterior_wall_copies;
@@ -595,6 +597,9 @@ pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError
     }
     for e in envelopes(document) {
         read_envelope(document, e.id)?;
+    }
+    for e in features_of(document, ROOF_TYPE) {
+        read_roof(document, e.id)?;
     }
     for e in features_of(document, STRUCTURAL_TYPE) {
         read_structural(document, e.id)?;
