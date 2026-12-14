@@ -74,6 +74,29 @@ fn project_planar(
             "Rust planar section projection does not support a combined detail crop",
         ));
     }
+    // A compound can contain touching but distinct solids. Trace one
+    // closed cut per member before mapping vectors back to the owning Part.
+    if solids
+        .iter()
+        .any(|input| input.solid.rust_compound().is_some())
+    {
+        let members = super::projection_members(solids);
+        if members.len() > 4096 {
+            return Err(err(GeometryErrorKind::Limit, "Too many section members"));
+        }
+        let inputs = members
+            .iter()
+            .map(|&(source, solid)| DrawingSolid {
+                solid,
+                hatch: solids[source].hatch,
+            })
+            .collect::<Vec<_>>();
+        let mut vectors = project_planar(&inputs, options, depth)?;
+        for vector in &mut vectors {
+            vector.source_index = members[vector.source_index].0;
+        }
+        return Ok(vectors);
+    }
     let (bodies, tolerance) = planar::prepare(solids, options.frame)?;
     let mut curves = options.maximum_curves as usize;
     let mut points = options.maximum_points as usize;

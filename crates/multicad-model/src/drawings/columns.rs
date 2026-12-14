@@ -25,16 +25,32 @@ pub(super) fn configure(
         let Some(&id) = features.first() else {
             continue;
         };
-        if !matches!(document.get(id).map(|e|&e.data),Some(EntityData::Feature{definition,suppressed:false,..}) if definition.type_id==model::STRUCTURAL_TYPE)
-        {
-            continue;
-        }
-        let member = model::read_structural(document, id).map_err(|e| error(Some(id), e))?;
-        let model::StructuralKind::Column { hatch, .. } = member.kind else {
+        let Some(EntityData::Feature {
+            definition,
+            suppressed: false,
+            ..
+        }) = document.get(id).map(|e| &e.data)
+        else {
             continue;
         };
-        properties[index].hatch = Some(hatch);
-        columns.insert(body.identity);
+        match definition.type_id.as_str() {
+            model::STRUCTURAL_TYPE => {
+                let member =
+                    model::read_structural(document, id).map_err(|e| error(Some(id), e))?;
+                let model::StructuralKind::Column { hatch, .. } = member.kind else {
+                    continue;
+                };
+                properties[index].hatch = Some(hatch);
+                columns.insert(body.identity);
+            }
+            model::CURTAIN_TYPE => {
+                properties[index].hatch = Some(materials::HatchStyle {
+                    pattern: HatchPattern::None,
+                    ..Default::default()
+                });
+            }
+            _ => continue,
+        }
         if down && view.kind == ViewKind::Projection {
             let bounds = body
                 .shape
@@ -46,7 +62,12 @@ pub(super) fn configure(
                 index,
                 feature: id,
                 base_z: base,
-                cut_z: base + DEFAULT_PLAN_CUT_MM,
+                cut_z: base
+                    + if definition.type_id == model::CURTAIN_TYPE {
+                        DEFAULT_PLAN_CUT_MM.min((bounds.max[2] - base) * 0.5)
+                    } else {
+                        DEFAULT_PLAN_CUT_MM
+                    },
                 top_z: bounds.max[2],
                 curved: false,
             });
