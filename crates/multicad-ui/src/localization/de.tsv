@@ -5911,3 +5911,53 @@ Rise or drop	Anhebung oder Absenkung
 A positive value raises the center. A negative value lowers it. The outer slopes meet the surrounding ground.	Positive Werte heben die Mitte an, negative senken sie ab. Die Böschungen schließen an das umgebende Gelände an.
 Apply ground	Gelände übernehmen
 Remove ground	Gelände entfernen
+Invalid render image dimensions	Ungültige Abmessungen des Renderbilds
+Add sun	Sonne hinzufügen
+Add point light	Punktlicht hinzufügen
+Sun	Sonne
+Point light	Punktlicht
+Add a sun for even lighting or a point light for a local highlight.	Eine Sonne sorgt für gleichmäßiges Licht, ein Punktlicht setzt einzelne Akzente.
+Light	Licht
+Strength	Stärke
+Power	Leistung
+Position (mm)	Position (mm)
+Aim sun	Sonne ausrichten
+Place light	Licht platzieren
+Click a point in the preview.	Einen Punkt in der Vorschau anklicken.
+Remove light	Licht entfernen
+Choose a part	Bauteil auswählen
+Choose a part here or click it in the preview.	Hier ein Bauteil auswählen oder in der Vorschau anklicken.
+Changes apply to every occurrence of this part.	Änderungen gelten für alle Instanzen dieses Bauteils.
+Revert	Zurücksetzen
+New camera	Neue Kamera
+Camera name	Kameraname
+Save camera	Kamera speichern
+Save as new	Als neu speichern
+Discard scene edits	Szenenänderungen verwerfen
+Choose a different camera name	Anderen Kameranamen wählen
+Place camera	Kamera setzen
+Aim camera	Ziel wählen
+Frame height	Bildhöhe
+Camera position (mm)	Kameraposition (mm)
+Aim point (mm)	Zielpunkt (mm)
+Hide print aids	Druckhilfen ausblenden
+Include all visible parts	Alle sichtbaren Bauteile einbeziehen
+Scene changed. Render again to save.	Szene geändert. Zum Speichern erneut rendern.
+No visible parts in this view	Keine sichtbaren Bauteile in dieser Ansicht
+Lights	Leuchten
+Apply or revert the pending Surface edit.	Änderungen an der Oberfläche übernehmen oder verwerfen.
+Render scene	Render-Szene
+Save PNG · 1920 × 1080	PNG speichern · 1920 × 1080
+Rendering still…	Einzelbild wird gerendert …
+Preparing model…	Modell wird vorbereitet …
+Open or create a model with visible parts to start rendering.	Zum Rendern ein Modell mit sichtbaren Bauteilen öffnen oder erstellen.
+Click a visible surface	Eine sichtbare Fläche anklicken
+Choose a light	Eine Leuchte auswählen
+Click a surface to aim the camera.	Auf eine Fläche klicken, um die Kamera auszurichten.
+Click a surface to place the camera in front of it.	Auf eine Fläche klicken, um die Kamera davor zu platzieren.
+Drag to orbit · Scroll to zoom · Click a part to edit its surface	Ziehen zum Drehen · Scrollen zum Zoomen · Bauteil anklicken, um die Oberfläche zu bearbeiten
+Wait for the camera preview	Auf die Kameravorschau warten
+Finish the current edits before opening Render	Vor dem Rendern die aktuelle Bearbeitung abschließen
+Camera	Kamera
+Field of view	Blickwinkel
+Scene	Szene

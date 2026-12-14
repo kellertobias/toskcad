@@ -286,6 +286,12 @@ impl<'a> Resolver<'a> {
         };
         self.resolve_assignment(Some(part), *material, self.parts.get(&part).cloned())
     }
+    /// An explicit Part finish takes precedence over generated face colors.
+    pub fn has_part_appearance(&self, part: EntityId) -> bool {
+        self.parts
+            .get(&part)
+            .is_some_and(|(_, props)| props.appearance.is_some())
+    }
     pub fn stock_pattern(&self, stock: EntityId) -> StockPattern {
         self.stock_materials.get(&stock).map_or_else(
             || self.stock_patterns.get(&stock).copied().unwrap_or_default(),

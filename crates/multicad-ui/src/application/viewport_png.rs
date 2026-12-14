@@ -1,4 +1,4 @@
-//! Save the displayed Model pane using the native renderer and a separate PNG file job.
+//! Captured viewports and rendered images share the PNG picker and file job.
 use super::*;
 use crate::{preview_capture, storage::FileRequest};
 use multicad_core::commands::SessionStamp;
@@ -52,12 +52,7 @@ impl Application {
         if !self.has_exportable_viewport() {
             return Err("Open a Model 3D viewport to export a PNG".into());
         }
-        if destination.is_none() && self.file_picker.is_none() {
-            return Err("Native file dialogs are unavailable in this host".into());
-        }
-        if self.file_busy() || self.file_action.is_some() {
-            return Err("Complete the current file operation first".into());
-        }
+        self.check_png_destination(destination.is_none())?;
         let current = self.current();
         self.viewport_png = State::Capture {
             tag: EntityId::new(),
@@ -68,6 +63,48 @@ impl Application {
             deadline: Instant::now() + Duration::from_secs(3),
         };
         self.message = "Capturing the 3D viewport…".into();
+        self.message_error = false;
+        Ok(())
+    }
+
+    fn check_png_destination(&self, needs_picker: bool) -> Result<(), String> {
+        if needs_picker && self.file_picker.is_none() {
+            return Err("Native file dialogs are unavailable in this host".into());
+        }
+        if self.file_busy() || self.file_action.is_some() {
+            return Err("Complete the current file operation first".into());
+        }
+        Ok(())
+    }
+
+    /// Save a completed render at its original resolution without a window capture.
+    pub(crate) fn save_render_png(&mut self, image: egui::ColorImage) -> Result<(), String> {
+        self.check_png_destination(true)?;
+        let [w, h] = image.size;
+        if w == 0
+            || h == 0
+            || w.max(h) > i32::MAX as usize
+            || w.checked_mul(h) != Some(image.pixels.len())
+        {
+            return Err("Invalid render image dimensions".into());
+        }
+        self.choose_png(image, None)
+    }
+
+    fn choose_png(
+        &mut self,
+        image: egui::ColorImage,
+        destination: Option<PathBuf>,
+    ) -> Result<(), String> {
+        self.viewport_png = State::Choose(image);
+        if let Some(path) = destination {
+            return self.write_viewport_png(path);
+        }
+        self.file_action = Some(FileAction::ViewportPng);
+        self.file_document = Some(self.current().local_id);
+        self.file_path.clear();
+        self.picker_started = false;
+        self.message = "Choose where to save the viewport PNG".into();
         self.message_error = false;
         Ok(())
     }
@@ -101,23 +138,11 @@ impl Application {
         }
         if let Some((rect, scale)) = *frame {
             if let Some(screenshot) = preview_capture::window_screenshot(ctx, *tag) {
-                match preview_capture::crop(&screenshot, rect, scale) {
-                    Ok(image) => {
-                        let destination = destination.clone();
-                        self.viewport_png = State::Choose(image);
-                        if let Some(path) = destination {
-                            if let Err(error) = self.write_viewport_png(path) {
-                                self.fail_viewport_png(error);
-                            }
-                            return;
-                        }
-                        self.file_action = Some(FileAction::ViewportPng);
-                        self.file_document = Some(self.current().local_id);
-                        self.file_path.clear();
-                        self.picker_started = false;
-                        self.message = "Choose where to save the viewport PNG".into();
-                        ctx.request_repaint();
-                    }
+                let destination = destination.clone();
+                match preview_capture::crop(&screenshot, rect, scale)
+                    .and_then(|image| self.choose_png(image, destination))
+                {
+                    Ok(()) => ctx.request_repaint(),
                     Err(error) => self.fail_viewport_png(error),
                 }
                 return;
@@ -259,6 +284,49 @@ mod tests {
             Some("Viewport proof.png")
         );
         request.clone()
+    }
+
+    #[test]
+    fn render_png_uses_the_picker_and_saves_exact_pixels_without_a_model_capture() {
+        let (mut h, picker) = fixture();
+        h.app.mode = Mode::Export;
+        let before = h.app.current().session.stamp();
+        let pixels = vec![
+            Color32::RED,
+            Color32::TRANSPARENT,
+            Color32::BLUE,
+            Color32::GREEN,
+        ];
+        let image = egui::ColorImage::new([2, 2], pixels.clone());
+        h.app.save_render_png(image.clone()).unwrap();
+        assert!(!h.app.capture_pending());
+        assert!(h.app.save_render_png(image).is_err());
+        h.frame(vec![]);
+        let request = request(&picker);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("render.png");
+        h.app.accept_picker_reply(Reply {
+            id: request.id,
+            result: Ok(Some(path.clone())),
+        });
+        h.until("render PNG written", |app| {
+            app.status().0.starts_with("Exported viewport PNG")
+        });
+        let mut reader = png::Decoder::new(BufReader::new(std::fs::File::open(path).unwrap()))
+            .read_info()
+            .unwrap();
+        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+        let frame = reader.next_frame(&mut bytes).unwrap();
+        assert_eq!([frame.width, frame.height], [2, 2]);
+        assert_eq!(frame.color_type, png::ColorType::Rgba);
+        assert_eq!(
+            bytes,
+            pixels
+                .iter()
+                .flat_map(Color32::to_srgba_unmultiplied)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(h.app.current().session.stamp(), before);
     }
 
     #[test]

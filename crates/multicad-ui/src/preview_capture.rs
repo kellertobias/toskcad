@@ -129,18 +129,20 @@ fn encode_png(image: &ColorImage) -> Result<Vec<u8>, String> {
     let [w, h] = image.size;
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, w as u32, h as u32);
-    // The viewport is opaque; RGB keeps the file small.
-    encoder.set_color(png::ColorType::Rgb);
+    // Keep opaque viewport captures compact and retain transparent render backgrounds.
+    let alpha = image.pixels.iter().any(|pixel| pixel.a() != 255);
+    encoder.set_color(if alpha {
+        png::ColorType::Rgba
+    } else {
+        png::ColorType::Rgb
+    });
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-    let data: Vec<u8> = image
-        .pixels
-        .iter()
-        .flat_map(|p| {
-            let [r, g, b, _] = p.to_srgba_unmultiplied();
-            [r, g, b]
-        })
-        .collect();
+    let channels = if alpha { 4 } else { 3 };
+    let mut data = Vec::with_capacity(image.pixels.len() * channels);
+    for pixel in &image.pixels {
+        data.extend_from_slice(&pixel.to_srgba_unmultiplied()[..channels]);
+    }
     writer.write_image_data(&data).map_err(|e| e.to_string())?;
     writer.finish().map_err(|e| e.to_string())?;
     Ok(bytes)

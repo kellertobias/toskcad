@@ -45,7 +45,12 @@ enum SourceStatus<'a> {
 
 fn saved_scene(project: &Project) -> Result<Option<(EntityId, String, RenderScene)>, String> {
     let document = project.session.document();
-    let Some(entity) = multicad_core::model::render_scenes(document).next() else {
+    let Some(entity) = project
+        .studio
+        .selected
+        .and_then(|id| document.get(id))
+        .or_else(|| multicad_core::model::render_scenes(document).next())
+    else {
         return Ok(None);
     };
     let scene = multicad_core::model::read_render_scene(document, entity.id)
@@ -53,7 +58,7 @@ fn saved_scene(project: &Project) -> Result<Option<(EntityId, String, RenderScen
     Ok(Some((entity.id, entity.name.clone(), scene)))
 }
 
-fn current_source(project: &Project) -> Option<&Arc<Scene>> {
+pub(super) fn current_source(project: &Project) -> Option<&Arc<Scene>> {
     let scene = project.scene.visible()?;
     (project
         .scene

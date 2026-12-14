@@ -66,6 +66,7 @@ mod spatial_commands;
 #[path = "application/stairwell_tests.rs"]
 mod stairwell_tests;
 mod startup_update;
+mod studio;
 mod symbol_files;
 mod viewport_png;
 mod welcome;
@@ -99,6 +100,7 @@ pub struct Project {
     equipment_catalog: Option<architecture::EquipmentCatalog>,
     planting_catalog: bool,
     ground_editor: Option<ground::Editor>,
+    studio: studio::Studio,
     view: crate::recent_projects::RecentView,
     view_restore_pending: bool,
     view_needs_record: bool,
@@ -141,6 +143,7 @@ impl Project {
             equipment_catalog: None,
             planting_catalog: false,
             ground_editor: None,
+            studio: Default::default(),
             view: Default::default(),
             view_restore_pending: false,
             view_needs_record: false,
@@ -181,6 +184,7 @@ impl Project {
     }
     fn pending_non_metadata_edits(&self) -> bool {
         self.editor.rows_dirty()
+            || self.studio.pending()
             || self.ground_editor.is_some()
             || self.sketch.has_pending_edits()
             || self.drawings.dirty()
@@ -1079,7 +1083,11 @@ impl Application {
                 command,
                 Command::Parameter
                     | Command::Mode(
-                        Mode::Parameters | Mode::Sketch | Mode::Drawings | Mode::Export
+                        Mode::Parameters
+                            | Mode::Sketch
+                            | Mode::Drawings
+                            | Mode::Render
+                            | Mode::Export
                     )
             )
         {
@@ -1267,6 +1275,13 @@ impl Application {
                 self.message = "Parameter committed through shared command API".into();
             }
             Command::Mode(mode) => {
+                if mode == Mode::Render
+                    && self.mode != mode
+                    && self.current().pending_edits()
+                    && !self.current().studio.pending()
+                {
+                    return Err("Finish the current edits before opening Render".into());
+                }
                 if mode == Mode::Export
                     && self.mode != Mode::Export
                     && self.current().pending_edits()
@@ -1475,6 +1490,7 @@ impl Application {
                 .map_err(|e| e.to_string())?;
                 p.editor.reload(&p.session);
                 p.simulation.sync_study(&p.session);
+                p.studio.refresh(&p.session)?;
                 self.message = "Document history restored".into();
             }
             Command::New => {
@@ -2170,6 +2186,12 @@ impl Application {
             }
         };
         match command {
+            Command::Mode(Mode::Render) => {
+                self.mode == Mode::Render
+                    || self.current().studio.pending()
+                    || !pending_before_metadata_commit()
+                    || self.only_parameter_rows_pending()
+            }
             Command::Mode(Mode::Export) => {
                 self.mode == Mode::Export
                     || !pending_before_metadata_commit()
@@ -2536,7 +2558,7 @@ impl Application {
                             + 24.0
                     })
                     .sum::<f32>()
-                    + ui.spacing().item_spacing.x * 6.0
+                    + ui.spacing().item_spacing.x * (Mode::ALL.len()+2) as f32
                     + 52.;
                 let search_width = (ui.available_width() - width - 30.).clamp(100., 220.);
                 let ideal = ui.ctx().content_rect().center().x - search_width * 0.5;
@@ -3938,7 +3960,7 @@ impl Application {
         // labels never extend under the content panels (CAD-154).
         if self.mode.top_level() == Mode::Parameters {
             self.project_tabs(ui);
-        } else {
+        } else if self.mode != Mode::Render {
             let category = self.active_architecture_category();
             let tab = &self.registry.workspace(self.mode).tabs[self.effective_ribbon_tab()];
             let tool_height = crate::ribbon_ui::tools_height(
@@ -3968,7 +3990,9 @@ impl Application {
                 if self.show_sheet_pattern(ui) {
                     return;
                 }
-                if self.mode == Mode::Parameters {
+                if self.mode == Mode::Render {
+                    self.show_studio(ui);
+                } else if self.mode == Mode::Parameters {
                     self.project_workspace(ui);
                 } else if self.mode == Mode::Export {
                     self.show_export_workspace(ui);

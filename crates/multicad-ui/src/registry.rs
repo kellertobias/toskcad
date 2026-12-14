@@ -13,17 +13,25 @@ pub enum Mode {
     Model,
     Motion,
     Drawings,
+    Render,
     Export,
 }
 impl Mode {
-    pub const ALL: [Self; 4] = [Self::Parameters, Self::Model, Self::Motion, Self::Drawings];
+    pub const ALL: [Self; 5] = [
+        Self::Parameters,
+        Self::Model,
+        Self::Motion,
+        Self::Drawings,
+        Self::Render,
+    ];
     /// Internal Sketch and Export keep their command and saved-view identities.
-    pub const WORKSPACES: [Self; 6] = [
+    pub const WORKSPACES: [Self; 7] = [
         Self::Parameters,
         Self::Sketch,
         Self::Model,
         Self::Motion,
         Self::Drawings,
+        Self::Render,
         Self::Export,
     ];
     pub fn top_level(self) -> Self {
@@ -51,6 +59,7 @@ impl Mode {
             Self::Model => "Model",
             Self::Motion => "Simulation",
             Self::Drawings => "Drawings",
+            Self::Render => "Render",
             Self::Export => "Export",
         }
     }
@@ -64,6 +73,7 @@ impl Mode {
             Self::Model => Color32::from_rgb(34, 98, 171),
             Self::Motion => Color32::from_rgb(28, 113, 119),
             Self::Drawings => Color32::from_rgb(172, 91, 18),
+            Self::Render => Color32::from_rgb(146, 65, 110),
             Self::Export => Color32::from_rgb(53, 114, 65),
         }
     }
@@ -709,6 +719,7 @@ impl Default for Registry {
                     Mode::Motion => &["motion-mode", "simulation", "simulation-mode"],
                     Mode::Model => &["model"],
                     Mode::Drawings => &["drawings"],
+                    Mode::Render => &["render-mode"],
                     Mode::Export => &["export"],
                 },
             });
@@ -1015,6 +1026,10 @@ impl Default for Registry {
                         &["draft-line", "draft-circle", "draft-arc", "draft-hatch"],
                     ),
                 ],
+            },
+            Workspace {
+                mode: Mode::Render,
+                tabs: vec![tab("Scene", &[])],
             },
             Workspace {
                 mode: Mode::Export,
@@ -1494,7 +1509,7 @@ mod tests {
         let registry = Registry::default();
         assert_eq!(
             Mode::ALL.map(Mode::title),
-            ["Project", "Model", "Simulation", "Drawings"]
+            ["Project", "Model", "Simulation", "Drawings", "Render"]
         );
         let model = registry.workspace(Mode::Model);
         let mechanical = model

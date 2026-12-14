@@ -1,5 +1,6 @@
 //! Native, source-neutral catalog and selected-part metadata editor.
 mod library;
+pub(crate) use library::color::edit as edit_color;
 mod part;
 pub(crate) mod profile_picker;
 mod section_editor;

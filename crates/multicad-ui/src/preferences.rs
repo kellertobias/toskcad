@@ -17,7 +17,9 @@ use std::{
 /// whole navigation, and it is the fallback when the active one is hidden.
 pub const ALWAYS_VISIBLE: &str = "Common";
 pub(crate) fn required_workbench(mode: Mode) -> &'static str {
-    if mode == Mode::Motion {
+    if mode == Mode::Render {
+        "Scene"
+    } else if mode == Mode::Motion {
         "Motion"
     } else {
         ALWAYS_VISIBLE

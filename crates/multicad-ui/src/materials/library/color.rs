@@ -7,7 +7,7 @@ use eframe::egui::{
     pos2, vec2,
 };
 
-pub(super) fn edit(ui: &mut Ui, rgb: &mut [u8; 3]) -> bool {
+pub(crate) fn edit(ui: &mut Ui, rgb: &mut [u8; 3]) -> bool {
     let before = *rgb;
     let field = ui.make_persistent_id("hex-color");
     let [r, g, b] = *rgb;

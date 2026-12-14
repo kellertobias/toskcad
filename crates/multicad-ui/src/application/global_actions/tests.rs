@@ -108,7 +108,7 @@ fn context() -> egui::Context {
 fn project_omits_the_modeling_actions_shown_in_other_modes() {
     assert_eq!(
         Mode::ALL.map(Mode::title),
-        ["Project", "Model", "Simulation", "Drawings"]
+        ["Project", "Model", "Simulation", "Drawings", "Render"]
     );
     for mode in Mode::ALL {
         let mut app = app();
@@ -119,7 +119,7 @@ fn project_omits_the_modeling_actions_shown_in_other_modes() {
             frame(&ctx, &mut app, vec![]).drop_without_applying_deltas();
         }
         let out = frame(&ctx, &mut app, vec![]);
-        if mode == Mode::Parameters {
+        if matches!(mode, Mode::Parameters | Mode::Render) {
             let tree = out.platform_output.accesskit_update.as_ref().unwrap();
             for label in ["Sketch", "Import", "Library", "Measure", "MCP history"] {
                 assert!(

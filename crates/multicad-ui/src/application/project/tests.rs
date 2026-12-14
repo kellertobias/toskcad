@@ -766,12 +766,18 @@ fn export_and_quick_3mf_use_one_project_tab_at_both_window_sizes() {
                 .count(),
             1
         );
+        assert_eq!(
+            nodes
+                .iter()
+                .filter(|(_, node)| node.label() == Some("Render"))
+                .count(),
+            1
+        );
         for label in [
             "Sketch",
             "Measure",
             "Library",
             "Print",
-            "Render",
             "Common",
             "Save set",
             "Discard edits",

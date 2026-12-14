@@ -7,7 +7,7 @@ use multicad_core::{
     materials::*,
 };
 use std::collections::BTreeMap;
-mod color;
+pub(crate) mod color;
 mod paneling;
 mod preview;
 mod sample;

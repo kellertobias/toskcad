@@ -595,6 +595,12 @@ impl Geometry {
         }
         index
     }
+    /// Display-space depth for picking an individual placed mesh, including
+    /// leaves of an assembly rendered independently of their aggregate.
+    pub(crate) fn display_depth(&self, transform: Transform, ray: Ray, limit: f64) -> Option<f64> {
+        self.hit(transform.inverse_ray(ray), 0., limit)
+            .map(|(distance, _)| distance)
+    }
     fn hit(&self, ray: Ray, minimum: f64, limit: f64) -> Option<(f64, u32)> {
         let picking = self.picking_index();
         let mut best = None;
