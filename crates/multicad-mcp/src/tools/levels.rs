@@ -112,6 +112,9 @@ pub struct StairArgs {
     pub width: Quantity,
     pub risers: u32,
     pub going: Quantity,
+    /// Vertical slab thickness, defaults to 150 mm for new stairs.
+    #[serde(default)]
+    pub slab_thickness: Option<Quantity>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -301,6 +304,12 @@ pub(super) fn set_stair(host: &dyn Host, call: &Request, args: StairArgs) -> Too
         level: id(&args.level)?,
         to_level,
         to_pedestal,
+        slab_thickness: match &args.slab_thickness {
+            Some(d) => Some(q(d)?),
+            None => previous
+                .as_ref()
+                .map_or_else(|| Some(length(150.)), |s| s.slab_thickness.clone()),
+        },
         automatic_stairwell,
         form: match args.form {
             StairFormArg::Straight => StairForm::Straight,

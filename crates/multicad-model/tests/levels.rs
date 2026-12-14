@@ -64,6 +64,7 @@ fn stair(level: EntityId, top: EntityId, form: StairForm) -> StairDefinition {
         level,
         to_level: Some(top),
         to_pedestal: None,
+        slab_thickness: None,
         automatic_stairwell: false,
         form,
         start: pt(500., 500.),
@@ -616,6 +617,7 @@ fn service_envelope_workflow(backend: GeometryBackend) {
 }
 mod curtain;
 mod roof;
+mod soffit;
 #[path = "levels/structural.rs"]
 mod structural;
 mod tilt;

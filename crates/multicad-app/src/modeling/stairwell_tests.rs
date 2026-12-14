@@ -142,6 +142,7 @@ fn late_slab_and_stair_edits_follow_the_live_destination_and_delete_closes_the_o
         level: base,
         to_level: None,
         to_pedestal: None,
+        slab_thickness: None,
         automatic_stairwell: true,
         form: StairForm::Straight,
         start: fixture::START.map(length),

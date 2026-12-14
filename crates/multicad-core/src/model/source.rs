@@ -1577,6 +1577,9 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
     if super::walls(document).any(|e|matches!(&e.data,EntityData::Feature{definition,..} if definition.data.get("tilt_deg").is_some())){
         capabilities.insert(super::WALL_TILT_CAPABILITY.into());
     }
+    if super::stairs(document).any(|e|matches!(&e.data,EntityData::Feature{definition,..} if definition.data.get("slab_thickness").is_some())){
+        capabilities.insert(super::STAIR_SLAB_CAPABILITY.into());
+    }
     if super::walls(document).any(|entity| {
         matches!(&entity.data, EntityData::Feature { definition, .. }
             if definition.data.get("openings").and_then(serde_json::Value::as_array).is_some_and(|openings|

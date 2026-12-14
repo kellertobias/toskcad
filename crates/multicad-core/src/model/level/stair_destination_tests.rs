@@ -38,6 +38,7 @@ fn stair(base: EntityId) -> StairDefinition {
         level: base,
         to_level: None,
         to_pedestal: None,
+        slab_thickness: None,
         automatic_stairwell: true,
         form: StairForm::Straight,
         start: [length(100.), length(200.)],

@@ -451,6 +451,19 @@ impl ArchitecturePanel {
             "Going",
             "Horizontal depth of one tread",
         );
+        changed |= ui
+            .checkbox(
+                &mut self.stair_slab,
+                crate::localization::text("Sloped stair slab"),
+            )
+            .changed();
+        if self.stair_slab {
+            changed |= self.stair_thickness.show(
+                ui,
+                crate::localization::text("Stair slab thickness"),
+                crate::localization::text("Vertical thickness below the tread roots"),
+            );
+        }
         let title = format!(
             "Position · {}, {} mm · {}°",
             self.start[0], self.start[1], self.direction_deg

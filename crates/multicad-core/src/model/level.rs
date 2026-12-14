@@ -46,6 +46,7 @@ pub const SLAB_HOLE_CAPABILITY: &str = "architecture.slab_hole.1";
 pub const MAX_SLAB_HOLES: usize = 256;
 pub const MAX_SLAB_POINTS: usize = 256;
 pub const STAIR_TYPE: &str = "architecture.stair";
+pub const STAIR_SLAB_CAPABILITY: &str = "architecture.stair_slab.1";
 pub const STAIR_CAPABILITY: &str = "architecture.stair.1";
 /// A stair automatically cuts the slabs at its linked destination level.
 pub const STAIRWELL_CAPABILITY: &str = "architecture.stairwell.1";
@@ -143,6 +144,9 @@ pub struct StairDefinition {
     /// Derive the opening from this staircase when its destination has a slab.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub automatic_stairwell: bool,
+    /// Vertical waist thickness below the tread roots. None preserves legacy filled stairs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slab_thickness: Option<Dimension>,
     pub form: StairForm,
     /// Start of the first riser's centerline, world X/Y.
     pub start: [Dimension; 2],
@@ -383,15 +387,15 @@ impl StairDefinition {
                 ));
             }
         }
+        if let Some(t) = &self.slab_thickness {
+            check_all(&[t])?;
+        }
         check_all(&[&self.start[0], &self.start[1], &self.width, &self.going])
     }
     pub fn inputs(&self) -> Vec<Link> {
-        let mut links = parameter_links(vec![
-            &self.start[0],
-            &self.start[1],
-            &self.width,
-            &self.going,
-        ]);
+        let mut dims = vec![&self.start[0], &self.start[1], &self.width, &self.going];
+        dims.extend(self.slab_thickness.iter());
+        let mut links = parameter_links(dims);
         links.push(Link::new(self.level, "level"));
         links.extend(self.to_level.map(|l| Link::new(l, "to_level")));
         links.extend(self.to_pedestal.map(|id| Link::new(id, "to_pedestal")));
@@ -893,6 +897,8 @@ fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
 /// of `along`. Profile points are (distance along, height above `base_z`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StairPiece {
+    /// Bottom chain in the same frame as the section, in walking order.
+    pub underside: Vec<[f64; 2]>,
     pub origin: [f64; 2],
     pub along: [f64; 2],
     pub width_mm: f64,
@@ -901,6 +907,37 @@ pub struct StairPiece {
     pub role: String,
 }
 impl StairPiece {
+    fn apply_slab(&mut self, thickness: f64, riser: f64, going: f64) -> Result<(), DocumentError> {
+        // Keep the entire walking surface. Replace the return to ground
+        // with a ramp parallel to the tread roots, clipped to ground at
+        // the toe. A turning landing continues horizontally to the exit.
+        let n = self.profile.len();
+        let [end, top] = self.profile[n - 2];
+        let upper = top - thickness;
+        let mut bottom = vec![];
+        if self.role == "stair.landing" {
+            bottom.push([0., upper]);
+        } else {
+            let low = self.profile[1][1] - riser - thickness;
+            let run = (top - self.profile[1][1] + riser) * going / riser;
+            if end + 1e-6 < run {
+                return Err(invalid("A slab landing needs at least one tread depth"));
+            }
+            bottom.push([0., low.max(0.)]);
+            if low < -1e-6 {
+                bottom.push([-low * going / riser, 0.]);
+            }
+            if end - run > 1e-6 {
+                bottom.push([run, upper]);
+            }
+        }
+        bottom.push([end, upper]);
+        self.profile.pop();
+        self.profile[0] = bottom[0];
+        self.profile.extend(bottom[1..].iter().rev().copied());
+        self.underside = bottom;
+        Ok(())
+    }
     /// The four corners of this flight or landing's native sweep in plan.
     pub fn plan_corners(&self) -> [[f64; 2]; 4] {
         let (low, high) = self
@@ -1001,6 +1038,7 @@ pub fn resolve_stair(
     let at = |p: [f64; 2], d: [f64; 2], k: f64| [p[0] + d[0] * k, p[1] + d[1] * k];
     // A piece's frame origin is the right edge of its centerline start.
     let piece = |centre: [f64; 2], d: [f64; 2], profile: Vec<[f64; 2]>, role: &str| StairPiece {
+        underside: vec![],
         origin: at(centre, left(d), -width / 2.),
         along: d,
         width_mm: width,
@@ -1072,6 +1110,22 @@ pub fn resolve_stair(
             )
         }
     };
+    if let Some(t) = stair.slab_thickness.as_ref() {
+        let thickness = mm(t)?;
+        let first = if stair.form == StairForm::Straight {
+            stair.risers
+        } else {
+            stair.risers / 2
+        };
+        if thickness <= 0.001 || thickness >= first as f64 * riser - 0.001 {
+            return Err(invalid(
+                "Stair slab thickness must be positive and below the first flight rise",
+            ));
+        }
+        for piece in &mut pieces {
+            piece.apply_slab(thickness, riser, going)?;
+        }
+    }
     let measure = 2. * riser + going;
     if !(550. ..=700.).contains(&measure) {
         notes.push(format!(

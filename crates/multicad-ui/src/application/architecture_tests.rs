@@ -234,7 +234,10 @@ fn stair_viewport_snaps_angles_and_wall_clearance_and_applies_its_drawn_footprin
         }
         close(shape.bounds.min[2], 0.);
         close(shape.bounds.max[2], 3000.);
-        let expected = 270. * (3000. / 16.) * 1000. * (1..=16).sum::<u32>() as f64;
+        // Each tread contributes its triangular rise plus the slab.
+        // The toe clips the first 216 mm of the ramp at ground level.
+        assert_eq!(stair.slab_thickness, Some(model::length(150.)));
+        let expected = 1000. * (4320. * (150. + 187.5 / 2.) - 216. * 150. / 2.);
         assert!((shape.volume_mm3 - expected).abs() < 1e-2);
     };
 
@@ -710,7 +713,9 @@ fn enter_confirms_visible_half_turn_stair_heading_and_keeps_a_blocked_draft_edit
         assert_eq!(snapshot.bodies[&stair.output.body], feature);
         let solid = &snapshot.shapes[&feature];
         assert_eq!(solid.solid_count, 1);
-        assert!((solid.volume_mm3 - 9_480_000_000.).abs() < 0.02);
+        // Both flights plus the two landing halves, less the toe below grade.
+        let expected = 1000. * (4320. * (150. + 187.5 / 2.) + (2000. - 270.) * 150. - 216. * 75.);
+        assert!((solid.volume_mm3 - expected).abs() < 0.02);
     };
 
     let mut h = open();

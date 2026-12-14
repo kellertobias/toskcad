@@ -76,6 +76,7 @@ fn stair_source(from: EntityId, to: EntityId) -> StairDefinition {
         level: from,
         to_level: Some(to),
         to_pedestal: None,
+        slab_thickness: None,
         automatic_stairwell: true,
         form: StairForm::Straight,
         start: [length(1000.), length(2000.)],
@@ -346,6 +347,7 @@ fn short_stair(level: EntityId, pedestal: EntityId, start_x: f64) -> StairDefini
     StairDefinition {
         to_pedestal: Some(pedestal),
         to_level: None,
+        slab_thickness: None,
         automatic_stairwell: false,
         start: [start_x, 0.].map(length),
         width: length(400.),

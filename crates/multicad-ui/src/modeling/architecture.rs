@@ -335,6 +335,8 @@ pub(super) struct ArchitecturePanel {
     holes: Vec<model::SlabHole>,
     to_level: Option<EntityId>,
     to_pedestal: Option<EntityId>,
+    stair_slab: bool,
+    stair_thickness: DimensionField,
     automatic_stairwell: bool,
     form: StairForm,
     start: [f64; 2],
@@ -475,6 +477,8 @@ impl ArchitecturePanel {
             holes: vec![],
             to_level: None,
             to_pedestal: None,
+            stair_slab: true,
+            stair_thickness: mm(150.)?,
             automatic_stairwell: kind == ArchitectureKind::Stair,
             form: StairForm::Straight,
             start: [0., 0.],
@@ -569,6 +573,10 @@ impl ArchitecturePanel {
         panel.start = [number(&stair.start[0])?, number(&stair.start[1])?];
         panel.direction_deg = stair.direction_deg;
         panel.width = DimensionField::from_dimension(&stair.width, "mm")?;
+        panel.stair_slab = stair.slab_thickness.is_some();
+        if let Some(t) = &stair.slab_thickness {
+            panel.stair_thickness = DimensionField::from_dimension(t, "mm")?;
+        }
         panel.risers = stair.risers;
         panel.going = DimensionField::from_dimension(&stair.going, "mm")?;
         Ok(panel)
@@ -914,6 +922,10 @@ impl ArchitecturePanel {
                 self.to_level
             },
             to_pedestal: self.to_pedestal,
+            slab_thickness: self
+                .stair_slab
+                .then(|| self.stair_thickness.resolve(document))
+                .transpose()?,
             automatic_stairwell: self.automatic_stairwell && self.to_pedestal.is_none(),
             form: self.form,
             start: [length(self.start[0]), length(self.start[1])],

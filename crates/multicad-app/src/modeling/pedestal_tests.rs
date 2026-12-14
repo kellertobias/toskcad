@@ -103,6 +103,7 @@ fn live_pedestal_scene_keeps_separate_finishes_on_the_top_sides_and_stair_notch(
         level: ground,
         to_level: None,
         to_pedestal: Some(feature),
+        slab_thickness: None,
         automatic_stairwell: false,
         form: StairForm::Straight,
         start: [0., 0.].map(length),
