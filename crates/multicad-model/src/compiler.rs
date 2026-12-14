@@ -1605,6 +1605,14 @@ impl Compiler {
                             .map_err(|e| error(Some(id), e))?
                     }
                 }
+                (model::CURTAIN_TYPE, 1) => crate::levels::build_curtain(
+                    document,
+                    context.parameters(),
+                    id,
+                    self.policy,
+                    backend,
+                    interrupt,
+                )?,
                 (model::ROOF_TYPE, 1) => crate::levels::build_roof(
                     document,
                     context.parameters(),

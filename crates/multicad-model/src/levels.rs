@@ -662,3 +662,56 @@ pub(crate) fn build_roof(
     }
     .map_err(|e| error(Some(id), e))
 }
+
+pub(crate) fn build_curtain(
+    document: &Document,
+    params: &EvaluatedParameters,
+    id: EntityId,
+    policy: GeometryPolicy,
+    backend: GeometryBackend,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<Solid, ModelError> {
+    let source = model::read_curtain_wall(document, id).map_err(|e| error(Some(id), e))?;
+    let wall = source
+        .resolve(document, params)
+        .map_err(|e| error(Some(id), e))?;
+    let mut solids = Vec::with_capacity(wall.pieces.len());
+    for (index, piece) in wall.pieces.iter().enumerate() {
+        if interrupt.is_some_and(|stop| stop()) {
+            return Err(error(Some(id), "Curtain wall evaluation superseded"));
+        }
+        let frame = PlaneFrame {
+            origin: piece.origin,
+            u: wall.along,
+            v: wall.across,
+        };
+        let [x, y, z] = piece.size;
+        let profile = CurvedProfile {
+            frame,
+            outer: closed(&[[0., 0.], [x, 0.], [x, y], [0., y]]),
+            holes: vec![],
+        };
+        let roles = named(id, "curtain.edge", 4);
+        let rise = [0., 0., z];
+        let solid = match backend {
+            GeometryBackend::Rust => {
+                Solid::rust_extrude_linear_named(&profile, rise, 0., id, &roles, policy)
+            }
+            GeometryBackend::OpenCascade => {
+                Solid::extrude_curved_profile_vector_named(&profile, rise, id, &roles, policy)
+            }
+        }
+        .and_then(|s| s.with_member_origin(id, index as u32))
+        .map_err(|e| error(Some(id), e))?;
+        // The output Part tags glazing independently of tessellation order.
+        solids.push(if piece.glazing {
+            solid
+                .with_component_origin(id, source.output.body)
+                .map_err(|e| error(Some(id), e))?
+        } else {
+            solid
+        });
+    }
+    Solid::compound_named_interruptible(&solids.iter().collect::<Vec<_>>(), id, policy, interrupt)
+        .map_err(|e| error(Some(id), e))
+}

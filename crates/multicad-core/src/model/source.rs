@@ -918,6 +918,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::FENCE_MEMBER_TYPE,
                     super::SLAB_TYPE,
                     super::STAIR_TYPE,
+                    super::CURTAIN_TYPE,
                     super::ROOF_TYPE,
                     super::STRUCTURAL_TYPE,
                     super::PANEL_TYPE,
