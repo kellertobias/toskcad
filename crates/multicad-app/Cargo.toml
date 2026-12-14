@@ -17,6 +17,8 @@ path = "src/main.rs"
 default = []
 
 [dependencies]
+eframe.workspace = true
+png = "=0.18.1"
 multicad-precision.workspace = true
 multicad-core.workspace = true
 multicad-kernel.workspace = true

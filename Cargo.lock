@@ -2296,6 +2296,7 @@ name = "multicad-app"
 version = "0.1.0-dev"
 dependencies = [
  "dxf",
+ "eframe",
  "multicad-core",
  "multicad-kernel",
  "multicad-mcp",
@@ -2303,6 +2304,7 @@ dependencies = [
  "multicad-precision",
  "multicad-solver",
  "multicad-ui",
+ "png",
  "pollster 0.4.0",
  "rfd",
  "semver",

@@ -414,6 +414,18 @@ impl Studio {
 }
 
 impl Application {
+    /// The displayed image corresponds to the current document and settings.
+    pub fn render_ready(&self) -> bool {
+        let p = self.current();
+        let s = &p.studio;
+        self.mode == Mode::Render
+            && s.work.is_none()
+            && s.shown.as_ref().is_some_and(|f| {
+                f.stamp.revision == p.session.revision()
+                    && f.config == s.config
+                    && f.draft == s.draft
+            })
+    }
     pub(super) fn show_studio(&mut self, ui: &mut egui::Ui) {
         let mut studio = std::mem::take(&mut self.current_mut().studio);
         let result = studio

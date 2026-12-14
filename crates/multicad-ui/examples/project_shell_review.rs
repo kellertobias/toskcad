@@ -1,9 +1,5 @@
 //! Render production Project or Architecture UI offscreen with a real native project.
 //! This creates no window and provides no macOS interaction acceptance evidence.
-#[path = "project_shell_review/fixtures.rs"]
-mod fixtures;
-#[path = "project_shell_review/manual.rs"]
-mod manual;
 #[allow(dead_code)]
 #[path = "../../multicad-app/src/modeling.rs"]
 mod modeling;
@@ -13,7 +9,9 @@ mod native_assembly;
 #[allow(dead_code)]
 #[path = "../../multicad-app/src/drawings.rs"]
 mod native_drawings;
-use navigation::exchange as native_exchange;
+#[allow(dead_code)]
+#[path = "../../multicad-app/src/exchange.rs"]
+mod native_exchange;
 #[allow(dead_code)]
 #[path = "../../multicad-app/src/external_queries.rs"]
 mod native_external;
@@ -29,114 +27,34 @@ mod native_print;
 #[allow(dead_code)]
 #[path = "../../multicad-app/src/sheet_pattern.rs"]
 mod native_sheet;
-#[allow(dead_code)]
-#[path = "../../multicad-app/examples/drawing_navigation_review.rs"]
-mod navigation;
-use eframe::{egui, egui_wgpu, wgpu};
-use multicad_core::{
-    document::{Document, EntityId},
-    project_file::{self, ProjectCard, info::PreviewImage},
+
+use native_assembly as assembly_inspection;
+use native_drawings as drawings;
+use native_exchange as exchange;
+use native_external as external_queries;
+use native_import as mechanical_imports;
+use native_inspection as inspection;
+use native_print as print;
+use native_sheet as sheet_pattern;
+#[path = "../../multicad-app/src/capture/mod.rs"]
+mod capture;
+use capture::{
+    Error, ReadOnly, ReviewLibrary, Surface, block_project, control, field_position, pointer,
+    replace_text, wait,
 };
+use eframe::{egui, wgpu};
+use multicad_core::project_file;
 use multicad_ui::{
-    application::{Application, DocumentStorage},
-    library::{LibraryEntry, LibraryStore, RegisterReceipt, RegisterRequest},
+    application::Application, architecture_navigation::Category, registry::Mode,
+    viewport::SceneStamp,
 };
-use multicad_ui::{architecture_navigation::Category, registry::Mode, viewport::SceneStamp};
 use std::{
-    future::Future,
     path::{Path, PathBuf},
     sync::Arc,
-    task::{Context, Poll, Wake, Waker},
     time::{Duration, Instant},
 };
-type Error = Box<dyn std::error::Error>;
-struct ReadOnly;
-impl DocumentStorage for ReadOnly {
-    fn open_project(
-        &mut self,
-        path: &Path,
-    ) -> Result<multicad_ui::storage::LoadedProject, multicad_ui::storage::StorageError> {
-        use multicad_ui::storage::{FileStamp, LoadedProject, StorageError};
-        use std::io::Read;
-        if path != Path::new("examples/drill-guide.tcd") {
-            return Err(StorageError::Message(
-                "Only the manual example can be opened".into(),
-            ));
-        }
-        let mut file = std::fs::File::open(path)?;
-        let opened = project_file::read(
-            &mut file,
-            Default::default(),
-            &project_file::supported_capabilities(),
-        )
-        .map_err(StorageError::Message)?;
-        let mut header = [0; 52];
-        std::fs::File::open(path)?.read_exact(&mut header)?;
-        let stamp = FileStamp {
-            manifest: project_file::ContentHash(header[20..].try_into().expect("fixed length")),
-            length: file.metadata()?.len(),
-        };
-        Ok(LoadedProject {
-            file: opened.project,
-            stamp: Some(stamp),
-            diagnostics: vec![],
-        })
-    }
-
-    fn save(&mut self, _: &Path, _: &Document) -> Result<(), String> {
-        Err("Offscreen review does not write project files".into())
-    }
-    fn load(&mut self, _: &Path) -> Result<Document, String> {
-        Err("Project is supplied directly".into())
-    }
-}
-struct ReviewLibrary(bool);
-impl LibraryStore for ReviewLibrary {
-    fn load(&mut self) -> Result<Vec<LibraryEntry>, String> {
-        if self.0 {
-            fixtures::hardware()
-        } else {
-            Ok(vec![])
-        }
-    }
-    fn register(
-        &mut self,
-        _: &RegisterRequest,
-    ) -> Result<(RegisterReceipt, Vec<LibraryEntry>), String> {
-        Err("Read-only offscreen review".into())
-    }
-    fn remove(&mut self, _: EntityId) -> Result<Vec<LibraryEntry>, String> {
-        Err("Read-only offscreen review".into())
-    }
-    fn card(&mut self, _: &Path) -> Result<ProjectCard, String> {
-        Err("No catalog cards requested by this review".into())
-    }
-    fn read_preview(&mut self, _: &Path) -> Result<PreviewImage, String> {
-        Err("Uses the native project's existing preview".into())
-    }
-}
-fn wait<T>(future: impl Future<Output = T>) -> T {
-    struct Thread(std::thread::Thread);
-    impl Wake for Thread {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-    let waker = Waker::from(Arc::new(Thread(std::thread::current())));
-    let mut context = Context::from_waker(&waker);
-    let mut future = Box::pin(future);
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
-            return value;
-        }
-        assert!(Instant::now() < deadline, "Offscreen GPU request timed out");
-        std::thread::park_timeout(Duration::from_millis(5));
-    }
-}
 #[derive(Clone, Copy)]
-enum Review<'a> {
-    Manual(&'a manual::Recipe),
+enum Review {
     Project,
     Model,
     Architecture(Option<Category>),
@@ -150,10 +68,9 @@ enum Review<'a> {
     Drawings(u8),
     DrawingInspector { selected_view: bool },
 }
-impl Review<'_> {
+impl Review {
     fn name(self) -> String {
         match self {
-            Self::Manual(_) => "manual".into(),
             Self::Project => "project".into(),
             Self::Model => "model".into(),
             Self::DrawingInspector { selected_view } => if selected_view {
@@ -194,144 +111,12 @@ impl Review<'_> {
         }
     }
 }
-fn control(output: &egui::FullOutput, label: &str) -> Result<egui::Pos2, Error> {
-    // Feed egui's logical node bounds directly back to RawInput; native DPI
-    // belongs to the viewport and readback dimensions, not these positions.
-    let node = output
-        .platform_output
-        .accesskit_update
-        .as_ref()
-        .ok_or("No accessible controls")?
-        .nodes
-        .iter()
-        .filter_map(|(_, node)| {
-            (node.label() == Some(label))
-                .then(|| node.bounds())
-                .flatten()
-        })
-        .max_by(|a, b| (a.y1 - a.y0).total_cmp(&(b.y1 - b.y0)))
-        .map(|node| {
-            egui::pos2(
-                (node.x0 + node.x1) as f32 / 2.,
-                (node.y0 + node.y1) as f32 / 2.,
-            )
-        });
-    node.or_else(|| {
-        output.shapes.iter().find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() * 0.5),
-            _ => None,
-        })
-    })
-    .ok_or_else(|| format!("Missing painted control: {label}").into())
-}
-fn block_project(name: &str, pair: bool) -> Result<project_file::ProjectFile, Error> {
-    use multicad_core::{
-        commands::{Actor, Channel, Session},
-        model::{self, PrimitiveParameters, PrimitiveRequest},
-    };
-    let mut session = Session::new(Document::new(name)?)?;
-    let stock = PrimitiveRequest::new(
-        "Box 1",
-        PrimitiveParameters::Box {
-            size: [80., 50., 30.].map(model::length),
-            frame: Default::default(),
-        },
-    );
-    let candidate = model::prepare_primitive(&session, 0, Actor::local(Channel::Ui), &stock)?;
-    session.commit(candidate.prepared)?;
-    if pair {
-        let cutter = PrimitiveRequest::new(
-            "Box 2",
-            PrimitiveParameters::Box {
-                size: [35., 25., 50.].map(model::length),
-                frame: model::PrimitiveFrame {
-                    origin: [55., 10., -10.].map(model::length),
-                    ..Default::default()
-                },
-            },
-        );
-        let second = model::prepare_primitive(
-            &session,
-            session.revision(),
-            Actor::local(Channel::Ui),
-            &cutter,
-        )?;
-        session.commit(second.prepared)?;
-    }
-    Ok(project_file::ProjectFile::new(session.document().clone())?)
-}
-
-fn field_position(output: &egui::FullOutput, label: &str) -> Result<egui::Pos2, Error> {
-    let caption = output
-        .shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos.y + t.galley.size().y),
-            _ => None,
-        })
-        .ok_or_else(|| format!("Missing field caption {label}"))?;
-    let nodes = &output
-        .platform_output
-        .accesskit_update
-        .as_ref()
-        .ok_or("Missing accessible fields")?
-        .nodes;
-    // Side-by-side controls have the same baseline. Prefer the actual label
-    // association and retain the spatial fallback for older controls.
-    let fields = nodes
-        .iter()
-        .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput);
-    let field = fields
-        .clone()
-        .filter(|(_, n)| {
-            n.labelled_by().iter().any(|id| {
-                nodes
-                    .iter()
-                    .any(|(key, node)| key == id && node.label().or(node.value()) == Some(label))
-            })
-        })
-        .find_map(|(_, n)| n.bounds())
-        .or_else(|| {
-            fields
-                .filter_map(|(_, n)| n.bounds())
-                .filter(|b| b.y0 as f32 >= caption - 1.)
-                .min_by(|a, b| a.y0.total_cmp(&b.y0))
-        })
-        .ok_or_else(|| format!("Missing input for {label}"))?;
-    Ok(egui::pos2(
-        ((field.x0 + field.x1) * 0.5) as f32,
-        ((field.y0 + field.y1) * 0.5) as f32,
-    ))
-}
-
-fn replace_text(value: &str) -> Vec<egui::Event> {
-    let select = |pressed| egui::Event::Key {
-        key: egui::Key::A,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers: egui::Modifiers::COMMAND,
-    };
-    vec![select(true), select(false), egui::Event::Text(value.into())]
-}
-
-fn pointer(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(pos),
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        },
-    ]
-}
 struct Capture<'a> {
     source: &'a Path,
     output: &'a Path,
     size: [u32; 2],
     density: f32,
-    review: Review<'a>,
+    review: Review,
 }
 fn render(
     device: &wgpu::Device,
@@ -350,33 +135,24 @@ fn render(
     app.current_mut().resources = file.resources.clone();
     app.current_mut().path = Some(source.to_path_buf());
 
-    let manual = if let Review::Manual(recipe) = review {
-        Some(recipe)
-    } else {
-        None
-    };
-    app.set_library_store(Box::new(ReviewLibrary(
-        manual.is_some_and(manual::Recipe::hardware),
-    )));
-    let mut driver = manual::Driver::default();
-    let native_model = manual.is_some_and(manual::Recipe::scene)
-        || matches!(
-            review,
-            Review::Model
-                | Review::Architecture(_)
-                | Review::ArchitecturePlan
-                | Review::WebsiteApartment
-                | Review::MoveFace
-                | Review::CompoundCutout(_)
-                | Review::WoodBox(_)
-                | Review::FdmAid
-        );
+    app.set_library_store(Box::new(ReviewLibrary(false)));
+    let native_model = matches!(
+        review,
+        Review::Model
+            | Review::Architecture(_)
+            | Review::ArchitecturePlan
+            | Review::WebsiteApartment
+            | Review::MoveFace
+            | Review::CompoundCutout(_)
+            | Review::WoodBox(_)
+            | Review::FdmAid
+    );
     let materials = matches!(review, Review::Materials(_));
-    let drawing = manual.is_some_and(manual::Recipe::drawings)
-        || matches!(
-            review,
-            Review::Drawings(_) | Review::DrawingInspector { .. }
-        );
+
+    let drawing = matches!(
+        review,
+        Review::Drawings(_) | Review::DrawingInspector { .. }
+    );
     if drawing {
         app.mode = Mode::Drawings;
         use multicad_model::GeometryBackend::Rust;
@@ -390,15 +166,12 @@ fn render(
             .exchange
             .set_directory(std::env::temp_dir().to_str().unwrap());
     }
-    if native_model || materials || manual.is_some() {
+    if native_model || materials {
         if native_model {
             app.mode = Mode::Model;
         }
         app.set_scene_backends(Arc::new(|| Box::new(modeling::Backend::new())));
         app.set_model_backends(Arc::new(|| Box::new(modeling::Backend::new())));
-    }
-    if let Some(recipe) = manual {
-        recipe.setup(&mut app)?;
     }
     let source_hash = project_file::ContentHash::document(app.current().session.document())?;
     let mut routes: std::collections::VecDeque<_> = match review {
@@ -411,7 +184,7 @@ fn render(
         ]
         .into_iter()
         .collect(),
-        Review::Manual(_) | Review::Project | Review::Model => [].into_iter().collect(),
+        Review::Project | Review::Model => [].into_iter().collect(),
         Review::DrawingInspector { selected_view } => std::iter::once("A1 · Plate overview")
             .chain(selected_view.then_some("Top projection"))
             .collect(),
@@ -451,9 +224,6 @@ fn render(
     let context = egui::Context::default();
     multicad_ui::theme::configure(&context);
     context.enable_accesskit();
-    if manual.is_some() {
-        context.all_styles_mut(|style| style.animation_time = 0.);
-    }
     if matches!(review, Review::DrawingInspector { .. }) && size[0] == 1024 {
         context.data_mut(|data| {
             data.insert_persisted(
@@ -467,52 +237,10 @@ fn render(
             );
         });
     }
-    let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut renderer = egui_wgpu::Renderer::new(
-        device,
-        format,
-        egui_wgpu::RendererOptions {
-            depth_stencil_format: Some(wgpu::TextureFormat::Depth32Float),
-            ..Default::default()
-        },
-    );
-    if native_model || materials || manual.is_some() {
-        multicad_ui::viewport::install_renderer(device, format, &mut renderer.callback_resources);
-    }
-    let pixels = [
-        (size[0] as f32 * density) as u32,
-        (size[1] as f32 * density) as u32,
-    ];
-    let extent = wgpu::Extent3d {
-        width: pixels[0],
-        height: pixels[1],
-        depth_or_array_layers: 1,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Production Project UI review"),
-        size: extent,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&Default::default());
-    let depth = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Native viewport depth"),
-        size: extent,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Depth32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let depth_view = depth.create_view(&Default::default());
+    let mut surface = Surface::new(device, size, density);
     let mut index = 0;
     loop {
-        if started.elapsed() > Duration::from_secs(if manual.is_some() { 35 } else { 120 }) {
+        if started.elapsed() > Duration::from_secs(120) {
             let library = app.current().sketch.material_library();
             return Err(format!("Native offscreen view did not become ready: material draft={}, pending={}, error={:?}", library.dirty(), library.pending(), library.error()).into());
         }
@@ -844,24 +572,7 @@ fn render(
                 || fitted_at
                     .is_some_and(|time: Instant| time.elapsed() >= Duration::from_millis(500)))
         {
-            if let Some(recipe) = manual {
-                match driver.advance(recipe, &mut app, &output, &mut events) {
-                    Ok(true) => {
-                        stable += 1;
-                        if stable >= 4
-                            && let Err(error) = driver.verify(recipe, &app, &output, capture.output)
-                        {
-                            output.textures_delta.clear();
-                            return Err(error);
-                        }
-                    }
-                    Ok(false) => stable = 0,
-                    Err(error) => {
-                        output.textures_delta.clear();
-                        return Err(error);
-                    }
-                }
-            } else if let Some(pos) = release.take() {
+            if let Some(pos) = release.take() {
                 events = pointer(pos, false);
             } else if matches!(review, Review::MoveFace) && !tool_opened {
                 // Let any opened popover or inspector settle before clicking its next field.
@@ -1029,50 +740,7 @@ fn render(
                 }
             }
         }
-        for (id, deltas) in &output.textures_delta.set {
-            for delta in deltas {
-                renderer.update_texture(device, queue, *id, delta);
-            }
-        }
-        output.textures_delta.set.clear();
-        let descriptor = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: pixels,
-            pixels_per_point: output.pixels_per_point,
-        };
-        let jobs = context.tessellate(output.shapes, output.pixels_per_point);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let commands = renderer.update_buffers(device, queue, &mut encoder, &jobs, &descriptor);
-        {
-            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Offscreen production egui"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            renderer.render(&mut pass.forget_lifetime(), &jobs, &descriptor);
-        }
-        queue.submit(commands.into_iter().chain([encoder.finish()]));
-        for id in &output.textures_delta.free {
-            renderer.free_texture(id);
-        }
-        output.textures_delta.free.clear();
+        surface.paint(device, queue, &context, output);
         index += 1;
         if ready && routes.is_empty() && release.is_none() && events.is_empty() && stable >= 4 {
             break;
@@ -1080,64 +748,16 @@ fn render(
         std::thread::sleep(Duration::from_millis(5));
     }
     let current_scene = app.current().scene.visible().map(|scene| scene.stamp());
-    if manual.is_none() && native_model && current_scene != initial_scene {
+    if native_model && current_scene != initial_scene {
         return Err("Category navigation regenerated the native scene".into());
     }
-    if manual.is_none()
-        && (project_file::ContentHash::document(app.current().session.document())? != source_hash
-            || app.current().session.revision() != 0)
+    if project_file::ContentHash::document(app.current().session.document())? != source_hash
+        || app.current().session.revision() != 0
     {
         return Err("Offscreen navigation mutated the source".into());
     }
-    if manual.is_some_and(|recipe| recipe.command_audit) {
-        return Ok(current_scene);
-    }
-    let row_bytes = (pixels[0] * 4).div_ceil(256) * 256;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("UI image readback"),
-        size: u64::from(row_bytes) * u64::from(pixels[1]),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row_bytes),
-                rows_per_image: Some(pixels[1]),
-            },
-        },
-        extent,
-    );
-    queue.submit([encoder.finish()]);
-    let (send, receive) = std::sync::mpsc::channel();
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| {
-            let _ = send.send(result);
-        });
-    device.poll(wgpu::PollType::Wait {
-        submission_index: None,
-        timeout: Some(Duration::from_secs(20)),
-    })?;
-    receive.recv_timeout(Duration::from_secs(5))??;
-    let mapped = buffer.slice(..).get_mapped_range()?;
-    let mut rgba = Vec::with_capacity((pixels[0] * pixels[1] * 4) as usize);
-    for row in mapped.chunks_exact(row_bytes as usize) {
-        rgba.extend_from_slice(&row[..pixels[0] as usize * 4]);
-    }
-    drop(mapped);
-    buffer.unmap();
-    let mut encoder = png::Encoder::new(std::fs::File::create(output)?, pixels[0], pixels[1]);
-    encoder.set_compression(png::Compression::Fast);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&rgba)?;
-    writer.finish()?;
+
+    surface.save(device, queue, output)?;
     Ok(current_scene)
 }
 fn main() -> Result<(), Error> {
@@ -1172,12 +792,15 @@ fn main() -> Result<(), Error> {
     if args.next().is_some() {
         return Err("Unexpected argument".into());
     }
+    if review_mode == 12 && !output.exists() {
+        return capture::run(&source, &output);
+    }
     std::fs::create_dir_all(&output)?;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = wait(instance.request_adapter(&Default::default()))?;
     let (device, queue) = wait(adapter.request_device(&Default::default()))?;
     if matches!(review_mode, 12 | 13) {
-        return manual::run(&device, &queue, &source, &output, review_mode == 13);
+        return capture::recipes(&device, &queue, &source, &output, review_mode == 13);
     }
     let project = if review_mode == 11 {
         block_project("Move a face", false)?

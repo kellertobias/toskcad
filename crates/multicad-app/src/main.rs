@@ -3,6 +3,7 @@ mod app_control;
 mod assembly_inspection;
 mod bundled_examples;
 mod bundled_library;
+mod capture;
 mod command;
 mod desktop_update;
 mod drawings;
@@ -20,6 +21,7 @@ mod portable_resources;
 mod preferences;
 mod print;
 mod recent_projects;
+mod record;
 mod reference_repairs;
 mod self_test;
 mod sheet_pattern;
@@ -37,6 +39,8 @@ enum Action {
     Diagnostics,
     Notices,
     SelfTest(PathBuf),
+    Capture(PathBuf, PathBuf),
+    Record(PathBuf, PathBuf),
     FinishUpdate(PathBuf),
     Mcp(mcp::Options),
     Command(command::Options),
@@ -69,6 +73,12 @@ fn parse_action(arguments: impl Iterator<Item = OsString>) -> Result<Action, Str
                 option.to_string_lossy()
             )),
         },
+        [option, manifest, out] if option == "--record" => {
+            Ok(Action::Record(manifest.into(), out.into()))
+        }
+        [option, manifest, out] if option == "--capture" => {
+            Ok(Action::Capture(manifest.into(), out.into()))
+        }
         [option, path] if option == "--self-test" => Ok(Action::SelfTest(PathBuf::from(path))),
         [option, path] if option == "--finish-update" => {
             Ok(Action::FinishUpdate(PathBuf::from(path)))
@@ -108,6 +118,8 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
         Action::Run(_)
         | Action::RunRustModel(_)
         | Action::SelfTest(_)
+        | Action::Capture(_, _)
+        | Action::Record(_, _)
         | Action::Mcp(_)
         | Action::Command(_) => Some(portable_resources::activate().inspect_err(|error| {
             if matches!(action, Action::Run(_) | Action::RunRustModel(_)) {
@@ -127,7 +139,7 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
             .inspect_err(|error| record_startup_error(error)),
         Action::Help => {
             println!(
-                "{} {}\n\nUsage: multicad [PROJECT.tcd | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       multicad --rust-model [PROJECT.tcd]\n       multicad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       multicad --mcp --app [--socket PATH]\n       multicad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
+                "{} {}\n\nUsage: multicad [PROJECT.tcd | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       multicad --record TRUSTED_TIMELINE.json NEW_OUTPUT_DIRECTORY\n       multicad --capture TRUSTED_RECIPE.json NEW_OUTPUT_DIRECTORY\n       multicad --rust-model [PROJECT.tcd]\n       multicad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       multicad --mcp --app [--socket PATH]\n       multicad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
                 build.product, build.version
             );
             if portable_resources::embedded() {
@@ -158,6 +170,8 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
             Ok(())
         }
         Action::Notices => portable_notices::write(std::io::stdout().lock()),
+        Action::Record(manifest, out) => record::run(&manifest, &out).map_err(|e| e.to_string()),
+        Action::Capture(manifest, out) => capture::run(&manifest, &out).map_err(|e| e.to_string()),
         Action::SelfTest(path) => self_test::run(&path).map_err(|e| e.to_string()),
         Action::FinishUpdate(path) => {
             desktop_update::finish_update(&path).inspect_err(|error| record_startup_error(error))
@@ -337,6 +351,45 @@ mod tests {
             assert!(parse(&[rejected]).is_err(), "{rejected}");
         }
         assert!(parse(&["a.tcd", "b.tcd"]).is_err());
+    }
+
+    #[test]
+    fn offscreen_modes_require_manifest_and_new_destination() {
+        for flag in ["--capture", "--record"] {
+            assert!(parse(&[flag]).is_err());
+            assert!(parse(&[flag, "take.json"]).is_err());
+            assert!(parse(&[flag, "take.json", "output", "--extra"]).is_err());
+            let action = parse(&[flag, "take.json", "output"]).unwrap();
+            let (source, target) = match (flag, action) {
+                ("--capture", Action::Capture(source, target))
+                | ("--record", Action::Record(source, target)) => (source, target),
+                _ => panic!("Expected an offscreen action"),
+            };
+            assert_eq!(source, Path::new("take.json"));
+            assert_eq!(target, Path::new("output"));
+        }
+    }
+
+    #[test]
+    fn offscreen_modes_preserve_existing_output_and_reject_bad_steps_before_recording() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("take.json");
+        let recipe = r#"{"mode":"Project","steps":["click:Model"]}"#;
+        std::fs::write(&file, recipe).unwrap();
+        for error in [
+            capture::run(&file, root.path()).unwrap_err(),
+            record::run(&file, root.path()).unwrap_err(),
+        ] {
+            assert_eq!(
+                error.downcast_ref::<std::io::Error>().unwrap().kind(),
+                std::io::ErrorKind::AlreadyExists
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), recipe);
+        let destination = root.path().join("fresh");
+        std::fs::write(&file, recipe.replace("click:Model", "invoke:box")).unwrap();
+        assert!(record::run(&file, &destination).is_err());
+        assert!(!destination.exists());
     }
 
     #[test]

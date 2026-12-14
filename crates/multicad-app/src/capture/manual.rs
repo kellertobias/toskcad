@@ -81,7 +81,7 @@ impl Recipe {
                 native_import::Backend::with_geometry_backend(Rust),
             ));
         }
-        if self.id == "flat" {
+        if matches!(self.id.as_str(), "flat" | "front-panel-inspector") {
             app.set_sheet_pattern_backends(Arc::new(|| {
                 Box::new(native_sheet::Backend::new(Default::default(), Rust))
             }));
@@ -91,9 +91,7 @@ impl Recipe {
                 Box::new(native_inspection::Backend::with_geometry_backend(Rust))
             }));
         }
-        if self.drawings() {
-            app.current_mut().exchange.set_directory("/tmp");
-        }
+
         if self.mode == Mode::Motion || self.id == "motion" {
             app.set_assembly_query_backends(Arc::new(|| {
                 Box::new(native_assembly::Backend::with_geometry_backend(Rust))
@@ -199,7 +197,6 @@ pub fn run(
                 .expected
                 .iter()
                 .all(|e| e.is_empty() || e.starts_with('@'))
-            || recipe.scene() && recipe.bounds.is_none()
         {
             return Err(format!(
                 "{} needs actions, visible evidence and scene bounds for a model",
@@ -213,6 +210,15 @@ pub fn run(
         let source = PathBuf::from(format!("examples/{}.tcd", recipe.fixture));
         let project = match recipe.fixture.as_str() {
             "block" => block_project("Practice block", false)?,
+            "roll" => fixtures::roll()?,
+            "workshop" => {
+                project_file::read(
+                    &mut std::fs::File::open("tools/fixtures/website-screenshots/workshop.tcd")?,
+                    Default::default(),
+                    &project_file::supported_capabilities(),
+                )?
+                .project
+            }
             "pair" => block_project("Overlapping parts", true)?,
             "boards" => fixtures::boards(false)?,
             "flush" => fixtures::boards(true)?,
@@ -220,9 +226,7 @@ pub fn run(
             "blank" => project_file::ProjectFile::new(Document::new("New part")?)?,
             stock if stock.starts_with("stock-") => fixtures::stock_only(&stock[6..])?,
             "empty" => project_file::ProjectFile::new(Document::new("Sketch example")?)?,
-            "drawing" => {
-                project_file::ProjectFile::new(navigation::fixture()?.0.document().clone())?
-            }
+            "drawing" => project_file::ProjectFile::new(drawing::fixture()?.0.document().clone())?,
             _ => {
                 project_file::read(
                     &mut std::fs::File::open(&source)?,
@@ -234,18 +238,7 @@ pub fn run(
         };
         let output = out.join(format!("{}.png", recipe.id));
         eprintln!("Rendering {}", recipe.id);
-        if let Err(e) = render(
-            device,
-            queue,
-            &project,
-            Capture {
-                source: &source,
-                output: &output,
-                size: [1360, 860],
-                density: 2.,
-                review: Review::Manual(&recipe),
-            },
-        ) {
+        if let Err(e) = render(device, queue, &project, &source, &output, &recipe) {
             eprintln!("FAILED {}: {e}", recipe.id);
             failed.push(recipe.id);
         }
@@ -277,7 +270,7 @@ fn visible(output: &egui::FullOutput) -> Vec<String> {
         })
         .collect()
 }
-fn select_pointer(pos: egui::Pos2, pressed: bool, extend: bool) -> Vec<egui::Event> {
+pub(crate) fn select_pointer(pos: egui::Pos2, pressed: bool, extend: bool) -> Vec<egui::Event> {
     let mut input = pointer(pos, pressed);
     if extend {
         for event in &mut input {
@@ -314,6 +307,16 @@ impl Driver {
             self.pause = 2;
             let (op, arg) = step.split_once(':').ok_or("Invalid step")?;
             match op {
+                "sketch" => {
+                    if !matches!(
+                        arg.split_whitespace().next(),
+                        Some("new-sketch" | "rectangle" | "rect" | "circle")
+                    ) {
+                        return Err("Expected sketch geometry".into());
+                    }
+                    let (command, args) = app.registry.parse_line(arg)?;
+                    app.invoke(command, &args, Channel::CommandLine)?;
+                }
                 "view" => {
                     let (action, args) = app.registry.parse_line(arg)?;
                     if !matches!(action, Command::Extension("camera" | "cutaway")) {
@@ -551,11 +554,12 @@ impl Driver {
                             .viewport_rect
                             .ok_or("Missing viewport")?
                             .center()
-                    } else if matches!(arg, "@top" | "@edge" | "@front") {
+                    } else if matches!(arg, "@corner" | "@top" | "@edge" | "@front") {
                         let sketch = &app.current().sketch;
                         let [x, y, _] = sketch.camera.project(
                             match arg {
                                 "@edge" => [40., 0., 30.],
+                                "@corner" => [80., 0., 30.],
                                 "@front" => [40., 0., 15.],
                                 _ => [40., 25., 30.],
                             },
@@ -621,11 +625,15 @@ impl Driver {
             self.settled = Some(Instant::now());
             return Ok(false);
         }
+        if app.mode() == Mode::Render && !app.render_ready() {
+            return Ok(false);
+        }
         let labels = visible(output);
         if labels.iter().any(|label| {
             matches!(
                 label.as_str(),
-                "Building native preview…"
+                "Building the current schedule…"
+                    | "Building native preview…"
                     | "Generating native preview…"
                     | "Generating drawing…"
                     | "Checking native assembly…"
@@ -721,6 +729,7 @@ impl Driver {
                     p.sketch.model_active()
                         && Some(p.sketch.model_label()) == e.strip_prefix("@model:")
                 }
+                "@render" => app.render_ready(),
                 "@preview" => p.sketch.model_can_apply(&p.session, &p.resources),
                 "@selection" => p.sketch.selected_solid().is_some(),
                 _ => labels.contains(expected),

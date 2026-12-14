@@ -199,3 +199,18 @@ pub fn stock_only(example: &str) -> Result<ProjectFile, Error> {
     session.commit(prepare_library(&session, 0, actor(), &entities)?)?;
     Ok(ProjectFile::new(session.document().clone())?)
 }
+
+pub(super) fn roll() -> Result<ProjectFile, Error> {
+    let mut session = Session::new(Document::new("Roll")?)?;
+    let request = model::PrimitiveRequest::new(
+        "Roll",
+        model::PrimitiveParameters::Cylinder {
+            radius: length(25.),
+            height: length(60.),
+            frame: Default::default(),
+        },
+    );
+    let draft = model::prepare_primitive(&session, 0, actor(), &request)?;
+    session.commit(draft.prepared)?;
+    Ok(ProjectFile::new(session.document().clone())?)
+}
