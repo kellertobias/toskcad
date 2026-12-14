@@ -165,7 +165,9 @@ impl RibbonTab {
     pub(crate) fn uses_tool_strip(&self, mode: Mode) -> bool {
         !matches!(
             (mode, self.title),
-            (Mode::Parameters, "General" | "Export") | (Mode::Motion, FORCES_TAB)
+            (Mode::Parameters, "General" | "Export")
+                | (Mode::Motion, FORCES_TAB)
+                | (Mode::Render, _)
         )
     }
 }
