@@ -24,6 +24,7 @@ mod coaxial_counterbore;
 mod compound_intersection;
 mod contained_void_cut;
 mod continuity;
+mod cylinder_bridge;
 
 mod disk_union;
 pub use bore_treatment::ConicalSeatGeometry;

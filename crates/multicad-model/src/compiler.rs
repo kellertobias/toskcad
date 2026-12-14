@@ -171,6 +171,7 @@ struct Profiles<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum SketchRegionMode {
+    CylinderChart,
     Supported,
     Authored,
 }
@@ -205,7 +206,9 @@ impl<'a> Profiles<'a> {
         mode: SketchRegionMode,
     ) -> Result<(CurvedProfile, Vec<Origin>), ModelError> {
         let (sketch, intent) = source;
-        if multicad_core::sketch::cylinder::support(self.context.document(), sketch).is_some() {
+        if mode != SketchRegionMode::CylinderChart
+            && multicad_core::sketch::cylinder::support(self.context.document(), sketch).is_some()
+        {
             return Err(error(
                 Some(feature),
                 "This operation requires a planar profile. A cylinder sketch cannot be flattened.",
@@ -225,7 +228,7 @@ impl<'a> Profiles<'a> {
                 SketchRegionMode::Supported => {
                     evaluated.regions_with_queries_and_interrupt(self.queries, interrupt)
                 }
-                SketchRegionMode::Authored => {
+                SketchRegionMode::Authored | SketchRegionMode::CylinderChart => {
                     evaluated.authored_regions_with_queries_and_interrupt(self.queries, interrupt)
                 }
             }
@@ -2220,6 +2223,7 @@ impl Compiler {
                         model::read_advanced(document, id).map_err(|e| error(Some(id), e))?;
                     let selected =
                         profiles.advanced(&source, id, &solids, &topologies, interrupt)?;
+                    consumed_by_feature.extend(selected.supports);
                     crate::advanced::build(
                         crate::advanced::Inputs {
                             backend,
@@ -2230,6 +2234,7 @@ impl Compiler {
                             policy: self.policy,
                             sections: selected.sections,
                             path: selected.path,
+                            rails: selected.rails,
                         },
                         id,
                         &source,

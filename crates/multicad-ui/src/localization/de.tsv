@@ -5807,3 +5807,10 @@ Choose a planar face	Eine ebene Fläche wählen
 Choose a reference image	Ein Referenzbild wählen
 Finish the current operation before placing an image	Vor dem Platzieren eines Bildes den aktuellen Vorgang beenden
 Rotate about	Drehachse
+Boundary rails	Führungskurven
+Remove rail	Führungskurve entfernen
+Add rail	Führungskurve hinzufügen
+Start continuity	Stetigkeit am Anfang
+End continuity	Stetigkeit am Ende
+Choose a polyline through corresponding corners in section order.	Einen Linienzug durch die entsprechenden Ecken in Profilreihenfolge wählen.
+Use profile centers for planar sections or cylinder axes for a curved connection.	Profilmittelpunkte für ebene Querschnitte oder Zylinderachsen für eine gekrümmte Verbindung verwenden.

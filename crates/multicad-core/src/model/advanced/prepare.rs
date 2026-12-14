@@ -36,8 +36,11 @@ fn selection_sources(session: &Session, request: &AdvancedRequest) -> Result<(),
             "Choose existing source sketches before creating an advanced shape",
         ));
     }
-    if let Some(path) = &request.path
-        && !planar(path.sketch)
+    for path in request
+        .path
+        .iter()
+        .chain(&request.loft.rails)
+        .filter(|p| !planar(p.sketch))
     {
         crate::model::spatial::read(session.document(), path.sketch)?.selected(&path.curves)?;
     }

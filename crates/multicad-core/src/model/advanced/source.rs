@@ -10,6 +10,26 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Continuity {
+    #[default]
+    G0,
+    G1,
+    G2,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoftControls {
+    pub rails: Vec<SketchPathSource>,
+    pub ends: [Continuity; 2],
+}
+impl LoftControls {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 pub const ADVANCED_TYPE: &str = "model.advanced";
 pub const ADVANCED_SCHEMA: u32 = 1;
 pub const ADVANCED_CAPABILITY: &str = "model.advanced.1";
@@ -32,6 +52,8 @@ pub struct AdvancedDefinition {
     pub profiles: Vec<ProfileSource>,
     /// Sweep spine or optional Loft centerline in section order.
     pub path: Option<SketchPathSource>,
+    #[serde(default, skip_serializing_if = "LoftControls::is_default")]
+    pub loft: LoftControls,
     /// Capture identities only; canonical input links own face intents.
     pub faces: Vec<EntityId>,
 }
@@ -121,14 +143,23 @@ impl AdvancedDefinition {
             }
             validate_region(&profile.region)?;
         }
-        if let Some(path) = &self.path
-            && (path.sketch.is_nil()
+        if !self.loft.is_default() && !matches!(self.parameters, AdvancedParameters::Loft(_)) {
+            return Err(invalid("Only Loft accepts rail and end controls"));
+        }
+        if !self.loft.rails.is_empty() && (self.path.is_some() || self.loft.rails.len() > 16) {
+            return Err(invalid(
+                "Choose either a centerline or up to 16 boundary rails",
+            ));
+        }
+        for path in self.path.iter().chain(&self.loft.rails) {
+            if path.sketch.is_nil()
                 || path.curves.is_empty()
                 || path.curves.len() > SketchPathSource::MAX_SEGMENTS
                 || path.curves.iter().any(|id| id.is_nil())
-                || path.curves.iter().collect::<BTreeSet<_>>().len() != path.curves.len())
-        {
-            return Err(invalid("A path needs 1-64 distinct ordered curves"));
+                || path.curves.iter().collect::<BTreeSet<_>>().len() != path.curves.len()
+            {
+                return Err(invalid("A path needs 1-64 distinct ordered curves"));
+            }
         }
         Ok(())
     }
@@ -163,6 +194,9 @@ impl AdvancedDefinition {
         }
         if let Some(path) = &self.path {
             links.push(Link::new(path.sketch, "path"));
+        }
+        for (i, rail) in self.loft.rails.iter().enumerate() {
+            links.push(Link::new(rail.sketch, format!("rail/{i}")));
         }
         let mut seen = BTreeSet::new();
         for intent in faces {
@@ -214,14 +248,23 @@ pub fn read_advanced(
         if let Some(target) = document.get(link.target) {
             let valid = if link.role.starts_with("parameter/") {
                 matches!(target.data, EntityData::Parameter { .. })
-            } else if link.role == "path" && crate::model::spatial::is_sketch(&target.data) {
-                let path = source
-                    .path
-                    .as_ref()
-                    .ok_or_else(|| invalid("Missing path selection"))?;
-                crate::model::spatial::read(document, path.sketch)?.selected(&path.curves)?;
-                true
-            } else if link.role.starts_with("profile/") || link.role == "path" {
+            } else if link.role == "path" || link.role.starts_with("rail/") {
+                if crate::model::spatial::is_sketch(&target.data) {
+                    let path = if link.role == "path" {
+                        source.path.as_ref()
+                    } else {
+                        link.role
+                            .strip_prefix("rail/")
+                            .and_then(|i| i.parse::<usize>().ok())
+                            .and_then(|i| source.loft.rails.get(i))
+                    }
+                    .ok_or_else(|| invalid("Missing guide selection"))?;
+                    crate::model::spatial::read(document, path.sketch)?.selected(&path.curves)?;
+                    true
+                } else {
+                    matches!(target.data, EntityData::Sketch { .. })
+                }
+            } else if link.role.starts_with("profile/") {
                 matches!(target.data, EntityData::Sketch { .. })
             } else {
                 matches!(target.data, EntityData::Feature { .. })

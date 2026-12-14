@@ -305,7 +305,9 @@ impl AdvancedPanel {
         changed |= self.fields.show(ui);
         if let Some(loft) = &mut self.loft {
             changed |= loft.show(ui, document, self.inputs.choices());
-            changed |= self.inputs.spatial_choice(ui, document, true);
+            changed |= self
+                .inputs
+                .loft_controls(ui, document, &mut self.request.loft);
         } else if self.kind == AdvancedKind::Sweep {
             changed |= self.inputs.show(ui, document);
         }

@@ -147,7 +147,7 @@ impl Inputs {
                 (!sketch.segments.is_empty()).then_some((e, sketch))
             })
             .collect::<Vec<_>>();
-        if paths.is_empty() && (!loft || self.path.is_none()) {
+        if paths.is_empty() && (!loft || (self.paths.is_empty() && self.path.is_none())) {
             return false;
         }
         let current = self.path.as_ref().and_then(|p| {
@@ -159,6 +159,7 @@ impl Inputs {
                 }
             })
         });
+        let current = current.or_else(|| self.path.as_ref().map(|p| path_label(document, p)));
         ui.strong(text(if loft {
             "Loft centerline"
         } else {
@@ -201,9 +202,20 @@ impl Inputs {
                         });
                     }
                 }
+                if loft {
+                    for path in self.paths.iter().filter(|p| !is_boundary(p, &self.choices)) {
+                        ui.selectable_value(
+                            &mut self.path,
+                            Some(path.clone()),
+                            path_label(document, path),
+                        );
+                    }
+                }
             });
         if loft && self.path.is_some() {
-            ui.small(text("Connect two parallel polygons at their vertex centers. Curved guides need tangent bends and matching end profiles."));
+            ui.small(text(
+                "Use profile centers for planar sections or cylinder axes for a curved connection.",
+            ));
         }
         before != self.path
     }
@@ -347,4 +359,107 @@ impl Inputs {
         }
         false
     }
+}
+
+fn path_label(document: &Document, p: &SketchPathSource) -> String {
+    let name = document.get(p.sketch).map_or("?", |e| &e.name);
+    match p.curves.as_slice() {
+        [id] => format!("{name} · {}", curve_label(document, p.sketch, *id)),
+        [first, .., last] => format!(
+            "{name} · {} → {}",
+            curve_label(document, p.sketch, *first),
+            curve_label(document, p.sketch, *last)
+        ),
+        [] => name.to_string(),
+    }
+}
+
+impl Inputs {
+    pub(super) fn loft_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        loft: &mut model::LoftControls,
+    ) -> bool {
+        use crate::localization::text;
+        use model::Continuity::*;
+        let before = loft.clone();
+        let changed = loft.rails.is_empty() && self.spatial_choice(ui, document, true);
+        if self.path.is_none() {
+            let spatial = document
+                .entities()
+                .filter(|e| model::spatial::is_sketch(&e.data))
+                .filter_map(|e| {
+                    model::spatial::read(document, e.id)
+                        .ok()
+                        .map(|s| s.path(e.id))
+                });
+            let candidates: Vec<_> = self
+                .paths
+                .iter()
+                .filter(|p| !is_boundary(p, &self.choices))
+                .cloned()
+                .chain(spatial)
+                .filter(|p| !loft.rails.contains(p))
+                .collect();
+            if !candidates.is_empty() || !loft.rails.is_empty() {
+                ui.strong(text("Boundary rails"));
+                let mut remove = None;
+                for (i, p) in loft.rails.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if mini_button(ui, Icon::Close, "Remove rail").clicked() {
+                            remove = Some(i)
+                        }
+                        ui.label(format!("{}. {}", i + 1, path_label(document, p)));
+                    });
+                }
+                if let Some(i) = remove {
+                    loft.rails.remove(i);
+                }
+                if !candidates.is_empty() && loft.rails.len() < 16 {
+                    controls::inspector_combo(ui, "loft-rail")
+                        .selected_text(text("Add rail"))
+                        .show_ui(ui, |ui| {
+                            for path in candidates {
+                                if ui.button(path_label(document, &path)).clicked() {
+                                    loft.rails.push(path);
+                                    ui.close();
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(text(
+                            "Choose a polyline through corresponding corners in section order.",
+                        ));
+                }
+            }
+        }
+        let labels = [text("Start continuity"), text("End continuity")];
+        let choices = [
+            (G0, text("G0 · Position only")),
+            (G1, text("G1 · Tangent")),
+            (G2, text("G2 · Curvature")),
+        ];
+        for (i, end) in loft.ends.iter_mut().enumerate() {
+            ui.label(labels[i]);
+            controls::inspector_combo(ui, ("loft-continuity", i))
+                .selected_text(choices.iter().find(|(k, _)| k == end).unwrap().1)
+                .show_ui(ui, |ui| {
+                    for (k, name) in choices {
+                        ui.selectable_value(end, k, name);
+                    }
+                });
+        }
+        changed || *loft != before
+    }
+}
+
+fn is_boundary(path: &SketchPathSource, profiles: &[ProfileSource]) -> bool {
+    profiles.iter().any(|p| {
+        p.sketch == path.sketch
+            && path
+                .curves
+                .iter()
+                .all(|id| p.region.outer.curves.contains(id))
+    })
 }

@@ -175,3 +175,59 @@ fn spatial_curved_loft_checks_the_destination() {
             .is_err()
     );
 }
+
+#[test]
+fn two_rails_control_a_wall_and_a_missed_corner_is_transactional() {
+    let (mut session, _) = fixture();
+    let square = [[-5., -5.], [5., -5.], [5., 5.], [-5., 5.]];
+    let (bottom, a) = loft_polygon(&mut session, "Bottom", 0., square);
+    let (top, b) = loft_polygon(&mut session, "Top", 20., square);
+    let mut request = AdvancedRequest::new_body(
+        "Two rails",
+        AdvancedParameters::Loft(LoftParameters {
+            ruled: true,
+            seams: vec![a[0], b[0]],
+        }),
+        vec![bottom, top],
+        None,
+    );
+    for y in [-5., 5.] {
+        let id = EntityId::new();
+        let path = Sketch {
+            start: [5., y, 0.],
+            segments: vec![
+                Segment::new(None, [9., y, 10.]),
+                Segment::new(None, [5., y, 20.]),
+            ],
+        };
+        save(&mut session, id, &path);
+        request.loft.rails.push(path.path(id));
+    }
+    let before = session.document().clone();
+    let mut invalid = request.clone();
+    invalid.loft.rails[1].curves.pop();
+    let candidate =
+        model::prepare_advanced(&session, session.revision(), actor(), &invalid).unwrap();
+    let failure = multicad_model::Compiler::default()
+        .compile(candidate.prepared.document(), session.revision())
+        .err()
+        .unwrap();
+    assert!(failure.message.contains("Rail 2"), "{}", failure.message);
+    assert_eq!(session.document(), &before);
+    let built = commit(&mut session, &request);
+    near(
+        built.solid(request.body).unwrap().bounds().unwrap().max[0],
+        9.,
+    );
+    near(
+        built.solid(request.body).unwrap().volume_mm3().unwrap(),
+        2400.,
+    );
+    assert_eq!(
+        AdvancedRequest::existing(session.document(), request.feature)
+            .unwrap()
+            .loft,
+        request.loft
+    );
+    check_saved_rust_profile(&mut session, &request, 2400.);
+}

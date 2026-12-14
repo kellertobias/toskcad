@@ -19,8 +19,10 @@ pub(crate) enum Path {
 }
 #[derive(Default)]
 pub(crate) struct ProfileInputs {
+    pub supports: Vec<(EntityId, EntityId)>,
     pub sections: Vec<Section>,
     pub path: Option<Path>,
+    pub rails: Vec<Path>,
 }
 pub(crate) struct Inputs<'a> {
     pub backend: GeometryBackend,
@@ -31,6 +33,7 @@ pub(crate) struct Inputs<'a> {
     pub policy: GeometryPolicy,
     pub sections: Vec<Section>,
     pub path: Option<Path>,
+    pub rails: Vec<Path>,
 }
 fn frame(value: multicad_core::sketch::Frame) -> PlaneFrame {
     PlaneFrame {
@@ -87,6 +90,43 @@ pub(crate) fn build(
         .map_err(|e| error(Some(feature), e));
     }
     if let ResolvedAdvanced::Loft { ruled } = resolved {
+        use multicad_core::sketch::cylinder::Cylinder;
+        let cylinders = source
+            .profiles
+            .iter()
+            .map(|p| {
+                Cylinder::read(inputs.parameters, p.sketch).map_err(|e| error(Some(feature), e))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if cylinders.iter().any(Option::is_some) {
+            let ([Some(a), Some(b)], Some(Path::Curved(path))) =
+                (cylinders.as_slice(), inputs.path.as_ref())
+            else {
+                return Err(error(
+                    Some(feature),
+                    "Select one rectangle on each cylinder and a planar arc from axis to axis",
+                ));
+            };
+            return Solid::cylinder_bridge(
+                [
+                    (*a, &inputs.sections[0].0, source.loft.ends[0]),
+                    (*b, &inputs.sections[1].0, source.loft.ends[1]),
+                ],
+                path,
+                feature,
+                inputs.policy,
+            )
+            .map_err(|e| error(Some(feature), e));
+        }
+        if source.loft.ends != [model::Continuity::G0; 2] {
+            return Err(error(
+                Some(feature),
+                "G1 and G2 require supported adjoining faces. Use G0 for free section sketches.",
+            ));
+        }
+        if !inputs.rails.is_empty() {
+            return guide::rails(&inputs.sections, &inputs.rails, feature, inputs.policy);
+        }
         if let Some(path) = &inputs.path {
             return guide::guided_loft(&inputs.sections, path, feature, ruled, inputs.policy);
         }

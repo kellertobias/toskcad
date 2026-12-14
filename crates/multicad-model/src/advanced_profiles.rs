@@ -17,13 +17,35 @@ impl Profiles<'_> {
         let mut prepared = ProfileInputs::default();
         for (index, selection) in source.profiles.iter().enumerate() {
             checkpoint(interrupt)?;
-            let (mut profile, mut origins) = self.get(
-                selection.sketch,
-                &selection.region,
+            let mode = if let Some(link) =
+                multicad_core::sketch::cylinder::support(self.context.document(), selection.sketch)
+                && matches!(source.parameters, AdvancedParameters::Loft(_))
+            {
+                let body = model::read_primitive(self.context.document(), link.target)
+                    .map_err(|e| error(Some(feature), e))?
+                    .output
+                    .body;
+                if self.body_heads.get(&body) != Some(&link.target)
+                    || !solids.contains_key(&link.target)
+                    || prepared.supports.contains(&(body, link.target))
+                {
+                    return Err(error(
+                        Some(feature),
+                        "Select two distinct unmodified cylinder Parts for this connection",
+                    ));
+                }
+                prepared.supports.push((body, link.target));
+                SketchRegionMode::CylinderChart
+            } else {
+                SketchRegionMode::Supported
+            };
+            let (mut profile, mut origins) = self.sketch_region(
+                (selection.sketch, &selection.region),
                 feature,
                 solids,
                 topologies,
                 interrupt,
+                mode,
             )?;
             if let AdvancedParameters::Loft(parameters) = &source.parameters {
                 if !profile.holes.is_empty() {
@@ -52,6 +74,12 @@ impl Profiles<'_> {
         }
         if let Some(path) = &source.path {
             prepared.path = Some(self.advanced_path(path, feature, solids, topologies, interrupt)?);
+        }
+        for (i, rail) in source.loft.rails.iter().enumerate() {
+            prepared.rails.push(
+                self.advanced_path(rail, feature, solids, topologies, interrupt)
+                    .map_err(|e| error(Some(feature), format!("Rail {}: {e}", i + 1)))?,
+            );
         }
         Ok(prepared)
     }
@@ -114,6 +142,44 @@ impl Profiles<'_> {
             .evaluate(path.sketch, Some(&report), interrupt)
             .map_err(|e| error(Some(feature), e))?;
         let geometry = evaluated.geometry().map_err(|e| error(Some(feature), e))?;
+        if let [id] = path.curves.as_slice()
+            && evaluated
+                .canonical()
+                .sketch
+                .curves
+                .iter()
+                .any(|c| c.id == *id && !c.construction)
+            && let Some(Geometry::Arc {
+                center,
+                a,
+                b,
+                clockwise,
+                ..
+            }) = geometry.iter().find(|g| g.id() == *id)
+        {
+            use multicad_precision::PortableMath as _;
+            let [x, y] = [a[0] - center[0], a[1] - center[1]];
+            let [u, v] = [b[0] - center[0], b[1] - center[1]];
+            let mut turn = (x * v - y * u).portable_atan2(x * u + y * v);
+            if *clockwise && turn > 0. {
+                turn -= std::f64::consts::TAU
+            }
+            if !*clockwise && turn < 0. {
+                turn += std::f64::consts::TAU
+            }
+            let (s, c) = (turn / 2.).portable_sin_cos();
+            let mid = evaluated
+                .frame
+                .point([center[0] + x * c - y * s, center[1] + x * s + y * c]);
+            return Ok(Path::Curved(spatial::Sketch {
+                start: evaluated.frame.point(*a),
+                segments: vec![spatial::Segment {
+                    id: *id,
+                    through: Some(mid),
+                    end: evaluated.frame.point(*b),
+                }],
+            }));
+        }
         let mut points = vec![];
         let mut origins = vec![];
         let mut previous = None;

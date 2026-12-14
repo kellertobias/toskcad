@@ -493,7 +493,14 @@ fn path_choices(sketch: EntityId, curves: &[Curve]) -> Vec<SketchPathSource> {
         joints.entry(end).or_default().incoming += 1;
     }
 
-    let mut choices = Vec::with_capacity(lines.len());
+    let mut choices: Vec<_> = curves
+        .iter()
+        .filter(|c| !c.construction && matches!(c.kind, CurveKind::Arc { .. }))
+        .map(|c| SketchPathSource {
+            sketch,
+            curves: vec![c.id],
+        })
+        .collect();
     for (curve, start, mut end) in lines {
         choices.push(SketchPathSource {
             sketch,

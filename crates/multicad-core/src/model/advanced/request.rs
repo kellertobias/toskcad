@@ -15,6 +15,8 @@ pub struct AdvancedRequest {
     pub parameters: AdvancedParameters,
     pub profiles: Vec<ProfileSource>,
     pub path: Option<SketchPathSource>,
+    #[serde(default, skip_serializing_if = "LoftControls::is_default")]
+    pub loft: LoftControls,
     pub faces: Vec<GeometryIntent>,
 }
 impl AdvancedRequest {
@@ -32,6 +34,7 @@ impl AdvancedRequest {
             parameters,
             profiles,
             path,
+            loft: Default::default(),
             faces: vec![],
         }
     }
@@ -48,6 +51,7 @@ impl AdvancedRequest {
             parameters,
             profiles: vec![],
             path: None,
+            loft: Default::default(),
             faces,
         }
     }
@@ -66,6 +70,7 @@ impl AdvancedRequest {
             parameters: source.parameters,
             profiles: source.profiles,
             path: source.path,
+            loft: source.loft,
             faces,
         })
     }
@@ -79,6 +84,7 @@ impl AdvancedRequest {
             parameters: self.parameters.clone(),
             profiles: self.profiles.clone(),
             path: self.path.clone(),
+            loft: self.loft.clone(),
             faces: self.faces.iter().map(|f| f.id).collect(),
         };
         source.inputs(&self.faces)?;
