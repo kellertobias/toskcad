@@ -969,7 +969,7 @@ fn reference_image_on_native_face_can_be_scaled_and_moved_without_changing_the_c
         .sketch
         .begin_image(&project.session, None, "Plan".into(), image)
         .unwrap();
-    project.sketch.camera = Camera {
+    let camera = Camera {
         target: [15., 10., 10.],
         yaw: Camera::PLAN_YAW,
         pitch: std::f32::consts::FRAC_PI_2,
@@ -977,10 +977,12 @@ fn reference_image_on_native_face_can_be_scaled_and_moved_without_changing_the_c
         perspective: false,
         roll: 0.,
     };
+    project.sketch.camera = camera;
     h.frame(vec![]);
     h.click_label("Pick face");
     let sketch = &h.app.current().sketch;
     let pane = (sketch.camera, sketch.viewport_rect.unwrap());
+    assert_eq!(pane.0, camera);
     let centre = in_pane(pane, [15., 10., 10.]);
     h.click_at(centre);
     h.frame(vec![]);
@@ -1001,7 +1003,7 @@ fn reference_image_on_native_face_can_be_scaled_and_moved_without_changing_the_c
         &[centre, centre + egui::vec2(24., 12.)],
     );
     let moved = h.app.current().sketch.displayed_reference().unwrap();
-    assert!((moved.frame.origin_mm[0] - 19.).abs() < 0.1);
+    assert!((moved.frame.origin_mm[0] - 19.).abs() < 0.1, "{moved:?}");
     assert!((moved.frame.origin_mm[1] - 8.).abs() < 0.1);
     assert_eq!(h.app.current().sketch.camera, pane.0);
     h.click_label("U");

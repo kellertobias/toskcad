@@ -47,6 +47,10 @@ impl Harness {
             p.scene
                 .is_current(p.session.document().id(), p.session.revision())
         });
+        // The scene can arrive on frame one, before the viewport has a
+        // previous rectangle. Give initial framing both inputs before
+        // tests set their own camera or project pointer coordinates.
+        h.frame(vec![]);
         h
     }
     pub(super) fn render(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
