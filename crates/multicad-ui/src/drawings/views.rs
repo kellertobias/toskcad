@@ -1193,6 +1193,7 @@ fn view_sources(ui: &mut egui::Ui, view: &mut DrawingView, document: &Document) 
         ui.label(text("This view uses a registered source producer."));
         return;
     };
+    let consumed = multicad_core::model::consumed_boolean_tools(document);
     egui::ScrollArea::vertical()
         .id_salt("source-list")
         .max_height(150.)
@@ -1207,6 +1208,9 @@ fn view_sources(ui: &mut egui::Ui, view: &mut DrawingView, document: &Document) 
                 )
             }) {
                 let mut selected = entities.contains(&entity.id);
+                if !selected && consumed.contains(&entity.id) {
+                    continue;
+                }
                 if ui
                     .checkbox(&mut selected, &entity.name)
                     .on_hover_text(text(

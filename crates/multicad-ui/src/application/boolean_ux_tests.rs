@@ -109,6 +109,10 @@ fn preselected_join_of_box_and_corner_segment_previews_and_enter_merges_them() {
     let native = Compiler::default().compile(&joined, 1).unwrap();
     assert!(native.snapshot().consumed_bodies.contains(&tool));
     assert!(!native.snapshot().consumed_bodies.contains(&target));
+    assert_eq!(crate::drawings::whole_model(&joined), vec![target]);
+    let choices = multicad_core::exchange::print_candidates(&joined).unwrap();
+    assert_eq!(choices.len(), 1);
+    assert_eq!(choices[0].entity, target);
     let joined_volume = native.solid(target).unwrap().volume_mm3().unwrap();
     let expected = box_volume + segment_volume;
     assert!(

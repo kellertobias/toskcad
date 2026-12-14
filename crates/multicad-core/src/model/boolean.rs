@@ -129,6 +129,34 @@ fn validate_body(document: &Document, body: &BodyInput) -> Result<(), DocumentEr
     }
     Ok(())
 }
+/// Tool Parts whose current producer was consumed by an active Boolean.
+/// Consult the source document so the picker also works before the first
+/// native scene arrives. A later feature on a tool makes it a new output.
+pub fn consumed_boolean_tools(document: &Document) -> BTreeSet<EntityId> {
+    let mut consumed = BTreeSet::new();
+    for entity in document.entities() {
+        if let EntityData::Feature {
+            definition,
+            suppressed: false,
+            ..
+        } = &entity.data
+            && definition.type_id == BOOLEAN_TYPE
+            && let Ok(source) = read_boolean(document, entity.id)
+            && !source.keep_tools
+        {
+            for tool in source.tools {
+                if let Some(EntityData::Part { features, .. }) =
+                    document.get(tool.body).map(|e| &e.data)
+                    && super::active_head(document, features) == Some(tool.producer)
+                {
+                    consumed.insert(tool.body);
+                }
+            }
+        }
+    }
+    consumed
+}
+
 pub fn read_boolean(
     document: &Document,
     feature: EntityId,

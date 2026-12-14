@@ -10,7 +10,7 @@ use crate::{
     commands::{Actor, CommandError, Request, Session},
     document::Mutation,
     model::{
-        BodyInput, CreatedBody, ModelPrepared,
+        BodyInput, CreatedBody, ModelPrepared, active_head,
         common::{error, revision},
     },
 };
@@ -118,18 +118,6 @@ pub(super) fn compatible_producer(document: &Document, feature: EntityId) -> boo
                     | (super::SHEET_PROFILE_JOIN_TYPE, super::SHEET_PROFILE_JOIN_SCHEMA)
             )
     )
-}
-
-fn active_head(document: &Document, features: &[EntityId]) -> Option<EntityId> {
-    features.iter().rev().copied().find(|feature| {
-        matches!(
-            document.get(*feature).map(|entity| &entity.data),
-            Some(EntityData::Feature {
-                suppressed: false,
-                ..
-            })
-        )
-    })
 }
 
 /// The current canonical sheet or live profile producer, if the Part has no

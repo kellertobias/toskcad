@@ -102,10 +102,10 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// The model's top-level sources: parts and assemblies not used as a
+/// The model's top-level sources: unconsumed parts and assemblies not used as a
 /// component of an instance, and instances not owned by an assembly.
 pub fn whole_model(document: &Document) -> Vec<EntityId> {
-    let mut used = std::collections::BTreeSet::new();
+    let mut used = multicad_core::model::consumed_boolean_tools(document);
     for entity in document.entities() {
         match &entity.data {
             EntityData::Instance { component, .. } => {

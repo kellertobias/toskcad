@@ -166,13 +166,14 @@ pub struct PrintCandidate {
 /// The Parts, placed copies and placed Assemblies that an explicit Print
 /// selection packages without a skip: Parts, then placed copies, then
 /// placed Assemblies, each by name. Component
-/// definitions, members of reusable Assemblies, owned scale geometry and
+/// definitions, consumed Boolean tools, members of reusable Assemblies, owned scale geometry and
 /// removable aids (which travel with their targets) are left out, exactly
 /// as [`resolve_print`] would skip them.
 pub fn print_candidates(document: &Document) -> Result<Vec<PrintCandidate>, DocumentError> {
     let definitions = model::assembly_definition_parts(document)?;
     let reusable = model::reusable_assemblies(document)?;
     let aid_parts = model::aid_parts(document);
+    let consumed = model::consumed_boolean_tools(document);
     let mut components = BTreeSet::new();
     let mut members = BTreeMap::new();
     for entity in document.entities() {
@@ -195,6 +196,7 @@ pub fn print_candidates(document: &Document) -> Result<Vec<PrintCandidate>, Docu
             EntityData::Part { .. }
                 if !definitions.contains(&entity.id)
                     && !aid_parts.contains(&entity.id)
+                    && !consumed.contains(&entity.id)
                     && model::scale_component_owner(document, entity.id)?.is_none() =>
             {
                 (PrintCandidateKind::Part, None)

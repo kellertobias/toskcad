@@ -41,6 +41,19 @@ pub enum Operation {
     Split,
 }
 
+/// Last unsuppressed feature in the given Part history.
+pub fn active_head(document: &Document, features: &[EntityId]) -> Option<EntityId> {
+    features.iter().rev().copied().find(|feature| {
+        matches!(
+            document.get(*feature).map(|entity| &entity.data),
+            Some(EntityData::Feature {
+                suppressed: false,
+                ..
+            })
+        )
+    })
+}
+
 /// Body identity is output/target metadata. Only `producer` is a dependency.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

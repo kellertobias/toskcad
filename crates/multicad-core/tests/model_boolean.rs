@@ -210,6 +210,29 @@ fn producer_follows_nested_target_container_even_when_other_component_is_active(
     );
 }
 #[test]
+fn consumed_tools_follow_active_producers_and_suppression() {
+    let (mut s, b) = fixture();
+    let cut = BooleanRequest::new(Operation::Cut, b[0].clone(), vec![b[1].clone()]);
+    commit(&mut s, &cut);
+    assert_eq!(
+        consumed_boolean_tools(s.document()),
+        BTreeSet::from([b[1].body])
+    );
+    let mut revision = BooleanRequest::new(Operation::Join, b[1].clone(), vec![b[2].clone()]);
+    revision.keep_tools = true;
+    commit(&mut s, &revision);
+    assert!(consumed_boolean_tools(s.document()).is_empty());
+    s.undo(s.revision(), actor()).unwrap();
+    let mut feature = s.document().get(cut.feature).unwrap().clone();
+    let EntityData::Feature { suppressed, .. } = &mut feature.data else {
+        panic!()
+    };
+    *suppressed = true;
+    apply(&mut s, vec![Mutation::Replace(feature)]);
+    assert!(consumed_boolean_tools(s.document()).is_empty());
+}
+
+#[test]
 fn atomic_distinct_targets_may_share_frozen_tool_source_and_one_undo() {
     let (mut s, b) = fixture();
     let r1 = BooleanRequest::new(Operation::Cut, b[0].clone(), vec![b[2].clone()]);
@@ -295,6 +318,10 @@ fn historical_edit_preserves_target_predecessor_and_rejects_downstream_tool_cycl
     assert_eq!(source.target, b[0]);
     assert_eq!(source.tools, edit.tools);
     assert!(source.consumed_bodies().is_empty());
+    assert_eq!(
+        consumed_boolean_tools(draft.prepared.document()),
+        BTreeSet::from([b[2].body])
+    );
     assert_eq!(
         draft.prepared.document().get(b[0].body),
         before.get(b[0].body)

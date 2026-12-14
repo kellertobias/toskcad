@@ -1076,16 +1076,8 @@ impl Compiler {
                         ));
                     }
                 }
-                if let Some(producer) = features.iter().rev().find(|id| {
-                    matches!(
-                        document.get(**id).map(|e| &e.data),
-                        Some(EntityData::Feature {
-                            suppressed: false,
-                            ..
-                        })
-                    )
-                }) {
-                    bodies.insert(entity.id, *producer);
+                if let Some(producer) = model::active_head(document, features) {
+                    bodies.insert(entity.id, producer);
                 }
             }
         }
