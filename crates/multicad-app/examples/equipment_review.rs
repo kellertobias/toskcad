@@ -52,6 +52,7 @@ pub fn build() -> Result<Apartment, Error> {
         "Apartment perimeter",
         WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
@@ -93,6 +94,7 @@ pub fn build() -> Result<Apartment, Error> {
             name,
             WallDefinition {
                 route: None,
+                tilt_deg: 0.,
                 automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {

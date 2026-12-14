@@ -80,6 +80,7 @@ fn room() -> Room {
             name,
             WallDefinition {
                 route: None,
+                tilt_deg: 0.,
                 automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {
@@ -442,6 +443,7 @@ fn german_door_on_closed_room_with_automatic_floor_previews_applies_and_reopens(
         "Raumwand",
         WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: true,
             layer_placement: None,
             output: BodyOutput {

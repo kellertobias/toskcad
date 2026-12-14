@@ -39,6 +39,7 @@ pub fn wall() -> Result<ProjectFile, Error> {
         "Living room wall",
         model::WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: false,
             layer_placement: None,
             output: model::BodyOutput {

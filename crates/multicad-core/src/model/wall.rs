@@ -21,6 +21,10 @@ use std::collections::BTreeSet;
 
 pub const WALL_TYPE: &str = "architecture.wall";
 pub const WALL_SCHEMA: u32 = 1;
+pub const WALL_TILT_CAPABILITY: &str = "architecture.wall_tilt.1";
+fn vertical(tilt: &f64) -> bool {
+    *tilt == 0.
+}
 pub const WALL_CAPABILITY: &str = "architecture.wall.1";
 pub const CURVED_WALL_SCHEMA: u32 = 3;
 pub const CURVED_WALL_CAPABILITY: &str = "architecture.wall.3";
@@ -226,6 +230,9 @@ pub struct WallDefinition {
     pub route: Option<WallRoute>,
     #[serde(default)]
     pub closed: bool,
+    /// Signed lean from vertical. Positive moves the top to path-left.
+    #[serde(default, skip_serializing_if = "vertical")]
+    pub tilt_deg: f64,
     /// Contribute this wall to automatic floor slabs on its hosting level.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub automatic_slab: bool,
@@ -337,6 +344,30 @@ impl OpeningTypeDefinition {
 }
 impl WallDefinition {
     pub fn validate(&self) -> Result<(), DocumentError> {
+        if self.tilt_deg != 0. {
+            if !self.tilt_deg.is_finite() || self.tilt_deg.abs() >= 90. {
+                return Err(invalid(
+                    "Wall tilt must be between −90° and +90°, excluding the endpoints",
+                ));
+            }
+            if self.route.is_some()
+                || self.path.len() != 2
+                || self.closed
+                || self
+                    .layer_placement
+                    .as_ref()
+                    .is_some_and(|p| !p.junctions.is_empty())
+            {
+                return Err(invalid(
+                    "Tilt requires one straight wall segment without joined ends",
+                ));
+            }
+            if !self.openings.is_empty() || !self.cutouts.is_empty() {
+                return Err(invalid(
+                    "Return the wall to vertical before adding openings or cutouts",
+                ));
+            }
+        }
         if let Some(placement) = &self.layer_placement {
             super::WallJunction::validate_all(&placement.junctions)?;
             if self.closed && !placement.junctions.is_empty() {
@@ -645,6 +676,7 @@ pub struct ResolvedWallCutout {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedWall {
+    pub tilt_deg: f64,
     pub junctions: Vec<super::ResolvedWallJunction>,
     pub layers: Option<super::ResolvedWallLayerConstruction>,
     pub points: Vec<[f64; 2]>,
@@ -772,6 +804,7 @@ pub(super) fn resolve_wall_at_depth(
         None => 0.,
     };
     let mut resolved = ResolvedWall {
+        tilt_deg: wall.tilt_deg,
         junctions: Vec::new(),
         layers,
         points,
@@ -1981,6 +2014,7 @@ mod tests {
     use super::*;
     fn wall(points: &[[f64; 2]], closed: bool, j: Justification) -> ResolvedWall {
         ResolvedWall {
+            tilt_deg: 0.,
             junctions: vec![],
             layers: None,
             points: points.to_vec(),
@@ -2091,6 +2125,7 @@ mod tests {
         );
         let wall = WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

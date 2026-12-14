@@ -446,6 +446,7 @@ mod tests {
             layer_placement: None,
             path: vec![],
             closed: false,
+            tilt_deg: 0.,
             automatic_slab: false,
             level: None,
             base_z: length(300.),

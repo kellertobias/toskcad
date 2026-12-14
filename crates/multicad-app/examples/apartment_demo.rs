@@ -267,6 +267,7 @@ fn wall(
         name,
         WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

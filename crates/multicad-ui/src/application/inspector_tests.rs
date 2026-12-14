@@ -1177,6 +1177,7 @@ fn room_door_tool_previews_and_applies_one_wall_transaction() {
         "Wall 1",
         WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

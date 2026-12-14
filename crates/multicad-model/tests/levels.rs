@@ -291,6 +291,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
                 "Upper wall",
                 WallDefinition {
                     route: None,
+                    tilt_deg: 0.,
                     automatic_slab: false,
                     layer_placement: None,
                     output: BodyOutput {
@@ -488,6 +489,7 @@ fn service_envelope_workflow(backend: GeometryBackend) {
         "Front wall",
         WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
@@ -616,3 +618,4 @@ mod curtain;
 mod roof;
 #[path = "levels/structural.rs"]
 mod structural;
+mod tilt;

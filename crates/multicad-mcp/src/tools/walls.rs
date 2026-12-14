@@ -192,6 +192,9 @@ pub struct WallArgs {
     /// Close a straight path into a loop (a room). Sketch routes infer closure.
     #[serde(default)]
     pub closed: bool,
+    /// Signed lean in degrees from vertical toward path-left. Zero restores a vertical wall.
+    #[serde(default)]
+    pub tilt_deg: Option<f64>,
     /// Contribute to automatic floor slabs. Defaults to enabled for new walls.
     #[serde(default)]
     pub automatic_slab: Option<bool>,
@@ -348,6 +351,10 @@ fn wall_value(
         wall_type: id(&args.wall_type)?,
         path,
         closed: args.closed,
+        tilt_deg: args
+            .tilt_deg
+            .or_else(|| previous.map(|w| w.tilt_deg))
+            .unwrap_or_default(),
         automatic_slab,
         level: args
             .level
@@ -1244,7 +1251,7 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
         "closed": closed,
         "thickness_mm": wall.thickness_mm,
         "height_mm": wall.height_mm,
-        "base_z_mm": wall.base_z_mm,
+        "base_z_mm": wall.base_z_mm, "tilt_deg":wall.tilt_deg,
         "segments": segments,
         "openings": openings,
         "cutouts": cutouts,

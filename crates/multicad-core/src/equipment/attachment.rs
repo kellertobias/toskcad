@@ -171,7 +171,8 @@ impl Attachment {
                 let b = resolved.points[(*segment + 1) % resolved.points.len()];
                 let length = (b[0] - a[0]).portable_hypot(b[1] - a[1]);
                 let t = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-                let normal_delta = -t[1] * delta[0] + t[0] * delta[1];
+                let normal_delta = -t[1] * delta[0] + t[0] * delta[1]
+                    - delta[2] * source.tilt_deg.to_radians().portable_tan();
                 *along = model::length(mm(along)? + t[0] * delta[0] + t[1] * delta[1]);
                 let offset =
                     mm(standoff)? + normal_delta * if *side == WallSide::Left { 1. } else { -1. };
@@ -392,10 +393,12 @@ impl Attachment {
                 let tangent = [d[0] / length, d[1] / length];
                 let normal = [-tangent[1], tangent[0]];
                 let (left, right) = resolved.physical_face_offsets()?;
-                let offset = match side {
-                    WallSide::Left => left + standoff,
-                    WallSide::Right => right - standoff,
-                };
+                let offset = (world_z - resolved.base_z_mm)
+                    * source.tilt_deg.to_radians().portable_tan()
+                    + match side {
+                        WallSide::Left => left + standoff,
+                        WallSide::Right => right - standoff,
+                    };
                 let xy = std::array::from_fn(|i| a[i] + tangent[i] * along + normal[i] * offset);
                 // Object fronts are local −Y. The left face reverses local X so the
                 // upright frame stays right-handed while its front points out of the wall.

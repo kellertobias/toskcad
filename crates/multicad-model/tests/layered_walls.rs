@@ -95,6 +95,7 @@ fn request(ty: EntityId, points: &[[f64; 2]], closed: bool) -> WallRequest {
         "Layered wall",
         WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),

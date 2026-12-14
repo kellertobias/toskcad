@@ -136,6 +136,7 @@ fn fixture() -> Fixture {
 fn l_wall(f: &Fixture) -> WallDefinition {
     WallDefinition {
         route: None,
+        tilt_deg: 0.,
         automatic_slab: false,
         layer_placement: None,
         output: model::BodyOutput {

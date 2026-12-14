@@ -130,6 +130,7 @@ pub(super) struct WallPanel {
     override_size: bool,
     outline: OutlineEditor,
     route: RoutePanel,
+    tilt_deg: f64,
     automatic_slab: bool,
     /// Snap targets from other walls and slabs, cached per document revision.
     targets: Option<(u64, WallSnapTargets)>,
@@ -191,6 +192,7 @@ impl WallPanel {
             override_size: false,
             outline: OutlineEditor::from_mm(OutlineKind::WallPath, &[[0., 0.], [4000., 0.]], false),
             route: RoutePanel::default(),
+            tilt_deg: 0.,
             automatic_slab: true,
             targets: None,
             band: None,
@@ -334,6 +336,7 @@ impl WallPanel {
         panel.outline.inline_entry = true;
         panel.outline.chain_drawing = true;
         panel.level = wall.level;
+        panel.tilt_deg = wall.tilt_deg;
         panel.automatic_slab = wall.automatic_slab;
         panel.base_z = DimensionField::from_dimension(&wall.base_z, "mm")?;
         panel.cutouts = wall.cutouts.clone();
@@ -544,6 +547,7 @@ impl WallPanel {
                 .ok()
                 .filter(|t| *t > 0. && t.is_finite())?;
             Some(model::ResolvedWall {
+                tilt_deg: 0.,
                 junctions: vec![],
                 layers: None,
                 points: vec![],
@@ -623,6 +627,7 @@ impl WallPanel {
             .clicked()
         {
             self.outline.reverse();
+            self.tilt_deg = -self.tilt_deg;
             self.justification = match self.justification {
                 Justification::Left => Justification::Right,
                 Justification::Right => Justification::Left,
@@ -763,6 +768,7 @@ impl WallPanel {
                 },
                 route,
                 closed: !curved && self.outline.closed(),
+                tilt_deg: self.tilt_deg,
                 automatic_slab: !curved && self.automatic_slab,
                 level: self.level,
                 base_z: self.base_z.resolve(document)?,
@@ -809,6 +815,7 @@ impl WallPanel {
             flipped: self.layer_placement.flipped,
             details: Some(
                 multicad_core::symbols::architecture::ArchitectureWallDetails {
+                    tilt_deg: Some(command.wall.tilt_deg),
                     automatic_slab: Some(command.wall.automatic_slab),
                     openings: Some(command.wall.openings),
                     cutouts: Some(command.wall.cutouts),
@@ -1128,6 +1135,20 @@ impl WallPanel {
             crate::localization::text("Base elevation"),
             crate::localization::text("Height of the wall base above its level"),
         );
+        if !self.route.active() || self.tilt_deg != 0. {
+            use crate::localization::text;
+            ui.horizontal(|ui|{
+                let label=ui.label(text("Wall tilt"));
+                changed|=ui.add(egui::DragValue::new(&mut self.tilt_deg).speed(0.1).suffix("°")).labelled_by(label.id)
+                    .on_hover_text(text("Positive tilts left along the path. Negative tilts right. Zero is vertical.")).changed();
+                if self.tilt_deg!=0. && ui.small_button(text("Vertical")).clicked(){self.tilt_deg=0.;changed=true;}
+            });
+            if self.tilt_deg != 0. {
+                ui.small(text(
+                    "Positive tilts left along the path. Negative tilts right. Zero is vertical.",
+                ));
+            }
+        }
         if self.layers.is_none() && !self.symbol.active() {
             changed |= self.justification_controls(ui, document);
         }
@@ -1640,6 +1661,7 @@ mod tests {
         let host = model::WallRequest::new(
             "Main",
             WallDefinition {
+                tilt_deg: 0.,
                 automatic_slab: false,
                 output: BodyOutput {
                     body: EntityId::new(),
@@ -2262,6 +2284,24 @@ mod tests {
         let prepared = command.prepare(session, Actor::local(Channel::Ui)).unwrap();
         session.commit(prepared.prepared).unwrap();
         command.feature
+    }
+
+    #[test]
+    fn signed_tilt_reopens_in_the_wall_inspector_and_zero_restores_vertical() {
+        let mut s = Session::new(Document::new("Wall tilt").unwrap()).unwrap();
+        let mut panel = WallPanel::new(s.document(), "Wall".into()).unwrap();
+        panel.outline.set_points(&[[0., 0.], [4000., 0.]], false);
+        panel.tilt_deg = -12.5;
+        let id = apply_wall_panel(&panel, &mut s);
+        let mut edit = WallPanel::existing(s.document(), id, "Wall".into()).unwrap();
+        assert_eq!(edit.tilt_deg, -12.5);
+        let before = model::read_wall(s.document(), id).unwrap();
+        edit.tilt_deg = 0.;
+        assert_eq!(apply_wall_panel(&edit, &mut s), id);
+        let after = model::read_wall(s.document(), id).unwrap();
+        assert_eq!(after.tilt_deg, 0.);
+        assert_eq!(after.output, before.output);
+        assert_eq!(after.path, before.path);
     }
 
     #[test]
@@ -3018,6 +3058,7 @@ mod tests {
         let plan = |panel: &WallPanel| {
             let wall = panel.request(session.document(), true).unwrap().wall;
             let template = model::ResolvedWall {
+                tilt_deg: 0.,
                 junctions: vec![],
                 layers: None,
                 points: vec![],

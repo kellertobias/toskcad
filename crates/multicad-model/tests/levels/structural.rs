@@ -48,6 +48,7 @@ fn independent_columns_clip_only_wall_hatches_in_plan_section_and_pdf() {
         "Wall",
         WallDefinition {
             route: None,
+            tilt_deg: 0.,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

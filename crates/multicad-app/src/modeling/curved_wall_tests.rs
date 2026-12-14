@@ -52,6 +52,7 @@ fn route_wall(
             path: vec![],
             route: Some(route),
             closed: false,
+            tilt_deg: 0.,
             automatic_slab: false,
             level: None,
             base_z: length(0.),

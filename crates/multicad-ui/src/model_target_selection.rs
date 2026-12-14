@@ -1560,6 +1560,7 @@ mod tests {
                 "Wall",
                 model::WallDefinition {
                     route: None,
+                    tilt_deg: 0.,
                     automatic_slab: false,
                     output: model::BodyOutput {
                         body: EntityId::new(),

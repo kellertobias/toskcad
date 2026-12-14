@@ -365,6 +365,7 @@ mod tests {
 
     fn wall(points: &[[f64; 2]], openings: Vec<ResolvedOpening>) -> ResolvedWall {
         ResolvedWall {
+            tilt_deg: 0.,
             junctions: vec![],
             layers: None,
             points: points.to_vec(),

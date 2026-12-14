@@ -494,6 +494,7 @@ mod tests {
 
     fn wall(justification: Justification) -> ResolvedWall {
         ResolvedWall {
+            tilt_deg: 0.,
             junctions: vec![],
             layers: None,
             points: vec![],

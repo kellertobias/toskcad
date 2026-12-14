@@ -322,6 +322,20 @@ fn extrude_region(
             role.clone()
         });
     let roles = origins(id, roles);
+    if wall.tilt_deg != 0. {
+        let shift = wall.height_mm * wall.tilt_deg.to_radians().portable_tan();
+        let [nx, ny] = plan.segments[0].normal;
+        let vector = [nx * shift, ny * shift, wall.height_mm];
+        return match backend {
+            GeometryBackend::Rust => {
+                Solid::rust_extrude_linear_named(&profile, vector, 0., id, &roles, policy)
+            }
+            GeometryBackend::OpenCascade => {
+                Solid::extrude_curved_profile_vector_named(&profile, vector, id, &roles, policy)
+            }
+        }
+        .map_err(|e| error(Some(id), e));
+    }
     if backend == GeometryBackend::Rust
         && plan.segments.len() == 1
         && plan.outer.points.len() == 4

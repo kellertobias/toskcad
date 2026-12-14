@@ -136,6 +136,9 @@ pub(super) fn resolve_junctions(
             return Err(invalid("Join host must be an active wall feature"));
         }
         let host_source = super::read_wall(document, junction.host_wall)?;
+        if host_source.tilt_deg != 0. {
+            return Err(invalid("Joined ends require a vertical host wall"));
+        }
         if host_source.path.len() != junction.host_point_count
             || host_source.closed != junction.host_closed
         {
