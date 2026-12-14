@@ -241,6 +241,15 @@ pub(crate) fn run(script: &Script, cancel: Arc<AtomicBool>) -> Result<Plan, Stri
     let runtime = Runtime::new().map_err(js_error)?;
     runtime.set_memory_limit(16 * 1024 * 1024);
     runtime.set_max_stack_size(512 * 1024);
+    // Only synchronous work may contribute to a transaction. Never publish
+    // partial output from a rejected promise or deferred modeling operation.
+    let rejected = Rc::new(std::cell::Cell::new(false));
+    let tracker = rejected.clone();
+    runtime.set_host_promise_rejection_tracker(Some(Box::new(move |_, _, _, handled| {
+        if !handled {
+            tracker.set(true);
+        }
+    })));
     let stop = cancel.clone();
     runtime.set_interrupt_handler(Some(Box::new(move || {
         stop.load(Ordering::Relaxed) || Instant::now() >= deadline
@@ -286,6 +295,11 @@ pub(crate) fn run(script: &Script, cancel: Arc<AtomicBool>) -> Result<Plan, Stri
     });
     check()?;
     result?;
+    if rejected.get() || runtime.is_job_pending() {
+        return Err(format!(
+            "{file} Use synchronous operations. Promises and imports are unsupported"
+        ));
+    }
     let result = plan.take();
     if result.calls > 64 {
         return Err("CAD operation budget exceeded".into());
@@ -387,6 +401,18 @@ mod tests {
         assert!(err.contains("budget"), "{err}");
         assert!(evaluate(&"(".repeat(20000)).is_err());
         assert!(evaluate(&format!("{EXAMPLE}\nnew ArrayBuffer(64 * 1024 * 1024)")).is_err());
+    }
+
+    #[test]
+    fn rejects_deferred_geometry_and_async_failures() {
+        for suffix in [
+            "Promise.resolve().then(() => cad.log('late'))",
+            "Promise.reject('failure')",
+            "import('fs')",
+        ] {
+            let error = evaluate(&format!("{EXAMPLE}\n{suffix}")).unwrap_err();
+            assert!(error.contains("synchronous"), "{error}");
+        }
     }
 
     #[test]
