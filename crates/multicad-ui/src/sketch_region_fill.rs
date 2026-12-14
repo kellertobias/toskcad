@@ -1,7 +1,7 @@
 //! Cached display-only fills of evaluated exact regions. Native predicates
 //! remain authoritative for clicks and manufacturing. Even-odd scan strips
 //! retain concavity and holes without inventing a convex hull or bounding box.
-use crate::camera::Camera;
+use crate::{camera::Camera, sketch_editor::surface::Surface};
 use eframe::egui::{self, Color32, Pos2, Rect};
 use multicad_core::{
     sketch::{Frame, Geometry},
@@ -126,13 +126,45 @@ impl RegionFill {
         frame: Frame,
         selected: bool,
     ) {
+        self.paint_surface(painter, camera, rect, frame.into(), selected);
+    }
+    pub(crate) fn paint_surface(
+        &self,
+        painter: &egui::Painter,
+        camera: Camera,
+        rect: Rect,
+        frame: Surface,
+        selected: bool,
+    ) {
         let color = if selected {
             Color32::from_rgba_unmultiplied(255, 184, 60, 95)
         } else {
             Color32::from_rgba_unmultiplied(125, 235, 240, 52)
         };
         let mut mesh = egui::Mesh::default();
-        for triangle in &self.triangles {
+        // Split along the widest angular edge so the fill follows the
+        // cylinder instead of spanning the interior on a single chord.
+        let mut triangles = self.triangles.iter().copied();
+        let mut pending = Vec::new();
+        let mut budget = MAX_TRIANGLES;
+        while let Some(triangle) = pending.pop().or_else(|| triangles.next()) {
+            if let Surface::Cylinder(side) = frame
+                && budget > 0
+            {
+                let [a, b, c] = triangle;
+                let [a, b, c] = [[a, b, c], [b, c, a], [c, a, b]]
+                    .into_iter()
+                    .max_by(|[a, b, _], [c, d, _]| {
+                        (a[0] - b[0]).abs().total_cmp(&(c[0] - d[0]).abs())
+                    })
+                    .unwrap();
+                if (a[0] - b[0]).abs() > side.radius / 12. {
+                    let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
+                    pending.extend([[a, mid, c], [mid, b, c]]);
+                    budget -= 1;
+                    continue;
+                }
+            }
             let positions =
                 triangle.map(|p| camera.project(frame.point(p).map(|v| v as f32), rect));
             if positions
@@ -164,11 +196,11 @@ impl RegionFill {
         painter: &egui::Painter,
         camera: Camera,
         rect: Rect,
-        frame: Frame,
+        frame: Surface,
         stroke: egui::Stroke,
     ) {
-        for [a, b] in &self.outlines {
-            if let Some(segment) = camera.segment(frame.point(*a), frame.point(*b), rect) {
+        for [a, b] in self.outlines.iter().flat_map(|edge| frame.segments(*edge)) {
+            if let Some(segment) = camera.segment(a, b, rect) {
                 painter.line_segment(segment, stroke);
             }
         }

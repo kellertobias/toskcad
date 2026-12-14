@@ -217,8 +217,11 @@ impl SketchEditor {
             && let Some(present) = current(sketch)
         {
             let frame = self.display_frame(sketch, present.evaluated.frame);
+            let Some(frame) = self.surface(session, sketch, frame) else {
+                return;
+            };
             for fill in present.fills.iter().filter(|fill| fill.contains(point)) {
-                fill.paint(overlay, self.camera, rect, frame, false);
+                fill.paint_surface(overlay, self.camera, rect, frame, false);
             }
         }
         let stroke = Stroke::new(2.5, Color32::from_rgb(255, 195, 80));
@@ -234,6 +237,9 @@ impl SketchEditor {
                 continue;
             };
             let frame = self.display_frame(profile.sketch, present.evaluated.frame);
+            let Some(frame) = self.surface(session, profile.sketch, frame) else {
+                continue;
+            };
             fill.paint_outline(overlay, self.camera, rect, frame, stroke);
             for pane in passive {
                 let overlay = crate::viewport::overlay_painter(ui, pane.rect);

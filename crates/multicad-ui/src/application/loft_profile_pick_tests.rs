@@ -410,3 +410,155 @@ fn spatial_centerline_can_be_selected_directly_in_loft_and_sweep() {
         assert_eq!(data.path, Some(guide.path(id)));
     }
 }
+
+#[test]
+fn cylinder_sketch_rectangle_stays_on_side_and_picks_as_a_loft_section() {
+    use multicad_core::sketch::cylinder::{CAPABILITY, Cylinder};
+    let mut session = Session::new(Document::new("Roll").unwrap()).unwrap();
+    let roll = model::PrimitiveRequest::new(
+        "Roll",
+        model::PrimitiveParameters::Cylinder {
+            radius: model::length(25.),
+            height: model::length(60.),
+            frame: Default::default(),
+        },
+    );
+    let draft = model::prepare_primitive(&session, 0, Actor::local(Channel::Ui), &roll).unwrap();
+    session.commit(draft.prepared).unwrap();
+    let mut h = Harness::with_size(session.document().clone(), egui::vec2(1440., 960.));
+    h.app.set_sketch_queries(std::sync::Arc::new(|| {
+        Ok(Box::new(multicad_kernel::NativeRegionQueries::default()))
+    }));
+    h.click_label("Selection · Auto");
+    h.click_label("Faces (surfaces)");
+    h.app.current_mut().sketch.camera = Camera {
+        target: [0., 0., 30.],
+        scale: 6.,
+        yaw: 0.,
+        pitch: 0.,
+        ..Default::default()
+    };
+    h.frame(vec![]);
+    let center = h.app.current().sketch.viewport_rect.unwrap().center();
+    h.click_at(center);
+    h.click_label("Sketch");
+    assert!(h.app.current().sketch.editing, "{:?}", h.texts());
+    let id = h
+        .app
+        .current()
+        .session
+        .document()
+        .entities()
+        .find(|e| matches!(e.data, EntityData::Sketch { .. }))
+        .unwrap()
+        .id;
+    let side = Cylinder::read(h.app.current().session.parameters(), id)
+        .unwrap()
+        .unwrap();
+    for uv in [[10., 31.], [80., 5.]] {
+        use multicad_core::sketch_draw::{DrawInput, DrawRequest, PointInput};
+        let rejected = multicad_solver::draw::prepare_draw(
+            &h.app.current().session,
+            1,
+            Actor::local(Channel::Ui),
+            id,
+            None,
+            &DrawRequest {
+                input: DrawInput::Rectangle {
+                    a: PointInput::Position([0., 0.]),
+                    b: PointInput::Position(uv),
+                },
+                construction: false,
+            },
+        );
+        assert!(rejected.is_err());
+        assert_eq!(h.revision(), 1);
+    }
+    h.until("editable cylinder sketch", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+            && p.sketch.solved_for_tests(id).is_some()
+    });
+    h.app
+        .invoke(Command::Draw(DrawTool::Rectangle), &[], Channel::Ui)
+        .unwrap();
+    h.frame(vec![]);
+    for uv in [[-15., -10.], [15., 10.]] {
+        let p = point(&h.app, side.point(uv).map(|v| v as f32));
+        h.click_at(p);
+    }
+    assert_eq!(h.revision(), 2, "{:?}", h.texts());
+    h.until("rectangle solved", |app| {
+        app.current()
+            .sketch
+            .solved_for_tests(id)
+            .is_some_and(|s| s.curves.len() == 4)
+    });
+    h.click_label("Finish sketch");
+    let file = ProjectFile::new(h.app.current().session.document().clone()).unwrap();
+    assert!(file.capabilities().contains(CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let doc = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let source = Source::read(&doc, id).unwrap().0;
+    let region = sketch_regions::extract(&source);
+    assert_eq!(region.regions.len(), 1);
+    let expected = ProfileSource {
+        sketch: id,
+        region: region.regions[0].intent(),
+    };
+    let surface = crate::sketch_editor::surface::Surface::Cylinder(side);
+    let mut corners = Vec::new();
+    for line in source.display_geometry().unwrap() {
+        for edge in line.segments() {
+            corners.push(side.point(edge[0]));
+            for pair in surface.segments(edge) {
+                for [x, y, z] in pair {
+                    assert!(
+                        (multicad_precision::PortableMath::portable_hypot(x, y) - 25.).abs() < 1e-8
+                            && (0. ..=60.).contains(&z)
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(corners.len(), 4);
+    let mut h = Harness::with_size(doc, egui::vec2(1440., 960.));
+    h.app
+        .invoke(
+            Command::Modeling(ModelingTool::Advanced(AdvancedKind::Loft)),
+            &[],
+            Channel::Ui,
+        )
+        .unwrap();
+    orient(&mut h);
+    h.app.current_mut().sketch.camera = Camera {
+        target: [0., 0., 30.],
+        scale: 6.,
+        yaw: 0.,
+        pitch: 0.,
+        ..Default::default()
+    };
+    h.frame(vec![]);
+    pick(
+        &mut h,
+        "Select start",
+        side.point([0., 0.]).map(|v| v as f32),
+        &[expected],
+    );
+    for yaw in [-0.4, 0.3] {
+        h.app.current_mut().sketch.camera.yaw = yaw;
+        h.frame(vec![]);
+        for corner in &corners {
+            assert_outline(&mut h, corner.map(|v| v as f32), true);
+        }
+    }
+}

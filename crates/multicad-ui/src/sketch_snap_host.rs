@@ -22,7 +22,7 @@ pub(super) fn snap_cursor(kind: TargetKind) -> Option<egui::CursorIcon> {
     }
 }
 
-fn to_screen(camera: Camera, frame: Frame, rect: Rect) -> impl Fn([f64; 2]) -> Option<[f32; 2]> {
+fn to_screen(camera: Camera, frame: Surface, rect: Rect) -> impl Fn([f64; 2]) -> Option<[f32; 2]> {
     move |p| {
         let s = camera.project(frame.point(p).map(|v| v as f32), rect);
         (s[0].is_finite() && s[1].is_finite()).then_some([s[0], s[1]])
@@ -83,7 +83,11 @@ impl SketchEditor {
         }
         let geometry = geometry.with_support_edges(support_edges);
         self.snap_assist.revalidate(&geometry);
-        let project = to_screen(self.camera, frame, rect);
+        let project = to_screen(
+            self.camera,
+            self.surface(session, sketch, frame).unwrap_or(frame.into()),
+            rect,
+        );
         let query = Query {
             pointer_mm: raw,
             pointer_px: [pointer.x, pointer.y],
@@ -132,7 +136,11 @@ impl SketchEditor {
         let Ok((_, frame, _)) = self.read_sketch(session.document(), id, session.revision()) else {
             return;
         };
-        let project = to_screen(self.camera, frame, rect);
+        let project = to_screen(
+            self.camera,
+            self.surface(session, id, frame).unwrap_or(frame.into()),
+            rect,
+        );
         let screen = |p: [f64; 2]| project(p).map(|s| Pos2::new(s[0], s[1]));
         let references = self.snap_assist.references();
         paint_reference_guides(painter, rect, references, screen);

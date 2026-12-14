@@ -35,7 +35,9 @@ impl SketchEditor {
             return None;
         }
         let frame = self.display_frame(sketch, presentation.evaluated.frame);
-        let point = self.camera.on_plane(pointer, rect, frame)?;
+        let point = self
+            .surface(session, sketch, frame)?
+            .pick(self.camera, pointer, rect)?;
         // Cached display fills only decide which input lane owns this click.
         // The sketch worker classifies the exact region and its boundaries.
         presentation
@@ -62,6 +64,11 @@ impl SketchEditor {
         // opening in the supporting face.
         let ray = scene.screen_ray(self.camera, rect, pointer)?;
         let hit = scene.pick_face_section(ray, self.modeling_section());
+        if multicad_core::sketch::cylinder::support(session.document(), sketch).is_some() {
+            return self
+                .on_support(session, sketch, scene, &hit?)
+                .then_some((sketch, point));
+        }
         let point_world = frame.point(point);
         let distance: f64 = point_world
             .into_iter()
@@ -120,13 +127,16 @@ impl SketchEditor {
                 continue;
             };
             let frame = self.display_frame(id, presentation.evaluated.frame);
-            let Some(point) = self.camera.on_plane(pointer, rect, frame) else {
+            let Some(surface) = self.surface(session, id, frame) else {
+                continue;
+            };
+            let Some(point) = surface.pick(self.camera, pointer, rect) else {
                 continue;
             };
             if !presentation.fills.iter().any(|fill| fill.contains(point)) {
                 continue;
             }
-            let distance: f64 = frame
+            let distance: f64 = surface
                 .point(point)
                 .into_iter()
                 .zip(ray.origin())
@@ -134,7 +144,11 @@ impl SketchEditor {
                 .map(|((point, origin), axis)| (point - origin) * axis)
                 .sum();
             let tolerance = super::face_profiles::COPLANAR_DISTANCE_MM;
-            let visible = if supporting_face(document, id).is_some() {
+            let visible = if matches!(surface, super::Surface::Cylinder(_)) {
+                scene
+                    .zip(hit.as_ref())
+                    .is_some_and(|(scene, hit)| self.on_support(session, id, scene, hit))
+            } else if supporting_face(document, id).is_some() {
                 hit.as_ref()
                     .is_some_and(|hit| (hit.distance_mm - distance).abs() <= tolerance)
             } else {

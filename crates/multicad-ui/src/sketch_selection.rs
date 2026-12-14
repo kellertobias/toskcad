@@ -1,6 +1,6 @@
 //! View-local selection of current solved sketch geometry and exact profiles.
 //! Screen segments participate only in pointer hit testing, never manufacture.
-use crate::camera::Camera;
+use crate::{camera::Camera, sketch_editor::surface::Surface};
 use eframe::egui::{self, Pos2, Rect};
 use multicad_core::{
     constraint_sketch::Point,
@@ -46,6 +46,16 @@ pub fn pick_geometry(
     points: &[Point],
     geometry: &[Geometry],
 ) -> Option<Hit> {
+    pick_on_surface(pointer, camera, rect, frame.into(), points, geometry)
+}
+pub(crate) fn pick_on_surface(
+    pointer: Pos2,
+    camera: Camera,
+    rect: Rect,
+    frame: Surface,
+    points: &[Point],
+    geometry: &[Geometry],
+) -> Option<Hit> {
     let project = |p| {
         let screen = camera.project(frame.point(p).map(|v| v as f32), rect);
         Pos2::new(screen[0], screen[1])
@@ -75,13 +85,18 @@ pub(crate) fn nearest_curve<'a>(
     pointer: Pos2,
     camera: Camera,
     rect: Rect,
-    frame: Frame,
+    frame: impl Into<Surface>,
     geometry: impl IntoIterator<Item = &'a Geometry>,
 ) -> Option<(f32, EntityId)> {
+    let frame = frame.into();
     let mut nearest: Option<(f32, EntityId)> = None;
     for curve in geometry {
-        for [a, b] in curve.segments() {
-            let Some([a, b]) = camera.segment(frame.point(a), frame.point(b), rect) else {
+        for [a, b] in curve
+            .segments()
+            .into_iter()
+            .flat_map(|edge| frame.segments(edge))
+        {
+            let Some([a, b]) = camera.segment(a, b, rect) else {
                 continue;
             };
             let vector = b - a;

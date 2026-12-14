@@ -41,6 +41,8 @@ mod command_targets;
 mod curvature;
 mod cutout_outline;
 mod developed_sheet;
+pub(crate) mod surface;
+use surface::Surface;
 #[path = "sketch_draw_modes.rs"]
 mod draw_modes;
 mod duplicate;
@@ -2869,6 +2871,12 @@ impl SketchEditor {
     ) -> Result<(), String> {
         if self.has_pending_edits() || self.editing {
             return Err("Finish the open sketch and apply or cancel pending edits before adding another sketch".into());
+        }
+        if self.ensure_single_selected_face().is_ok()
+            && let Some(hit) = self.selected_face_hit()
+            && self.start_cylinder(session, &hit, channel)?
+        {
+            return Ok(());
         }
         let face: Result<Option<PlanePreview>, String> =
             self.ensure_single_selected_face().and_then(|()| {
@@ -7100,10 +7108,26 @@ impl SketchEditor {
                         }
                     }
                     Err(error) => {
-                        self.message = crate::localization::localized_format!(
-                            "{error} · nothing was created; pick a datum, construction plane or planar face, or press Escape",
-                            "{error} · Es wurde nichts erstellt. Wählen Sie ein Bezugselement, eine Konstruktionsebene oder eine planare Fläche oder drücken Sie Escape."
-                        )
+                        let hit = response.interact_pointer_pos().and_then(|pointer| {
+                            let scene = context.scene?;
+                            let ray = scene.screen_ray(self.camera, rect, pointer)?;
+                            scene.pick_face_section(ray, self.modeling_section())
+                        });
+                        let created = if let Some(hit) = hit
+                            && self.plane_picker.options() == Default::default()
+                        {
+                            self.start_cylinder(session, &hit, Channel::Ui)
+                        } else {
+                            Ok(false)
+                        };
+                        if let Err(message) = created {
+                            self.message = message;
+                        } else if created == Ok(false) {
+                            self.message = crate::localization::localized_format!(
+                                "{error} · nothing was created; pick a datum, construction plane or planar face, or press Escape",
+                                "{error} · Es wurde nichts erstellt. Wählen Sie ein Bezugselement, eine Konstruktionsebene oder eine planare Fläche oder drücken Sie Escape."
+                            )
+                        }
                     }
                 }
             }
@@ -7263,17 +7287,20 @@ impl SketchEditor {
                 } else {
                     frame
                 };
+                let Some(surface) = self.surface(session, e.id, frame) else {
+                    continue;
+                };
                 if let Some(pointer) = double_click
                     && double_clicked_sketch.is_none()
                     && let Some(current) = self.sketch_evaluation.current(e.id)
                     && current.stamp.document == session.document().id()
                     && current.stamp.revision == session.revision()
                     && let Some(solved) = current.evaluated.solved()
-                    && crate::sketch_selection::pick_geometry(
+                    && crate::sketch_selection::pick_on_surface(
                         pointer,
                         self.camera,
                         rect,
-                        frame,
+                        surface,
                         &solved.points,
                         &current.geometry,
                     )
@@ -7300,7 +7327,7 @@ impl SketchEditor {
                     } else {
                         response
                             .hover_pos()
-                            .and_then(|p| self.camera.on_plane(p, rect, frame))
+                            .and_then(|p| surface.pick(self.camera, p, rect))
                     };
                     for fill in current.fills.iter() {
                         let selected = self.profiles.selected().contains(&fill.intent);
@@ -7309,10 +7336,16 @@ impl SketchEditor {
                             hovered_profile = Some((e.id, fill.intent.clone()));
                         }
                         if selected || hovered {
-                            fill.paint(&painter, self.camera, rect, frame, selected);
+                            fill.paint_surface(&painter, self.camera, rect, surface, selected);
                             if selected {
                                 for pane in &passive {
-                                    fill.paint(&pane.painter, pane.camera, pane.rect, frame, true);
+                                    fill.paint_surface(
+                                        &pane.painter,
+                                        pane.camera,
+                                        pane.rect,
+                                        surface,
+                                        true,
+                                    );
                                 }
                             }
                         }
@@ -7450,9 +7483,11 @@ impl SketchEditor {
                             }
                         }
                     }
-                    for [a, b] in g.segments() {
-                        let a = frame.point(a);
-                        let b = frame.point(b);
+                    for [a, b] in g
+                        .segments()
+                        .into_iter()
+                        .flat_map(|edge| surface.segments(edge))
+                    {
                         if !model_view
                             && !self.external.active()
                             && self.solid.selected_id().is_none()
@@ -7491,7 +7526,7 @@ impl SketchEditor {
                     && let Some((source, _, _)) = constrained.as_ref()
                 {
                     for point in &source.sketch.points {
-                        let world = frame.point(point.position_mm);
+                        let world = surface.point(point.position_mm);
                         let p = project(world, &self.camera);
                         let color = if self.constraints.selected(point.id) {
                             Color32::YELLOW
@@ -7510,9 +7545,15 @@ impl SketchEditor {
                 // Retained geometry is a visual aid only. All interaction paths
                 // use read_sketch/current and therefore reject this stale view.
                 let frame = self.display_frame(e.id, retained.evaluated.frame);
+                let Some(surface) = self.surface(session, e.id, frame) else {
+                    continue;
+                };
                 for geometry in retained.geometry.iter() {
-                    for [a, b] in geometry.segments() {
-                        let [a, b] = [frame.point(a), frame.point(b)];
+                    for [a, b] in geometry
+                        .segments()
+                        .into_iter()
+                        .flat_map(|edge| surface.segments(edge))
+                    {
                         let stroke = Stroke::new(1., Color32::from_gray(90));
                         if let Some(segment) = self.camera.segment(a, b, rect) {
                             painter.line_segment(segment, stroke);
@@ -7620,11 +7661,12 @@ impl SketchEditor {
             && !self.moving
             && let (Some(id), Some(tool)) = (self.selected, self.tool)
             && let Ok((_, frame, _)) = self.read_sketch(session.document(), id, session.revision())
+            && let Some(surface) = self.surface(session, id, frame)
             && let Some(pointer) = typed_first
-                .map(|point| project(frame.point(point), &self.camera))
+                .map(|point| project(surface.point(point), &self.camera))
                 .or(hovered)
                 .or(self.inline.last_pointer.filter(|_| inline_commit))
-            && let Some(raw) = typed_first.or_else(|| self.camera.on_plane(pointer, rect, frame))
+            && let Some(raw) = typed_first.or_else(|| surface.pick(self.camera, pointer, rect))
         {
             use multicad_core::sketch_draw::{DrawInput, DrawRequest, PointInput};
             let clicked = response.clicked() || inline_commit;
@@ -7652,7 +7694,7 @@ impl SketchEditor {
                             .map(|p| p.position_mm)
                     })
                     .unwrap_or(stored);
-                if project(frame.point(current), &self.camera).distance(pointer) <= 8. {
+                if project(surface.point(current), &self.camera).distance(pointer) <= 8. {
                     p = current;
                     anchor = Some(start_id);
                 }
@@ -7696,7 +7738,7 @@ impl SketchEditor {
             {
                 self.support_used.push((key, p));
             }
-            let cursor = project(frame.point(p), &self.camera);
+            let cursor = project(surface.point(p), &self.camera);
             painter.circle_stroke(
                 cursor,
                 if anchor.is_some() { 5. } else { 4. },
@@ -7711,7 +7753,7 @@ impl SketchEditor {
             );
             for pane in &passive {
                 pane.painter.circle_stroke(
-                    pane.project(frame.point(p)),
+                    pane.project(surface.point(p)),
                     4.,
                     Stroke::new(
                         1.,
@@ -7804,8 +7846,11 @@ impl SketchEditor {
                             }
                         }
                     };
-                    for [a, b] in ghost.segments() {
-                        let [a, b] = [frame.point(a), frame.point(b)];
+                    for [a, b] in ghost
+                        .segments()
+                        .into_iter()
+                        .flat_map(|edge| surface.segments(edge))
+                    {
                         let stroke = Stroke::new(1., Color32::LIGHT_YELLOW);
                         if let Some(segment) = self.camera.segment(a, b, rect) {
                             painter.line_segment(segment, stroke);
@@ -7908,6 +7953,7 @@ impl SketchEditor {
             && let (Some(id), Some(tool)) = (self.selected, self.tool)
             && self.inline_stage().is_some()
             && let Ok((_, frame, _)) = self.read_sketch(session.document(), id, session.revision())
+            && let Some(surface) = self.surface(session, id, frame)
         {
             let point = match self.inline.last_point {
                 Some(point) => point,
@@ -7935,8 +7981,11 @@ impl SketchEditor {
                         b: point,
                     },
                 };
-                for [a, b] in ghost.segments() {
-                    let [a, b] = [frame.point(a), frame.point(b)];
+                for [a, b] in ghost
+                    .segments()
+                    .into_iter()
+                    .flat_map(|edge| surface.segments(edge))
+                {
                     let stroke = Stroke::new(1., Color32::LIGHT_YELLOW);
                     if let Some(segment) = self.camera.segment(a, b, rect) {
                         painter.line_segment(segment, stroke);
@@ -7966,19 +8015,20 @@ impl SketchEditor {
             && response.clicked()
             && let Some(id) = self.selected
             && let Ok((_, frame, _)) = self.read_sketch(session.document(), id, session.revision())
+            && let Some(surface) = self.surface(session, id, frame)
             && let Some(presentation) = self.sketch_evaluation.current(id).cloned()
             && let Some(pointer) = response.interact_pointer_pos()
         {
             if let Some(crate::sketch_selection::Hit::Curve(curve)) =
-                crate::sketch_selection::pick_geometry(
+                crate::sketch_selection::pick_on_surface(
                     pointer,
                     self.camera,
                     rect,
-                    frame,
+                    surface,
                     &[],
                     &presentation.geometry,
                 )
-                && let Some(point) = self.camera.on_plane(pointer, rect, frame)
+                && let Some(point) = surface.pick(self.camera, pointer, rect)
             {
                 let modifiers = crate::selection_input::click_modifiers(ui, &response);
                 if let Err(error) = self.pick_operation_curve(
@@ -8004,16 +8054,17 @@ impl SketchEditor {
             && response.clicked()
             && let Some(id) = self.selected
             && let Ok((_, frame, _)) = self.read_sketch(session.document(), id, session.revision())
+            && let Some(surface) = self.surface(session, id, frame)
             && let Some(presentation) = self.sketch_evaluation.current(id).cloned()
             && let Some(pointer) = response.interact_pointer_pos()
         {
             use crate::sketch_selection::{self, Hit};
             let hit = presentation.evaluated.solved().and_then(|solved| {
-                sketch_selection::pick_geometry(
+                sketch_selection::pick_on_surface(
                     pointer,
                     self.camera,
                     rect,
-                    frame,
+                    surface,
                     &solved.points,
                     &presentation.geometry,
                 )
@@ -8031,7 +8082,7 @@ impl SketchEditor {
                 && self.select_text_at(
                     session,
                     text_curve,
-                    self.camera.on_plane(pointer, rect, frame),
+                    surface.pick(self.camera, pointer, rect),
                 );
             // Canvas → element list (CAD-398): a curve selects the shape it
             // was drawn with; anything else clears the shape selection.
@@ -8106,7 +8157,7 @@ impl SketchEditor {
                         self.element = None;
                         self.constraints.clear_geometry_selection();
                     }
-                    if let Some(point) = self.camera.on_plane(pointer, rect, frame) {
+                    if let Some(point) = surface.pick(self.camera, pointer, rect) {
                         if let Err(error) = self.enqueue_profile_click(
                             session.document(),
                             session.revision(),
