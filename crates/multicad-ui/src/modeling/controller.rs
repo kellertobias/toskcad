@@ -736,6 +736,7 @@ impl ModelToolController {
             model::SLAB_TYPE | model::STAIR_TYPE | model::STRUCTURAL_TYPE | model::ROOF_TYPE => {
                 let body = model::read_slab(document, feature)
                     .map(|s| s.output.body)
+                    .or_else(|_| model::read_roof(document, feature).map(|s| s.output.body))
                     .or_else(|_| model::read_structural(document, feature).map(|s| s.output.body))
                     .or_else(|_| model::read_stair(document, feature).map(|s| s.output.body))
                     .map_err(|error| error.to_string())?;

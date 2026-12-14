@@ -678,3 +678,45 @@ fn wall_tool_starts_empty_and_every_end_gesture_keeps_the_chain_as_one_undoable_
         .unwrap();
     assert_eq!(session.document(), &after, "one Redo restores it");
 }
+
+#[test]
+fn roof_tool_reopens_the_saved_feature_from_the_model_tree() {
+    let (session, levels, _, _) = crate::architecture_view::tests::building();
+    let resources = ProjectResources::default();
+    let (mut controller, sent) = controller();
+    controller.set_architecture_level(Some(levels[1]));
+    controller
+        .begin_architecture(
+            &session,
+            &resources,
+            crate::modeling::ArchitectureKind::Roof,
+            Channel::Ui,
+        )
+        .unwrap();
+    controller
+        .preview(&session, &resources, Channel::Ui)
+        .unwrap();
+    let reopened = Session::new(sent.lock().unwrap().clone().unwrap()).unwrap();
+    let (id, source) = reopened
+        .document()
+        .entities()
+        .find_map(|e| {
+            model::read_roof(reopened.document(), e.id)
+                .ok()
+                .map(|r| (e.id, r))
+        })
+        .unwrap();
+    assert_eq!(source.level, levels[1]);
+    controller.cancel();
+    controller.set_architecture_level(Some(levels[0]));
+    controller
+        .begin_existing(&reopened, &resources, id, Channel::Ui)
+        .unwrap();
+    controller
+        .preview(&reopened, &resources, Channel::Ui)
+        .unwrap();
+    assert_eq!(
+        model::read_roof(sent.lock().unwrap().as_ref().unwrap(), id).unwrap(),
+        source
+    );
+}
