@@ -565,6 +565,7 @@ fn tool_button(
             )
         })
         .inner;
+    crate::application::context_help::tool(&response, tool.id);
     let disabled_reason = match tool.action {
         Command::Modeling(tool) => crate::localization::text(tool.requirements()).to_string(),
         Command::SheetFlange
@@ -649,6 +650,7 @@ fn menu_button(
                 .on_disabled_hover_text(crate::localization::text(
                     "The default is unavailable in this context. Open the options for other tools.",
                 ));
+            crate::application::context_help::tool(&main, default.id);
             let arrow = ui.interact(caret, slot.id.with("options"), egui::Sense::click());
             if arrow.hovered() || arrow.has_focus() {
                 ui.painter()
@@ -722,6 +724,7 @@ fn menu_button(
     };
     let compact = split || mode == Mode::Model;
     let mut focus_first = compact && (!split || mode == Mode::Sketch) && response.clicked();
+    crate::application::context_help::menu(&response);
     egui::Popup::menu(&response).show(|ui| {
         if compact {
             ui.set_width(178.);
@@ -753,6 +756,7 @@ fn menu_button(
                 } else {
                     "Unavailable in the current context"
                 });
+            crate::application::context_help::tool(&option,tool.id);
             if focus_first && available {
                 option.request_focus();
                 focus_first = false;

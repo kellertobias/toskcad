@@ -6,6 +6,9 @@ mod architecture;
 mod architecture_tests;
 mod closing;
 mod closing_backdrop;
+pub(crate) mod context_help;
+#[cfg(test)]
+mod context_help_tests;
 mod control_commands;
 #[cfg(test)]
 #[path = "application/curved_cutout_tests.rs"]
@@ -2451,7 +2454,8 @@ impl Application {
                 }
                 ui.add_space(12.0);
                 let file = ui.add(egui::Button::new(crate::localization::text("File")).frame(false).min_size(egui::vec2(32., 26.)));
-                egui::Popup::menu(&file).show(|ui| {
+                context_help::menu(&file);
+                    egui::Popup::menu(&file).show(|ui| {
                     let groups: &[&[(&str, Command)]] = &[
                         &[("New Document", Command::New), ("New Window", Command::NewWindow)],
                         &[("Open Project…", Command::Open), ("Examples…", Command::Examples), ("Recover Projects…", Command::RecoverProjects)],
@@ -2526,8 +2530,8 @@ impl Application {
                             + 24.0
                     })
                     .sum::<f32>()
-                    + ui.spacing().item_spacing.x * 5.0
-                    + 28.;
+                    + ui.spacing().item_spacing.x * 6.0
+                    + 52.;
                 let search_width = (ui.available_width() - width - 30.).clamp(100., 220.);
                 let ideal = ui.ctx().content_rect().center().x - search_width * 0.5;
                 let left_gap = (ideal - ui.cursor().left() - ui.spacing().item_spacing.x)
@@ -2647,6 +2651,7 @@ impl Application {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let settings = icons::compact_button(ui, Icon::Settings, crate::localization::text("Settings"));
+                    context_help::menu(&settings);
                     egui::Popup::menu(&settings).show(|ui| {
                         if ui.button(crate::localization::text("Preferences…")).clicked() {
                             action = Some(Command::Extension("settings"));
@@ -2669,6 +2674,7 @@ impl Application {
                         ui.separator();
                         self.current_mut().sketch.panel_controls(ui);
                     });
+                    context_help::button(ui);
                     // The user menu returns with server functionality (signed-in
                     // users, shared projects). Until then every transaction is the
                     // local user, so the title bar shows no user button.
@@ -3736,9 +3742,11 @@ impl Application {
         self.drive_connection_hardware_reads();
         self.handle_close_request(&ctx);
         self.prepare_startup_update_frame(&ctx);
+        let help_open = context_help::modal_open(&ctx);
         controls::block_modal_background(
             ui,
-            self.close_confirm
+            help_open
+                || self.close_confirm
                 || self.startup_update.modal_visible()
                 || self.close_project_confirm.is_some()
                 || self.parameter_leave.is_some()
@@ -3907,7 +3915,9 @@ impl Application {
         {
             self.focus_command = true;
         }
-        self.handle_shortcuts(&ctx);
+        if !help_open {
+            self.handle_shortcuts(&ctx);
+        }
         egui::Panel::top("header")
             .frame(
                 egui::Frame::new()
@@ -4173,6 +4183,7 @@ impl Application {
         self.show_close_dialog(&ctx);
         self.show_startup_update(&ctx);
         self.dialog_command_line(&ctx, command_chord);
+        context_help::show(self, &ctx);
         self.drive_viewport_png(&ctx);
         self.remember_current_view();
         self.text_input_was_focused = ctx.text_edit_focused();

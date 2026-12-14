@@ -90,6 +90,7 @@ pub enum Icon {
     Fit,
     ClearSelection,
     Settings,
+    Help,
     Page,
     Export,
     Link,
@@ -1389,6 +1390,16 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
             path(&[[9., 21.], [3., 21.], [3., 15.]]);
             line([9., 9.], [15., 15.]);
             line([15., 9.], [9., 15.]);
+        }
+        Icon::Help => {
+            circle(12., 12., 10.);
+            p.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                "?",
+                egui::FontId::proportional(size * 0.8),
+                color,
+            );
         }
         Icon::Settings => {
             circle(12.0, 12.0, 3.0);

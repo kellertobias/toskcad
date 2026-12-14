@@ -5875,3 +5875,23 @@ No stair cut	Kein Treppenausschnitt
 Unavailable stair	Treppe nicht verfügbar
 Fit below slab	Unter Treppenplatte einpassen
 Trim through stair	Treppe ausschneiden
+Help	Hilfe
+Tool help	Werkzeughilfe
+Close help	Hilfe schließen
+Choose a control for help · Esc to cancel	Bedienelement für Hilfe wählen · Esc zum Abbrechen
+Command example	Befehlsbeispiel
+Viewport	Ansichtsfenster
+Sets the size along the first axis of the sketch plane. Enter a length, check the preview and choose Apply.	Legt die Größe entlang der ersten Achse der Skizzenebene fest. Länge eingeben, Vorschau prüfen und Anwenden wählen.
+Sets the size along the second axis of the sketch plane. Enter a length, check the preview and choose Apply.	Legt die Größe entlang der zweiten Achse der Skizzenebene fest. Länge eingeben, Vorschau prüfen und Anwenden wählen.
+Browse the included projects. Choose an example to open a working copy, then use Save Project As to keep your changes.	Öffnet die mitgelieferten Projekte. Ein Beispiel als Arbeitskopie öffnen und mit Projekt speichern unter sichern.
+Open the application settings to change your language, units and input preferences.	Öffnet die Einstellungen für Sprache, Einheiten und Eingabe.
+Commit the preview to the project. If Apply is unavailable, check the required selections and field messages.	Übernimmt die Vorschau ins Projekt. Ist Anwenden inaktiv, bitte Auswahl und Feldhinweise prüfen.
+Close the current tool and discard its uncommitted changes.	Schließt das Werkzeug und verwirft die noch nicht übernommenen Änderungen.
+Type part of a tool name or command. Use the arrow keys to select a result and press Enter to run it.	Teil eines Werkzeugnamens oder Befehls eingeben, mit den Pfeiltasten auswählen und mit der Eingabetaste starten.
+Click the field to edit this setting. Replace the value, then press Tab to check it before continuing.	In das Feld klicken, Wert ersetzen und vor dem Fortfahren mit der Tabulatortaste prüfen.
+Drag the handle to adjust the value. Use the arrow keys for smaller steps.	Den Regler ziehen. Die Pfeiltasten ändern den Wert in kleinen Schritten.
+Click the box to turn this option on or off. A tick means it is enabled.	Das Kästchen anklicken, um die Option umzuschalten. Ein Häkchen zeigt die aktive Option.
+Choose this option to replace the current choice in this group.	Diese Option ersetzt die bisherige Auswahl in der Gruppe.
+Open the list and choose a value for this setting.	Liste öffnen und einen Wert für diese Einstellung wählen.
+Click an object to select it. Scroll to zoom and use the view controls to change direction.	Ein Objekt zum Auswählen anklicken. Zum Zoomen scrollen und mit den Ansichtsoptionen die Richtung ändern.
+Choose this control in the current workspace. If it is unavailable, check the selection and finish any active edit first.	Dieses Bedienelement im aktuellen Arbeitsbereich wählen. Ist es inaktiv, die Auswahl prüfen und eine laufende Bearbeitung abschließen.
