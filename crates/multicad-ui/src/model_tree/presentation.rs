@@ -145,6 +145,7 @@ fn creator_icon(document: &Document, feature: EntityId) -> Option<Icon> {
         model::EXTRUDE_TYPE => Icon::Extrude,
         model::REVOLVE_TYPE => Icon::Revolve,
         model::WALL_TYPE | model::FENCE_MEMBER_TYPE => Icon::Home,
+        model::STRUCTURAL_TYPE => Icon::Box,
         model::STAIR_TYPE => Icon::Stairs,
         _ => return None,
     })

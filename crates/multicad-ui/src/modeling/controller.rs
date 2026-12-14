@@ -374,7 +374,7 @@ impl ModelToolController {
         if let Ok(aid) = multicad_core::model::read_aid(document, feature) {
             return aid.shape.kind() != multicad_core::model::AidKind::Tab;
         }
-        matches!(document.get(feature).map(|entity|&entity.data),Some(EntityData::Feature{definition,suppressed:false,..}) if matches!(definition.type_id.as_str(),multicad_core::model::EXTRUDE_TYPE|multicad_core::model::PRIMITIVE_TYPE|multicad_core::model::REVOLVE_TYPE|multicad_core::model::BOOLEAN_TYPE|multicad_core::model::WALL_TYPE|multicad_core::model::SLAB_TYPE|multicad_core::model::STAIR_TYPE|multicad_core::model::PANEL_TYPE|multicad_core::model::PANEL_JOINT_CUT_TYPE|multicad_core::model::MACHINING_CUT_TYPE|multicad_core::model::LOOSE_TENON_TYPE|multicad_core::model::MEMBER_TYPE|multicad_core::model::SHEET_TYPE))
+        matches!(document.get(feature).map(|entity|&entity.data),Some(EntityData::Feature{definition,suppressed:false,..}) if matches!(definition.type_id.as_str(),multicad_core::model::EXTRUDE_TYPE|multicad_core::model::PRIMITIVE_TYPE|multicad_core::model::REVOLVE_TYPE|multicad_core::model::BOOLEAN_TYPE|multicad_core::model::WALL_TYPE|multicad_core::model::SLAB_TYPE|multicad_core::model::STAIR_TYPE|multicad_core::model::STRUCTURAL_TYPE|multicad_core::model::PANEL_TYPE|multicad_core::model::PANEL_JOINT_CUT_TYPE|multicad_core::model::MACHINING_CUT_TYPE|multicad_core::model::LOOSE_TENON_TYPE|multicad_core::model::MEMBER_TYPE|multicad_core::model::SHEET_TYPE))
     }
     pub(crate) fn limit_panel_edit_to_placement(&mut self) {
         if let Some(ModelForm::Cabinet(form)) = &mut self.form {
@@ -733,9 +733,10 @@ impl ModelToolController {
                     true,
                 )?))
             }
-            model::SLAB_TYPE | model::STAIR_TYPE => {
+            model::SLAB_TYPE | model::STAIR_TYPE | model::STRUCTURAL_TYPE => {
                 let body = model::read_slab(document, feature)
                     .map(|s| s.output.body)
+                    .or_else(|_| model::read_structural(document, feature).map(|s| s.output.body))
                     .or_else(|_| model::read_stair(document, feature).map(|s| s.output.body))
                     .map_err(|error| error.to_string())?;
                 ModelForm::Architecture(Box::new(super::architecture::ArchitecturePanel::existing(

@@ -207,7 +207,7 @@ fn create_rectangular_and_sketch_pedestals_then_preview_a_short_stair_fit() {
         h.click_label("3D");
     }
     h.click_label("Ground · 0 mm");
-    h.click_label("Floors");
+    h.click_label("Structure");
     h.click_label("Pedestal");
     h.type_into_field("Width", "1000");
     h.type_into_field("Depth", "1400");
@@ -247,7 +247,7 @@ fn create_rectangular_and_sketch_pedestals_then_preview_a_short_stair_fit() {
     assert!(hit(scene, [1805., 0.]).is_none());
     assert!(hit(scene, [1300., 705.]).is_none());
 
-    h.click_label("Floors");
+    h.click_label("Structure");
     h.click_label("Pedestal");
     h.type_into_field("Pedestal height", "360");
     h.click_label("Select sketch outline");

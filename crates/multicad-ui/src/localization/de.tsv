@@ -5820,3 +5820,23 @@ Choose one free edge. Preview follows the complete boundary of the gap.	Eine fre
 G1 and G2 continue the surface across an inner trim. Use G0 for a planar cap.	G1 und G2 setzen die Fläche über einen inneren Ausschnitt fort. Für einen ebenen Abschluss G0 wählen.
 Join as solid	Als Volumenkörper verbinden
 Join requires a closed shell. Leave this off to inspect a separate surface.	Verbinden erfordert eine geschlossene Hülle. Deaktivieren, um eine separate Fläche zu prüfen.
+Beam	Träger
+Column	Stütze
+Base level	Basisebene
+Top level	Obere Ebene
+Project origin	Projektursprung
+Fixed height	Feste Höhe
+Column hatch	Stützenschraffur
+Paper spacing	Abstand auf Papier
+Pick the beam end	Endpunkt des Trägers auswählen
+Pick the beam start	Anfangspunkt des Trägers auswählen
+Pick the column center	Mittelpunkt der Stütze auswählen
+Pick in viewport	In der Ansicht wählen
+Unassigned	Nicht zugewiesen
+Height above the base level	Höhe über der Basisebene
+Section width	Querschnittsbreite
+Section depth	Querschnittstiefe
+Column height	Stützenhöhe
+Usage: beam (pick two endpoints and set the section)	Verwendung: beam (zwei Endpunkte wählen und Querschnitt festlegen)
+Usage: column (pick a center and set the height or top level)	Verwendung: column (Mittelpunkt wählen und Höhe oder obere Ebene festlegen)
+Pick points on the active level or project plane and set the section.	Punkte auf der aktiven Ebene oder Projektebene wählen und den Querschnitt festlegen.

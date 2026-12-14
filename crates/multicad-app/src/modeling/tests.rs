@@ -4109,3 +4109,87 @@ fn surface_bodies_show_beside_parts_with_edges_and_pick_from_either_side() {
         assert_eq!(hit.instance, body);
     }
 }
+
+#[test]
+fn wall_and_intersecting_columns_stay_individually_pickable_in_the_native_scene() {
+    use multicad_core::model::{
+        BodyOutput, ColumnTop, Justification, StructuralKind, StructuralMember, WallDefinition,
+        WallRequest, WallTypeDefinition,
+    };
+    let mut session = Session::new(Document::new("Wall and columns").unwrap()).unwrap();
+    let actor = || Actor::local(Channel::Ui);
+    let (wall_type, prepared) = model::prepare_wall_type(
+        &session,
+        0,
+        actor(),
+        "Wall",
+        &WallTypeDefinition {
+            thickness: length(200.),
+            height: length(2800.),
+            justification: Justification::Center,
+            material: None,
+        },
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    let wall = WallRequest::new(
+        "Partition",
+        WallDefinition {
+            route: None,
+            automatic_slab: false,
+            layer_placement: None,
+            output: BodyOutput {
+                body: EntityId::new(),
+            },
+            wall_type,
+            path: vec![[length(0.), length(0.)], [length(4000.), length(0.)]],
+            closed: false,
+            level: None,
+            base_z: length(0.),
+            thickness: None,
+            height: None,
+            justification: None,
+            openings: vec![],
+            cutouts: vec![],
+        },
+    );
+    let prepared = model::prepare_wall(&session, session.revision(), actor(), &wall).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let mut picks = vec![(wall.body, 500.)];
+    for (x, y) in [(1500., 150.), (2500., 0.)] {
+        let body = EntityId::new();
+        let column = StructuralMember {
+            output: BodyOutput { body },
+            level: None,
+            start: [length(x), length(y)],
+            offset: length(0.),
+            width: length(300.),
+            depth: length(300.),
+            kind: StructuralKind::Column {
+                top: ColumnTop::Height(length(3000.)),
+                hatch: Default::default(),
+            },
+        };
+        let candidate = model::prepare_structural(
+            &session,
+            session.revision(),
+            actor(),
+            None,
+            "Column",
+            &column,
+            None,
+        )
+        .unwrap();
+        session.commit(candidate.prepared).unwrap();
+        picks.push((body, x));
+    }
+    let native = multicad_model::Compiler::default()
+        .compile(session.document(), session.revision())
+        .unwrap();
+    let scene = scene(session.document(), native.snapshot(), 1).unwrap();
+    for (id, x) in picks {
+        let ray = viewport::Ray::new([x, 1000., 1300.], [0., -1., 0.]).unwrap();
+        assert_eq!(scene.pick_face(ray).unwrap().instance, id);
+        assert!(scene.topology_snapshot(id).is_some());
+    }
+}

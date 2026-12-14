@@ -14,6 +14,7 @@ mod level_placement;
 mod linked;
 mod pedestal;
 mod stair_placement;
+mod structural;
 mod visual;
 #[cfg(test)]
 mod visual_tests;
@@ -36,6 +37,8 @@ pub enum ArchitectureKind {
     Level,
     Slab,
     Pedestal,
+    Beam,
+    Column,
     Stair,
     Envelope,
     Guide,
@@ -48,6 +51,8 @@ impl ArchitectureKind {
             Self::Level => "Level",
             Self::Slab => "Floor slab",
             Self::Pedestal => "Pedestal",
+            Self::Beam => "Beam",
+            Self::Column => "Column",
             Self::Stair => "Stair",
             Self::Envelope => "Service envelope",
             Self::Guide => "Drawing guide",
@@ -125,6 +130,12 @@ pub(super) fn room_boundary(
 /// The typed intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
 pub enum ArchitectureCommand {
+    Structural {
+        edit: Option<EntityId>,
+        name: String,
+        member: model::StructuralMember,
+        material: Option<EntityId>,
+    },
     Plant(super::plant::PlantCommand),
     Equipment(super::equipment::EquipmentCommand),
     Level {
@@ -164,6 +175,14 @@ impl ArchitectureCommand {
             outputs: vec![],
         };
         match self {
+            Self::Structural {
+                edit,
+                name,
+                member,
+                material,
+            } => {
+                model::prepare_structural(session, revision, actor, *edit, name, member, *material)
+            }
             Self::Plant(command) => return command.prepare(session, actor),
             Self::Equipment(command) => return command.prepare(session, actor),
             Self::Level {
@@ -249,7 +268,9 @@ impl ArchitectureCommand {
     /// source entities, not features, so they run as ordinary transactions.
     pub fn edit_id(&self) -> Option<EntityId> {
         match self {
-            Self::Slab { edit, .. } | Self::Stair { edit, .. } => *edit,
+            Self::Structural { edit, .. } | Self::Slab { edit, .. } | Self::Stair { edit, .. } => {
+                *edit
+            }
             Self::Level { .. }
             | Self::Envelope { .. }
             | Self::Guide { .. }
@@ -261,6 +282,7 @@ impl ArchitectureCommand {
 
 pub(super) struct ArchitecturePanel {
     stamp: FormStamp,
+    member: Option<structural::Fields>,
     kind: ArchitectureKind,
     plant: Option<super::plant::PlantPanel>,
     equipment: super::equipment::EquipmentPanel,
@@ -391,6 +413,7 @@ impl ArchitecturePanel {
         let level = model::levels(document).next().map(|e| e.id);
         Ok(Self {
             stamp: FormStamp::new(),
+            member: structural::Fields::new(kind)?,
             plant: None,
             equipment: super::equipment::EquipmentPanel::new(document),
             kind,
@@ -446,6 +469,21 @@ impl ArchitecturePanel {
     }
     /// Reopen an applied slab, pedestal or stair feature for editing.
     pub fn existing(document: &Document, feature: EntityId, name: String) -> Result<Self, String> {
+        if let Ok(member) = model::read_structural(document, feature) {
+            let mut panel = Self::new(
+                document,
+                name,
+                match member.kind {
+                    model::StructuralKind::Beam { .. } => ArchitectureKind::Beam,
+                    model::StructuralKind::Column { .. } => ArchitectureKind::Column,
+                },
+            )?;
+            panel.feature = Some(feature);
+            panel.body = member.output.body;
+            panel.level = member.level;
+            panel.member = Some(structural::Fields::existing(document, &member)?);
+            return Ok(panel);
+        }
         if let Ok(slab) = model::read_slab(document, feature) {
             if !slab.room_walls.is_empty() {
                 return Err("Edit the boundary walls to change this automatic slab".into());
@@ -622,7 +660,9 @@ impl ArchitecturePanel {
     pub fn outlines(&self) -> bool {
         matches!(
             self.kind,
-            ArchitectureKind::Slab
+            ArchitectureKind::Beam
+                | ArchitectureKind::Column
+                | ArchitectureKind::Slab
                 | ArchitectureKind::Pedestal
                 | ArchitectureKind::Plant
                 | ArchitectureKind::Equipment
@@ -631,7 +671,7 @@ impl ArchitecturePanel {
     }
     /// Draw and edit the outline on the plan; returns whether inputs changed.
     pub(super) fn outline_key(&mut self, key: super::outline::OutlineKey) -> Option<bool> {
-        if !self.outlines() {
+        if !self.outlines() || self.member.is_some() {
             return None;
         }
         let changed = if self.kind == ArchitectureKind::Pedestal && !self.pedestal.draws_outline() {
@@ -718,6 +758,18 @@ impl ArchitecturePanel {
         }
         if self.kind == ArchitectureKind::Stair {
             return self.stair_viewport(document, revision, parameters, view);
+        }
+        if let Some(fields) = &mut self.member {
+            let z = self
+                .level
+                .and_then(|id| model::resolve_level(document, parameters, id).ok())
+                .map_or(0., |l| l.elevation_mm);
+            let changed = fields.viewport(document, parameters, z, view);
+            if changed {
+                self.stamp.changed();
+                self.error = None;
+            }
+            return changed;
         }
         if self.kind == ArchitectureKind::Equipment {
             let changed = self.equipment.viewport(document, view);
@@ -942,6 +994,15 @@ impl ArchitecturePanel {
         }
         let name = self.name.clone();
         Ok(match self.kind {
+            ArchitectureKind::Beam | ArchitectureKind::Column => {
+                let fields = self.member.as_ref().ok_or("Missing building member")?;
+                ArchitectureCommand::Structural {
+                    edit: self.feature,
+                    name,
+                    member: fields.member(document, self.body, self.level)?,
+                    material: fields.material,
+                }
+            }
             ArchitectureKind::Plant | ArchitectureKind::Equipment => unreachable!("handled above"),
             ArchitectureKind::Level => {
                 let value = self.level_definition(document)?;
@@ -1152,6 +1213,11 @@ impl ArchitecturePanel {
                             .flatten()
                     });
                     changed |= self.show_copy_exterior_offer(ui, document, &parameters, source);
+                }
+            }
+            ArchitectureKind::Beam | ArchitectureKind::Column => {
+                if let Some(fields) = &mut self.member {
+                    changed |= fields.show(ui, document, &levels, &mut self.level);
                 }
             }
             ArchitectureKind::Slab => changed |= self.show_slab(ui, document, &levels),

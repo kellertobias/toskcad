@@ -2295,7 +2295,7 @@ fn architecture_new_walls_and_pedestal_follow_the_active_level_after_saving_and_
     assert_eq!(find_wall(&h, upper), (upper_wall, upper_source.clone()));
 
     select_level(&mut h, "Upper · 4200 mm", upper, 4200.);
-    h.click_label("Floors");
+    h.click_label("Structure");
     h.click_label("Pedestal");
     preview_and_apply(&mut h);
     let saved_document = h.app.current().session.document().clone();
@@ -2548,8 +2548,14 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
         for (tool, group, field) in [
             (ModelingTool::Level, None, "Floor-to-floor height"),
             (ModelingTool::Stair, None, "From level"),
-            (ModelingTool::Slab, Some("Floors"), "Slab outline"),
-            (ModelingTool::Pedestal, Some("Floors"), "Pedestal height"),
+            (ModelingTool::Slab, Some("Structure"), "Slab outline"),
+            (ModelingTool::Pedestal, Some("Structure"), "Pedestal height"),
+            (ModelingTool::Beam, Some("Structure"), "Pick the beam start"),
+            (
+                ModelingTool::Column,
+                Some("Structure"),
+                "Pick the column center",
+            ),
             (
                 ModelingTool::DrawingGuide,
                 Some("Guides & clearances"),

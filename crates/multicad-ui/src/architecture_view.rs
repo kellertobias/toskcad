@@ -156,6 +156,8 @@ impl Levels {
                         },
                     )
                 }),
+                model::STRUCTURAL_TYPE => model::read_structural(document, entity.id)
+                    .map(|s| (s.output.body, s.level, s.kind.label())),
                 model::STAIR_TYPE => model::read_stair(document, entity.id)
                     .map(|stair| (stair.output.body, Some(stair.level), "Stair")),
                 equipment::ATTACHMENT_TYPE => equipment::read_attachment(document, entity.id)

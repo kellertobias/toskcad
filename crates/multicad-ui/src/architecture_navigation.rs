@@ -278,7 +278,11 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
             Group {
                 label: "Layout",
                 entries: vec![
-                    menu("Floors", Icon::Thickness, vec!["floor-slab", "pedestal"]),
+                    menu(
+                        "Structure",
+                        Icon::Box,
+                        vec!["floor-slab", "pedestal", "beam", "column"],
+                    ),
                     menu(
                         "Guides & clearances",
                         Icon::Page,
@@ -415,8 +419,8 @@ mod tests {
             ]
         );
         assert!(matches!(&root[1].entries[..],
-            [Entry::Menu { tools: floors, .. }, Entry::Menu { tools: planning, .. }]
-            if floors == &["floor-slab", "pedestal"] && planning == &["drawing-guide", "service-envelope"]
+            [Entry::Menu { tools: members, .. }, Entry::Menu { tools: planning, .. }]
+            if members == &["floor-slab", "pedestal","beam","column"] && planning == &["drawing-guide", "service-envelope"]
         ));
         let placement: Vec<_> = root[2]
             .entries
@@ -514,6 +518,8 @@ mod tests {
             ("levels", ModelingTool::Level),
             ("slab", ModelingTool::Slab),
             ("pedestal", ModelingTool::Pedestal),
+            ("beam", ModelingTool::Beam),
+            ("column", ModelingTool::Column),
             ("envelope", ModelingTool::ServiceEnvelope),
             ("drawing-guide", ModelingTool::DrawingGuide),
         ] {
