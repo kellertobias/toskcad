@@ -261,7 +261,13 @@ fn extrude_surface_normal_picks_the_side_previews_and_edits_on_the_same_part() {
     h.app
         .invoke(Command::Modeling(ModelingTool::Extrude), &[], Channel::Ui)
         .unwrap();
-    h.frame(vec![]);
+    // Distance is drawn even while profile evaluation is pending. The
+    // cylinder picker is disabled until the extrude has a profile.
+    let ready = |app: &Application| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    };
+    h.until("the selected rectangle's extrusion preview", ready);
     assert!(h.texts().iter().any(|label| label == "Distance"));
     h.click_label("Surface Normal");
     h.click_label("Pick cylinder side");
@@ -295,10 +301,6 @@ fn extrude_surface_normal_picks_the_side_previews_and_edits_on_the_same_part() {
     );
     h.type_into_field("Axial offset", "3");
     h.type_into_field("Around cylinder", "32");
-    let ready = |app: &Application| {
-        let p = app.current();
-        p.sketch.model_can_apply(&p.session, &p.resources)
-    };
     h.until("a raised surface preview", ready);
     assert_eq!(h.revision(), 0);
     h.type_into_field_and_enter("Signed depth", "2");
