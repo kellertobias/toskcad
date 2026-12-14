@@ -117,6 +117,7 @@ mod rounded_thread_body;
 mod rounded_thread_bore_body;
 mod rust_compound;
 mod surface_body;
+mod surface_patch;
 pub use surface_body::{StepModel, Surface, step_model_text};
 mod surface_split;
 pub use surface_split::{

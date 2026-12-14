@@ -2,6 +2,8 @@
 //! A native evaluator must additionally validate solved profiles and solids
 //! before presenting an Apply-capable modeling preview.
 mod advanced;
+mod patch;
+pub use patch::*;
 mod alignment;
 mod assembly;
 mod boolean;

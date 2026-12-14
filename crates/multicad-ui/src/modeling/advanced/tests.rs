@@ -61,6 +61,7 @@ fn source() -> (Session, Arc<Scene>, EntityId, Vec<GeometryIntent>) {
 fn request(command: AdvancedCommand) -> model::AdvancedRequest {
     match command {
         AdvancedCommand::Create(r) | AdvancedCommand::Edit(r) => r,
+        AdvancedCommand::Patch(..) => panic!("unexpected patch"),
     }
 }
 fn section(document: Document, name: &str) -> (Document, ProfileSource, EntityId) {
@@ -347,4 +348,63 @@ fn loft_endpoint_picks_are_independent_and_intermediate_seams_follow_the_order()
             seam_end
         ]
     );
+}
+
+#[test]
+fn patch_from_selected_sheet_previews_a_separate_surface() {
+    let (mut session, _, _, _) = source();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("open.step");
+    let step = multicad_kernel::surface_fixtures::cylinder_sheet_step(
+        [0.; 3],
+        [0., 0., 1.],
+        [1., 0., 0.],
+        5.,
+        None,
+        [0., 12.],
+        true,
+    )
+    .unwrap();
+    std::fs::write(&path, step).unwrap();
+    let file = multicad_model::imports::read_step_file_with_backend(
+        &path,
+        multicad_model::GeometryBackend::Rust,
+    )
+    .unwrap();
+    let actor = || Actor::local(Channel::Ui);
+    let imported =
+        model::imports::prepare_step_import(&session, session.revision(), actor(), &file).unwrap();
+    let surface = imported.surfaces[0];
+    session.commit(imported.model.prepared).unwrap();
+    let doc = session.document();
+    let model = Compiler::default()
+        .compile(doc, session.revision())
+        .unwrap();
+    let scene = native_fixture::scene(doc, model.snapshot(), 1).unwrap();
+    let panel = AdvancedPanel::new(
+        doc,
+        session.revision(),
+        Some(&scene),
+        AdvancedKind::Loft,
+        AdvancedSelection {
+            body: Some(surface),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(panel.label(), "Patch");
+    assert!(!panel.loft_sections_missing());
+    let command = panel.request(doc, true).unwrap();
+    let AdvancedCommand::Patch(id, source) = &command else {
+        panic!("expected a patch")
+    };
+    assert_eq!(source.surface, surface);
+    assert_eq!(source.body, None);
+    let p = command.prepare(&session, actor()).unwrap();
+    let preview = Compiler::default()
+        .compile(p.prepared.document(), session.revision())
+        .unwrap();
+    assert!(preview.surface(*id).is_some());
+    assert_eq!(preview.surfaces().len(), 2);
+    assert!(doc.get(*id).is_none());
 }

@@ -5,6 +5,7 @@ use multicad_core::document::Document;
 use std::collections::BTreeSet;
 pub(super) enum SceneProof {
     Create,
+    Patch(EntityId),
     ModeledFence {
         run: EntityId,
         assembly: EntityId,
@@ -31,6 +32,14 @@ pub(super) enum SceneProof {
     },
 }
 impl SceneProof {
+    pub fn advanced(command: &crate::modeling::AdvancedCommand) -> Self {
+        match command {
+            crate::modeling::AdvancedCommand::Patch(id, source) if source.body.is_none() => {
+                Self::Patch(*id)
+            }
+            _ => Self::Create,
+        }
+    }
     pub fn edited(
         mut producers: Vec<CreatedBody>,
         restored: &[multicad_core::model::BodyInput],
@@ -241,6 +250,11 @@ impl SceneProof {
                     return Err(
                         "The stock layout requires the original native panel in the preview".into(),
                     );
+                }
+            }
+            Self::Patch(id) => {
+                if !nonempty(scene, *id) || model::read_patch(document, *id).is_err() {
+                    return Err("The native preview did not produce the patch surface".into());
                 }
             }
             Self::Create => {

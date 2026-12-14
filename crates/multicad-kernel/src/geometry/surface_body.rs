@@ -136,7 +136,11 @@ fn roles(sheet: &brep::Sheet) -> [Vec<String>; 3] {
 }
 
 impl Surface {
-    fn from_sheet(sheet: brep::Sheet, feature: EntityId, policy: GeometryPolicy) -> Self {
+    pub(super) fn from_sheet(
+        sheet: brep::Sheet,
+        feature: EntityId,
+        policy: GeometryPolicy,
+    ) -> Self {
         let roles = Rc::new(roles(&sheet));
         Self {
             sheet: Rc::new(sheet),

@@ -2841,6 +2841,7 @@ impl ModelToolController {
                         pair: command.pair(),
                         occurrence: command.occurrence(),
                     },
+                    ModelRequest::Advanced(command) => SceneProof::advanced(command),
                     _ => SceneProof::Create,
                 };
                 (prepared, proof)
@@ -3090,6 +3091,7 @@ impl ModelToolController {
                         };
                         SceneProof::PanelingAttachment { source }
                     }
+                    ModelRequest::Advanced(command) => SceneProof::advanced(command),
                     _ => SceneProof::Create,
                 };
                 self.publish_prepared(

@@ -7,6 +7,7 @@ use multicad_core::{
 pub enum AdvancedCommand {
     Create(AdvancedRequest),
     Edit(AdvancedRequest),
+    Patch(EntityId, model::PatchDefinition),
 }
 impl AdvancedCommand {
     pub(crate) fn edit_id(&self) -> Option<EntityId> {
@@ -17,6 +18,9 @@ impl AdvancedCommand {
     }
     pub(crate) fn prepare(&self, session: &Session, actor: Actor) -> Result<ModelPrepared, String> {
         match self {
+            Self::Patch(id, source) => {
+                model::prepare_patch(session, session.revision(), actor, *id, source)
+            }
             Self::Create(request) => {
                 model::prepare_advanced(session, session.revision(), actor, request)
             }

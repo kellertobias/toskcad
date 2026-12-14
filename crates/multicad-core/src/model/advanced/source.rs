@@ -30,6 +30,7 @@ impl LoftControls {
     }
 }
 
+pub const LOFT_CONTROLS_CAPABILITY: &str = "model.loft_controls.1";
 pub const ADVANCED_TYPE: &str = "model.advanced";
 pub const ADVANCED_SCHEMA: u32 = 1;
 pub const ADVANCED_CAPABILITY: &str = "model.advanced.1";

@@ -676,6 +676,12 @@ pub fn read_extrude(
     Ok(source)
 }
 pub(crate) fn validate(document: &Document) -> Result<(), DocumentError> {
+    for e in document.entities() {
+        if matches!(&e.data, EntityData::Extension{definition,..} if definition.type_id==super::PATCH_TYPE)
+        {
+            super::read_patch(document, e.id)?;
+        }
+    }
     super::extrude_group::validate_document(document)?;
     super::placement::validate_document(document)?;
     super::assembly::validate_document(document)?;
@@ -733,6 +739,9 @@ pub(crate) fn validate(document: &Document) -> Result<(), DocumentError> {
                     } else {
                         super::read_split(document, entity.id)?;
                     }
+                }
+                super::PATCH_TYPE => {
+                    super::read_patch(document, entity.id)?;
                 }
                 super::SURFACE_SPLIT_TYPE => {
                     super::read_surface_split(document, entity.id)?;
@@ -893,6 +902,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::BOOLEAN_TYPE,
                     super::SPLIT_TYPE,
                     super::SURFACE_SPLIT_TYPE,
+                    super::PATCH_TYPE,
                     super::TRANSFORM_TYPE,
                     super::RESHAPE_TYPE,
                     super::SCALE_TYPE,
@@ -963,6 +973,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::HARDWARE_PATTERN_KIND,
                     super::imports::STEP_SOURCE_KIND,
                     super::imports::STEP_SURFACE_KIND,
+                    super::PATCH_TYPE,
                     super::PROCESS_KIND,
                     super::RENDER_SCENE_KIND,
                     super::CONNECTION_KIND,
@@ -1007,6 +1018,11 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
             _ => None,
         })
         .collect();
+    if saved_feature_matches(document, |type_id, data| {
+        type_id == super::ADVANCED_TYPE && data.get("loft").is_some()
+    }) {
+        capabilities.insert(super::LOFT_CONTROLS_CAPABILITY.into());
+    }
     if saved_feature_matches(document, |type_id, data| {
         type_id == super::STAIR_TYPE
             && data

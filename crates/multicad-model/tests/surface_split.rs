@@ -344,3 +344,89 @@ fn requests_are_checked_before_any_change() {
     assert!(model::prepare_surface_split(&f.session, revision + 1, actor(), &stale).is_err());
     assert_eq!(f.session.revision(), revision);
 }
+
+#[test]
+fn patch_rim_is_an_inspectable_sheet_and_cannot_join_a_second_opening() {
+    let step = cylinder_sheet_step(
+        [0.; 3],
+        [0., 0., 1.],
+        [1., 0., 0.],
+        5.,
+        None,
+        [0., 12.],
+        true,
+    )
+    .unwrap();
+    let mut f = fixture(&step);
+    let surface = f.surfaces[0];
+    let model = compile(&f.session).unwrap();
+    let shape = &model.snapshot().surface_shapes[&surface];
+    let seed = shape
+        .topology
+        .elements
+        .iter()
+        .find(|e| {
+            e.key.kind == multicad_core::references::TopologyKind::Edge
+                && shape.border_edges.contains(&e.key.ordinal)
+        })
+        .unwrap();
+    let edge = seed
+        .origins
+        .difference(&seed.boundary)
+        .next()
+        .unwrap()
+        .role
+        .clone();
+    let id = EntityId::new();
+    let patch = model::PatchDefinition {
+        surface,
+        edge,
+        continuity: model::Continuity::G0,
+        body: None,
+    };
+    let original = f.session.document().clone();
+    for (continuity, body) in [
+        (model::Continuity::G2, None),
+        (model::Continuity::G0, Some(EntityId::new())),
+    ] {
+        let invalid = model::PatchDefinition {
+            body,
+            continuity,
+            ..patch.clone()
+        };
+        let prepared =
+            model::prepare_patch(&f.session, f.session.revision(), actor(), id, &invalid).unwrap();
+        assert!(
+            Compiler::default()
+                .compile(prepared.prepared.document(), f.session.revision())
+                .is_err()
+        );
+        assert_eq!(f.session.document(), &original);
+    }
+    let prepared =
+        model::prepare_patch(&f.session, f.session.revision(), actor(), id, &patch).unwrap();
+    f.session.commit(prepared.prepared).unwrap();
+    near(
+        compile(&f.session).unwrap().surface(id).unwrap().area_mm2(),
+        25. * PI,
+    );
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(f.session.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let saved = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let reopened = Session::new(saved.project.document).unwrap();
+    assert_eq!(model::read_patch(reopened.document(), id).unwrap(), patch);
+    near(
+        compile(&reopened).unwrap().surface(id).unwrap().area_mm2(),
+        25. * PI,
+    );
+}

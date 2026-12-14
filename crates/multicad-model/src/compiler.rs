@@ -2262,6 +2262,23 @@ impl Compiler {
                     );
                     solid
                 }
+                (model::PATCH_TYPE, 1) => {
+                    let patch = model::read_patch(document, id).map_err(|e| error(Some(id), e))?;
+                    if step_surfaces.is_none() {
+                        step_surfaces = Some(crate::imports::build_step_surfaces(
+                            document,
+                            context.parameters(),
+                            self.policy,
+                        )?);
+                    }
+                    let (_, sheet) = step_surfaces
+                        .as_ref()
+                        .and_then(|s| s.get(&patch.surface))
+                        .ok_or_else(|| error(Some(id), "Patch source surface is missing"))?;
+                    sheet
+                        .patch_join(&patch, id, self.policy)
+                        .map_err(|e| error(Some(id), e))?
+                }
                 (model::SURFACE_SPLIT_TYPE, model::SURFACE_SPLIT_SCHEMA) => {
                     let source =
                         model::read_surface_split(document, id).map_err(|e| error(Some(id), e))?;

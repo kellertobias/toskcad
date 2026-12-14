@@ -320,6 +320,14 @@ impl SketchEditor {
                     Some(EntityData::Part { .. })
                 )
             });
+        let body = body.or_else(|| {
+            (kind == AdvancedKind::Loft && self.tree_selection.len() == 1)
+                .then(|| *self.tree_selection.first().unwrap())
+                .filter(|id| {
+                    multicad_core::model::imports::read_step_surface(session.document(), *id)
+                        .is_ok()
+                })
+        });
         let profile = self
             .selected_profiles(session.document(), session.revision())
             .ok()

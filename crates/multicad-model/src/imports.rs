@@ -260,6 +260,21 @@ pub fn build_step_surfaces(
         };
         built.insert(id, (body.source, placed));
     }
+    for e in document.entities() {
+        if !matches!(&e.data,multicad_core::document::EntityData::Extension{definition,..} if definition.type_id==multicad_core::model::PATCH_TYPE)
+        {
+            continue;
+        }
+        let source =
+            multicad_core::model::read_patch(document, e.id).map_err(|c| error(Some(e.id), c))?;
+        let (_, surface) = built
+            .get(&source.surface)
+            .ok_or_else(|| error(Some(e.id), "Missing patch source"))?;
+        let patch = surface
+            .patch_surface(&source, e.id, policy)
+            .map_err(|c| error(Some(e.id), c))?;
+        built.insert(e.id, (source.surface, patch));
+    }
     Ok(built)
 }
 

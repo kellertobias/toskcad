@@ -5814,3 +5814,9 @@ Start continuity	Stetigkeit am Anfang
 End continuity	Stetigkeit am Ende
 Choose a polyline through corresponding corners in section order.	Einen Linienzug durch die entsprechenden Ecken in Profilreihenfolge wählen.
 Use profile centers for planar sections or cylinder axes for a curved connection.	Profilmittelpunkte für ebene Querschnitte oder Zylinderachsen für eine gekrümmte Verbindung verwenden.
+Patch	Fläche füllen
+Choose a boundary edge	Randkante auswählen
+Choose one free edge. Preview follows the complete boundary of the gap.	Eine freie Kante wählen. Die Vorschau folgt dem gesamten Rand der Lücke.
+G1 and G2 continue the surface across an inner trim. Use G0 for a planar cap.	G1 und G2 setzen die Fläche über einen inneren Ausschnitt fort. Für einen ebenen Abschluss G0 wählen.
+Join as solid	Als Volumenkörper verbinden
+Join requires a closed shell. Leave this off to inspect a separate surface.	Verbinden erfordert eine geschlossene Hülle. Deaktivieren, um eine separate Fläche zu prüfen.

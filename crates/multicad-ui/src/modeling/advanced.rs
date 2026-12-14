@@ -3,6 +3,7 @@ mod command;
 mod fields;
 mod inputs;
 mod loft;
+mod patch;
 use super::{
     FormStamp, PreviewState,
     dimension::DimensionField,
@@ -84,6 +85,7 @@ pub(super) struct AdvancedPanel {
     inputs: inputs::Inputs,
     loft: Option<loft::Sections>,
     picking_available: bool,
+    patch: patch::Patch,
 }
 impl AdvancedPanel {
     pub fn new(
@@ -122,6 +124,11 @@ impl AdvancedPanel {
         if let (Some(scene), Some(input)) = (scene, panel.request.input.as_ref()) {
             validate_faces(scene, input, &panel.request.faces)?;
         }
+        if kind == AdvancedKind::Loft
+            && let Some(scene) = scene
+        {
+            panel.patch = patch::Patch::from_scene(document, scene, selection.body);
+        }
         panel.picking_available = scene.is_some();
         Ok(panel)
     }
@@ -159,10 +166,15 @@ impl AdvancedPanel {
             editing,
             stamp: FormStamp::new(),
             picking_available: false,
+            patch: Default::default(),
         })
     }
     pub fn label(&self) -> &'static str {
-        self.kind.label()
+        if self.patch.active {
+            "Patch"
+        } else {
+            self.kind.label()
+        }
     }
     pub fn stamp(&self) -> FormStamp {
         self.stamp
@@ -206,9 +218,11 @@ impl AdvancedPanel {
         self.inputs.set_context(profiles, paths);
     }
     pub(super) fn loft_sections_missing(&self) -> bool {
-        self.loft
-            .as_ref()
-            .is_some_and(loft::Sections::missing_endpoints)
+        !self.patch.active
+            && self
+                .loft
+                .as_ref()
+                .is_some_and(loft::Sections::missing_endpoints)
     }
     pub fn loft_profile_picking(&self) -> bool {
         self.loft_profile_pick_revision().is_some()
@@ -240,6 +254,9 @@ impl AdvancedPanel {
     pub fn request(&self, document: &Document, enabled: bool) -> Result<AdvancedCommand, String> {
         if !enabled {
             return Err("The native modeling preview provider is unavailable".into());
+        }
+        if self.patch.active {
+            return self.patch.command(&self.request);
         }
         let mut request = self.request.clone();
         request.parameters = self.fields.resolve(document)?;
@@ -291,63 +308,74 @@ impl AdvancedPanel {
             );
             ui.small(crate::localization::text("Part definition · linked Instances follow this feature. A new preview rebuilds downstream geometry."));
         }
-        let mut changed = false;
-        if self.input().is_none() && !self.editing {
-            let caption = ui.label(crate::localization::text("New Part name"));
-            changed |= ui
+        let mut changed = self.patch.switch(ui);
+        if changed {
+            self.cancel_loft_profile_pick();
+        }
+        if self.patch.active {
+            changed |= self.patch.show(ui);
+        } else {
+            if self.input().is_none() && !self.editing {
+                let caption = ui.label(crate::localization::text("New Part name"));
+                changed |= ui
                 .text_edit_singleline(&mut self.request.name)
                 .labelled_by(caption.id)
                 .on_hover_text(crate::localization::text(
                     "Name of the new native Part; output identities remain fixed across Preview",
                 ))
                 .changed();
-        }
-        changed |= self.fields.show(ui);
-        if let Some(loft) = &mut self.loft {
-            changed |= loft.show(ui, document, self.inputs.choices());
-            changed |= self
-                .inputs
-                .loft_controls(ui, document, &mut self.request.loft);
-        } else if self.kind == AdvancedKind::Sweep {
-            changed |= self.inputs.show(ui, document);
-        }
-        if self.kind.face_tool() {
-            ui.separator();
-            ui.label(crate::localization::localized_format!(
-                "{} captured source face(s)",
-                "Erfasste Quellflächen: {}",
-                self.request.faces.len()
-            ));
-            if self.picking() {
-                ui.small(crate::localization::text(
-                    "Click faces to preview. Shift adds or removes faces.",
+            }
+            changed |= self.fields.show(ui);
+            if let Some(loft) = &mut self.loft {
+                changed |= loft.show(ui, document, self.inputs.choices());
+                changed |= self
+                    .inputs
+                    .loft_controls(ui, document, &mut self.request.loft);
+            } else if self.kind == AdvancedKind::Sweep {
+                changed |= self.inputs.show(ui, document);
+            }
+            if self.kind.face_tool() {
+                ui.separator();
+                ui.label(crate::localization::localized_format!(
+                    "{} captured source face(s)",
+                    "Erfasste Quellflächen: {}",
+                    self.request.faces.len()
                 ));
-            }
-            let mut remove = None;
-            for (index, capture) in self.request.faces.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.label(crate::localization::localized_format!(
-                        "Face {}",
-                        "Fläche {}",
-                        index + 1
-                    ))
-                    .on_hover_text(crate::localization::localized_format!(
-                        "Persistent capture {}",
-                        "Dauerhaft erfasste Referenz {}",
-                        capture.id
+                if self.picking() {
+                    ui.small(crate::localization::text(
+                        "Click faces to preview. Shift adds or removes faces.",
                     ));
-                    if ui
-                        .small_button(crate::localization::text("Remove"))
-                        .on_hover_text(crate::localization::text("Remove this local face capture"))
-                        .clicked()
-                    {
-                        remove = Some(index);
-                    }
-                });
-            }
-            if let Some(index) = remove {
-                self.request.faces.remove(index);
-                changed = true;
+                }
+                let mut remove = None;
+                for (index, capture) in self.request.faces.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(crate::localization::localized_format!(
+                            "Face {}",
+                            "Fläche {}",
+                            index + 1
+                        ))
+                        .on_hover_text(
+                            crate::localization::localized_format!(
+                                "Persistent capture {}",
+                                "Dauerhaft erfasste Referenz {}",
+                                capture.id
+                            ),
+                        );
+                        if ui
+                            .small_button(crate::localization::text("Remove"))
+                            .on_hover_text(crate::localization::text(
+                                "Remove this local face capture",
+                            ))
+                            .clicked()
+                        {
+                            remove = Some(index);
+                        }
+                    });
+                }
+                if let Some(index) = remove {
+                    self.request.faces.remove(index);
+                    changed = true;
+                }
             }
         }
         let validation = self.request(document, enabled);
