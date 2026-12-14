@@ -156,6 +156,8 @@ impl Levels {
                         },
                     )
                 }),
+                model::ROOF_TYPE => model::read_roof(document, entity.id)
+                    .map(|r| (r.output.body, Some(r.level), "Roof")),
                 model::STRUCTURAL_TYPE => model::read_structural(document, entity.id)
                     .map(|s| (s.output.body, s.level, s.kind.label())),
                 model::STAIR_TYPE => model::read_stair(document, entity.id)

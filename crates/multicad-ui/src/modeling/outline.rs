@@ -32,12 +32,18 @@ pub(super) enum OutlineKind {
     WallPath,
     FencePath,
     SlabOutline,
+    RoofOutline,
+}
+impl OutlineKind {
+    fn always_closed(self) -> bool {
+        matches!(self, Self::RoofOutline | Self::SlabOutline)
+    }
 }
 fn corner_limit(kind: OutlineKind) -> usize {
     match kind {
         OutlineKind::WallPath => model::MAX_WALL_POINTS,
         OutlineKind::FencePath => model::MAX_FENCE_PATH_POINTS,
-        OutlineKind::SlabOutline => model::MAX_SLAB_POINTS,
+        OutlineKind::RoofOutline | OutlineKind::SlabOutline => model::MAX_SLAB_POINTS,
     }
 }
 
@@ -197,7 +203,7 @@ pub(super) fn diagnose(points: &[[f64; 2]], closed: bool, kind: OutlineKind) -> 
         }];
     }
     let needed = match kind {
-        OutlineKind::SlabOutline => 3,
+        OutlineKind::RoofOutline | OutlineKind::SlabOutline => 3,
         OutlineKind::WallPath | OutlineKind::FencePath if closed => 3,
         OutlineKind::WallPath | OutlineKind::FencePath => 2,
     };
@@ -207,6 +213,7 @@ pub(super) fn diagnose(points: &[[f64; 2]], closed: bool, kind: OutlineKind) -> 
                 "{} needs at least {needed} corners; draw or add {} more",
                 match kind {
                     OutlineKind::SlabOutline => "A slab outline",
+                    OutlineKind::RoofOutline => "A roof outline",
                     OutlineKind::WallPath if closed => "A closed room",
                     OutlineKind::WallPath => "A wall path",
                     OutlineKind::FencePath => "A fence run",
@@ -218,7 +225,7 @@ pub(super) fn diagnose(points: &[[f64; 2]], closed: bool, kind: OutlineKind) -> 
         });
         return issues;
     }
-    let count = segment_count(n, closed || kind == OutlineKind::SlabOutline);
+    let count = segment_count(n, closed || kind.always_closed());
     let seg = |i: usize| (points[i], points[(i + 1) % n]);
     for i in 0..count {
         let (a, b) = seg(i);
@@ -274,7 +281,7 @@ pub(super) fn diagnose(points: &[[f64; 2]], closed: bool, kind: OutlineKind) -> 
             }
         }
     }
-    if (closed || kind == OutlineKind::SlabOutline) && issues.is_empty() {
+    if (closed || kind.always_closed()) && issues.is_empty() {
         let area: f64 = (0..n).map(|i| cross(points[i], points[(i + 1) % n])).sum();
         if area.abs() / 2. < 1. {
             issues.push(OutlineIssue {
@@ -395,7 +402,7 @@ impl OutlineEditor {
             corners,
             ids: (0..points.len()).map(|_| EntityId::new()).collect(),
             source: None,
-            closed: closed || kind == OutlineKind::SlabOutline,
+            closed: closed || kind.always_closed(),
             mode: Mode::Idle,
             before: None,
             selected: None,
@@ -538,7 +545,7 @@ impl OutlineEditor {
     }
     /// Replace every corner with literal millimeters.
     pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
-        let closed = closed || self.kind == OutlineKind::SlabOutline;
+        let closed = closed || self.kind.always_closed();
         if let Some(issue) = diagnose(points, closed, self.kind).first() {
             return Err(issue.message.clone());
         }
@@ -558,7 +565,7 @@ impl OutlineEditor {
         }
         self.corners = points.iter().map(|p| [mm(p[0]), mm(p[1])]).collect();
         self.ids = (0..points.len()).map(|_| EntityId::new()).collect();
-        self.closed = closed || self.kind == OutlineKind::SlabOutline;
+        self.closed = closed || self.kind.always_closed();
         self.selected = None;
     }
     /// Replace the corners with authored dimensions (for example a wall path
@@ -614,7 +621,7 @@ impl OutlineEditor {
     /// restores the previous corners instead of leaving a partial path.
     pub fn finish(&mut self) {
         if self.mode == Mode::Drawing
-            && self.kind != OutlineKind::SlabOutline
+            && !self.kind.always_closed()
             && !self.closed
             && self.corners.len() < 2
         {
@@ -623,7 +630,7 @@ impl OutlineEditor {
                 Some("A path needs at least two corners; the previous path is kept".into());
             return;
         }
-        if self.mode == Mode::Drawing && self.kind == OutlineKind::SlabOutline {
+        if self.mode == Mode::Drawing && self.kind.always_closed() {
             self.closed = true;
         }
         self.mode = Mode::Idle;
@@ -1116,6 +1123,7 @@ impl OutlineEditor {
             OutlineKind::WallPath => "Wall path",
             OutlineKind::FencePath => "Fence path",
             OutlineKind::SlabOutline => "Slab outline",
+            OutlineKind::RoofOutline => "Roof outline",
         });
         ui.horizontal_wrapped(|ui| match self.mode {
             Mode::Idle => {
@@ -1378,7 +1386,7 @@ impl OutlineEditor {
                 }
             });
         }
-        if self.kind != OutlineKind::SlabOutline {
+        if !self.kind.always_closed() {
             changed |= ui
                 .checkbox(
                     &mut self.closed,

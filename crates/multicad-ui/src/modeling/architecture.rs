@@ -36,6 +36,7 @@ use pedestal::PedestalPanel;
 pub enum ArchitectureKind {
     Level,
     Slab,
+    Roof,
     Pedestal,
     Beam,
     Column,
@@ -50,6 +51,7 @@ impl ArchitectureKind {
         match self {
             Self::Level => "Level",
             Self::Slab => "Floor slab",
+            Self::Roof => "Roof",
             Self::Pedestal => "Pedestal",
             Self::Beam => "Beam",
             Self::Column => "Column",
@@ -130,6 +132,11 @@ pub(super) fn room_boundary(
 /// The typed intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
 pub enum ArchitectureCommand {
+    Roof {
+        edit: Option<EntityId>,
+        name: String,
+        roof: model::RoofDefinition,
+    },
     Structural {
         edit: Option<EntityId>,
         name: String,
@@ -175,6 +182,9 @@ impl ArchitectureCommand {
             outputs: vec![],
         };
         match self {
+            Self::Roof { edit, name, roof } => {
+                model::prepare_roof(session, revision, actor, *edit, name, roof)
+            }
             Self::Structural {
                 edit,
                 name,
@@ -268,9 +278,10 @@ impl ArchitectureCommand {
     /// source entities, not features, so they run as ordinary transactions.
     pub fn edit_id(&self) -> Option<EntityId> {
         match self {
-            Self::Structural { edit, .. } | Self::Slab { edit, .. } | Self::Stair { edit, .. } => {
-                *edit
-            }
+            Self::Roof { edit, .. }
+            | Self::Structural { edit, .. }
+            | Self::Slab { edit, .. }
+            | Self::Stair { edit, .. } => *edit,
             Self::Level { .. }
             | Self::Envelope { .. }
             | Self::Guide { .. }
@@ -295,6 +306,8 @@ pub(super) struct ArchitecturePanel {
     elevation: DimensionField,
     level_placement: Option<LevelPlacement>,
     height: DimensionField,
+    roof_pitch: DimensionField,
+    roof_direction: DimensionField,
     slab_thickness: DimensionField,
     level: Option<EntityId>,
     copy_exterior_from: Option<EntityId>,
@@ -424,16 +437,22 @@ impl ArchitecturePanel {
             elevation: mm(0.)?,
             level_placement: None,
             height: mm(2750.)?,
+            roof_pitch: DimensionField::from_dimension(&model::angle(0.), "deg")?,
+            roof_direction: DimensionField::from_dimension(&model::angle(0.), "deg")?,
             slab_thickness: mm(model::DEFAULT_LEVEL_SLAB_THICKNESS_MM)?,
             level,
             copy_exterior_from: None,
             outline: OutlineEditor::from_mm(
-                OutlineKind::SlabOutline,
+                if kind == ArchitectureKind::Roof {
+                    OutlineKind::RoofOutline
+                } else {
+                    OutlineKind::SlabOutline
+                },
                 &[[0., 0.], [6000., 0.], [6000., 4000.], [0., 4000.]],
                 true,
             ),
             room: None,
-            room_boundary: if kind == ArchitectureKind::Slab {
+            room_boundary: if matches!(kind, ArchitectureKind::Slab | ArchitectureKind::Roof) {
                 RoomBoundary::Outside
             } else {
                 RoomBoundary::Inside
@@ -469,6 +488,18 @@ impl ArchitecturePanel {
     }
     /// Reopen an applied slab, pedestal or stair feature for editing.
     pub fn existing(document: &Document, feature: EntityId, name: String) -> Result<Self, String> {
+        if let Ok(roof) = model::read_roof(document, feature) {
+            let mut panel = Self::new(document, name, ArchitectureKind::Roof)?;
+            panel.feature = Some(feature);
+            panel.body = roof.output.body;
+            panel.level = Some(roof.level);
+            panel.outline = OutlineEditor::new(OutlineKind::RoofOutline, &roof.outline, true)?;
+            panel.thickness = DimensionField::from_dimension(&roof.thickness, "mm")?;
+            panel.elevation = DimensionField::from_dimension(&roof.offset, "mm")?;
+            panel.roof_pitch = DimensionField::from_dimension(&roof.pitch, "deg")?;
+            panel.roof_direction = DimensionField::from_dimension(&roof.direction, "deg")?;
+            return Ok(panel);
+        }
         if let Ok(member) = model::read_structural(document, feature) {
             let mut panel = Self::new(
                 document,
@@ -662,6 +693,7 @@ impl ArchitecturePanel {
             self.kind,
             ArchitectureKind::Beam
                 | ArchitectureKind::Column
+                | ArchitectureKind::Roof
                 | ArchitectureKind::Slab
                 | ArchitectureKind::Pedestal
                 | ArchitectureKind::Plant
@@ -705,7 +737,7 @@ impl ArchitecturePanel {
         Ok(())
     }
     pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
-        if !(self.kind == ArchitectureKind::Slab
+        if !(matches!(self.kind, ArchitectureKind::Slab | ArchitectureKind::Roof)
             || (self.kind == ArchitectureKind::Pedestal && self.pedestal.draws_outline()))
         {
             return Err("Choose a free plan outline before entering coordinates".into());
@@ -1044,6 +1076,19 @@ impl ArchitecturePanel {
                     },
                 }
             }
+            ArchitectureKind::Roof => ArchitectureCommand::Roof {
+                edit: self.feature,
+                name,
+                roof: model::RoofDefinition {
+                    output: BodyOutput { body: self.body },
+                    level: self.level.ok_or("Choose the level")?,
+                    outline: self.outline.dimensions(document)?,
+                    offset: self.elevation.resolve(document)?,
+                    thickness: self.thickness.resolve(document)?,
+                    pitch: self.roof_pitch.resolve(document)?,
+                    direction: self.roof_direction.resolve(document)?,
+                },
+            },
             ArchitectureKind::Slab | ArchitectureKind::Pedestal => {
                 let pedestal = self.kind == ArchitectureKind::Pedestal;
                 let options = if pedestal {
@@ -1219,6 +1264,32 @@ impl ArchitecturePanel {
                 if let Some(fields) = &mut self.member {
                     changed |= fields.show(ui, document, &levels, &mut self.level);
                 }
+            }
+            ArchitectureKind::Roof => {
+                use crate::localization::text;
+                ui.label(text("Level"));
+                changed |= Self::level_combo(ui, "roof-level", &levels, &mut self.level, None);
+                changed |= self.elevation.show(
+                    ui,
+                    text("Low edge offset"),
+                    text("Height of the lowest underside above this level"),
+                );
+                changed |= self.thickness.show(
+                    ui,
+                    text("Vertical thickness"),
+                    text("Measured vertically between roof faces"),
+                );
+                changed |=
+                    self.roof_pitch
+                        .show(ui, text("Roof pitch"), text("Use 0° for a flat roof"));
+                changed |= self.roof_direction.show(
+                    ui,
+                    text("Uphill direction"),
+                    text("Angle from +X toward +Y"),
+                );
+                ui.small(text("0° pitch makes a flat roof. For a slope, 0° rises toward +X and 90° toward +Y."));
+                changed |= self.show_room_outline(ui, document);
+                changed |= self.outline.show(ui, document, text("the roof plan"));
             }
             ArchitectureKind::Slab => changed |= self.show_slab(ui, document, &levels),
             ArchitectureKind::Pedestal => changed |= self.show_pedestal(ui, document, &levels),
@@ -1478,6 +1549,49 @@ mod tests {
         assert_eq!(stair.start, [length(2500.), length(500.)]);
         assert_eq!(stair.direction_deg, 0.);
         Compiler::default().compile(&reopened.document, 0).unwrap();
+    }
+
+    #[test]
+    fn roof_panel_keeps_the_edited_part_level_outline_and_slope() {
+        let (mut session, levels, _, _) = crate::architecture_view::tests::building();
+        let mut panel =
+            ArchitecturePanel::new(session.document(), "Canopy".into(), ArchitectureKind::Roof)
+                .unwrap();
+        panel.seed_new_level(session.document(), Some(levels[1]));
+        panel
+            .command_path(&[[0., 0.], [2000., 0.], [2000., 1500.], [0., 1500.]], true)
+            .unwrap();
+        let first = apply(&mut session, &panel);
+        let id = first.outputs[0].feature;
+        let part = first.outputs[0].body;
+        session.commit(first.prepared).unwrap();
+        let mut edit =
+            ArchitecturePanel::existing(session.document(), id, "Canopy".into()).unwrap();
+        assert_eq!(edit.level, Some(levels[1]));
+        edit.level = Some(levels[0]);
+        edit.roof_pitch = DimensionField::from_dimension(&model::angle(20.), "deg").unwrap();
+        edit.roof_direction = DimensionField::from_dimension(&model::angle(135.), "deg").unwrap();
+        edit.thickness = mm(126.).unwrap();
+        edit.elevation = mm(2100.).unwrap();
+        edit.command_path(&[[0., 0.], [2400., 0.], [2000., 1400.]], true)
+            .unwrap();
+        let updated = apply(&mut session, &edit);
+        assert_eq!(updated.outputs[0].body, part);
+        session.commit(updated.prepared).unwrap();
+        let roof = model::read_roof(session.document(), id).unwrap();
+        assert_eq!(roof.level, levels[0]);
+        assert_eq!(roof.outline.len(), 3);
+        assert_eq!(roof.pitch, model::angle(20.));
+        assert_eq!(roof.direction, model::angle(135.));
+        assert_eq!(roof.thickness, length(126.));
+        assert_eq!(roof.offset, length(2100.));
+        let panel = ArchitecturePanel::existing(session.document(), id, "Canopy".into()).unwrap();
+        let ArchitectureCommand::Roof { roof: restored, .. } =
+            panel.request(session.document(), true).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(restored, roof);
     }
 
     #[test]

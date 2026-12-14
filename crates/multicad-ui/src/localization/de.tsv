@@ -5840,3 +5840,15 @@ Column height	Stützenhöhe
 Usage: beam (pick two endpoints and set the section)	Verwendung: beam (zwei Endpunkte wählen und Querschnitt festlegen)
 Usage: column (pick a center and set the height or top level)	Verwendung: column (Mittelpunkt wählen und Höhe oder obere Ebene festlegen)
 Pick points on the active level or project plane and set the section.	Punkte auf der aktiven Ebene oder Projektebene wählen und den Querschnitt festlegen.
+Roof	Dach
+Roof outline	Dachumriss
+Roof pitch	Dachneigung
+Low edge offset	Versatz der Unterkante
+Height of the lowest underside above this level	Höhe der tiefsten Dachunterseite über dieser Ebene
+Vertical thickness	Vertikale Stärke
+Measured vertically between roof faces	Senkrechter Abstand zwischen den Dachflächen
+Use 0° for a flat roof	0° für ein Flachdach
+Uphill direction	Anstiegsrichtung
+Angle from +X toward +Y	Winkel von +X in Richtung +Y
+0° pitch makes a flat roof. For a slope, 0° rises toward +X and 90° toward +Y.	0° Neigung ergibt ein Flachdach. Die Anstiegsrichtung ist bei 0° +X und bei 90° +Y.
+the roof plan	der Dachgrundriss
