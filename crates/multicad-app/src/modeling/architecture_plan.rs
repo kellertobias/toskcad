@@ -43,6 +43,7 @@ fn build(document: &Document, model: &Model) -> Result<ArchitecturePlan, String>
                 model::read_wall(document, *feature).is_ok()
                     || model::read_stair(document, *feature).is_ok()
                     || model::read_structural(document, *feature).is_ok()
+                    || model::read_curtain_wall(document, *feature).is_ok()
             }),
             _ => false,
         })

@@ -135,6 +135,7 @@ pub enum ModelingTool {
     Cutout,
     Level,
     Slab,
+    CurtainWall,
     Roof,
     Beam,
     Column,
@@ -184,6 +185,7 @@ impl ModelingTool {
         match self {
             Self::Level => Some(ArchitectureKind::Level),
             Self::Slab => Some(ArchitectureKind::Slab),
+            Self::CurtainWall => Some(ArchitectureKind::CurtainWall),
             Self::Roof => Some(ArchitectureKind::Roof),
             Self::Beam => Some(ArchitectureKind::Beam),
             Self::Column => Some(ArchitectureKind::Column),
@@ -202,7 +204,7 @@ impl ModelingTool {
             _ => None,
         }
     }
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 59] = [
         Self::Box,
         Self::Cylinder,
         Self::Sphere,
@@ -219,6 +221,7 @@ impl ModelingTool {
         Self::Cutout,
         Self::Level,
         Self::Slab,
+        Self::CurtainWall,
         Self::Roof,
         Self::Beam,
         Self::Column,
@@ -295,6 +298,7 @@ impl ModelingTool {
             Self::Cutout => "vertical-cutout",
             Self::Level => "level",
             Self::Slab => "floor-slab",
+            Self::CurtainWall => "curtain-wall",
             Self::Roof => "roof",
             Self::Beam => "beam",
             Self::Column => "column",
@@ -359,6 +363,7 @@ impl ModelingTool {
             Self::Cutout => "Cutout",
             Self::Level => "Levels",
             Self::Slab => "Floor slab",
+            Self::CurtainWall => "Curtain wall",
             Self::Roof => "Roof",
             Self::Beam => "Beam",
             Self::Column => "Column",
@@ -421,7 +426,7 @@ impl ModelingTool {
             Self::Door | Self::Window => crate::icons::Icon::Box,
             Self::Cutout => crate::icons::Icon::Cut,
             Self::Level => crate::icons::Icon::Edge,
-            Self::Slab | Self::Roof => crate::icons::Icon::Thickness,
+            Self::CurtainWall | Self::Slab | Self::Roof => crate::icons::Icon::Thickness,
             Self::Beam => crate::icons::Icon::Extrude,
             Self::Column => crate::icons::Icon::Box,
             Self::Pedestal => crate::icons::Icon::Box,
@@ -496,6 +501,7 @@ impl ModelingTool {
             Self::Cutout => &["wall-cutout", "chase", "wall-chase"],
             Self::Level => &["levels"],
             Self::Slab => &["slab", "floor slab"],
+            Self::CurtainWall => &["curtain wall"],
             Self::Beam | Self::Column | Self::Roof => &[],
             Self::Pedestal => &[],
             Self::Stair => &["stair", "staircase"],
@@ -588,6 +594,9 @@ impl ModelingTool {
                 "Usage: level (create or edit a level and its elevation, height and slab thickness)"
             }
             Self::Slab => "Usage: floor-slab (choose a level and draw or reuse a room outline)",
+            Self::CurtainWall => {
+                "Usage: curtain-wall (pick two points and set the grid and height)"
+            }
             Self::Roof => {
                 "Usage: roof (choose a level and footprint, then set pitch and uphill direction)"
             }
@@ -729,7 +738,7 @@ impl ModelingTool {
             Self::Level => {
                 "Requires native modeling and no pending edits. Editing a level rebuilds its hosted geometry."
             }
-            Self::Beam | Self::Column => {
+            Self::CurtainWall | Self::Beam | Self::Column => {
                 "Pick points on the active level or project plane and set the section."
             }
             Self::Slab | Self::Roof | Self::Pedestal | Self::Stair => {

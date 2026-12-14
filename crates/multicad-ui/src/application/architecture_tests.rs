@@ -2550,6 +2550,11 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
             (ModelingTool::Stair, None, "From level"),
             (ModelingTool::Slab, Some("Structure"), "Slab outline"),
             (ModelingTool::Roof, Some("Structure"), "Roof pitch"),
+            (
+                ModelingTool::CurtainWall,
+                Some("Structure"),
+                "Pick the curtain wall start",
+            ),
             (ModelingTool::Pedestal, Some("Structure"), "Pedestal height"),
             (ModelingTool::Beam, Some("Structure"), "Pick the beam start"),
             (

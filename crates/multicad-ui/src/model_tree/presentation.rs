@@ -137,7 +137,9 @@ fn creator_icon(document: &Document, feature: EntityId) -> Option<Icon> {
         },
         model::SHEET_TYPE => Icon::SheetFold,
         model::MEMBER_TYPE => Icon::Sweep,
-        model::PANEL_TYPE | model::ROOF_TYPE | model::SLAB_TYPE => Icon::Thickness,
+        model::PANEL_TYPE | model::CURTAIN_TYPE | model::ROOF_TYPE | model::SLAB_TYPE => {
+            Icon::Thickness
+        }
         model::MECHANICAL_PART_TYPE
         | model::HARDWARE_TYPE
         | model::THREAD_TYPE

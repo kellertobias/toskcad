@@ -5852,3 +5852,17 @@ Uphill direction	Anstiegsrichtung
 Angle from +X toward +Y	Winkel von +X in Richtung +Y
 0° pitch makes a flat roof. For a slope, 0° rises toward +X and 90° toward +Y.	0° Neigung ergibt ein Flachdach. Die Anstiegsrichtung ist bei 0° +X und bei 90° +Y.
 the roof plan	der Dachgrundriss
+Curtain wall	Pfosten-Riegel-Fassade
+Pick the curtain wall start	Anfang der Glasfassade wählen
+Pick the curtain wall end	Ende der Glasfassade wählen
+Glazing grid	Glasraster
+Equal bays fit the run within these maximum spacings.	Gleich große Felder halten diese Höchstabstände ein.
+Bay width	Feldbreite
+Row height	Reihenhöhe
+Mullions	Pfosten und Riegel
+Maximum horizontal spacing	Maximaler horizontaler Abstand
+Maximum vertical spacing	Maximaler vertikaler Abstand
+Frame face width	Ansichtsbreite
+Frame depth	Rahmentiefe
+Glass thickness	Glasstärke
+Centered within the frame	Mittig im Rahmen

@@ -542,6 +542,23 @@ fn scene_with_display_cache(
             let pedestal_materials = pedestal_face_materials(document, shape, &parameters)?;
             let mut palette = std::collections::BTreeMap::new();
             let mut face_colors = std::collections::BTreeMap::new();
+            if let Ok(wall) = multicad_core::model::read_curtain_wall(document, *id) {
+                let glazing = format!("component/{}", wall.output.body);
+                for face in shape
+                    .topology
+                    .elements
+                    .iter()
+                    .filter(|e| e.key.kind == TopologyKind::Face)
+                {
+                    if face
+                        .origins
+                        .iter()
+                        .any(|o| o.source == *id && o.role == glazing)
+                    {
+                        face_colors.insert(face.key.ordinal, opening_display::GLAZING_RGBA);
+                    }
+                }
+            }
             let mut stock = viewport::StockSurfaces::None;
             for (face, material) in wall_materials
                 .into_iter()

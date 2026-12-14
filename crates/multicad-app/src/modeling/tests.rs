@@ -4193,3 +4193,53 @@ fn wall_and_intersecting_columns_stay_individually_pickable_in_the_native_scene(
         assert!(scene.topology_snapshot(id).is_some());
     }
 }
+
+#[test]
+fn curtain_wall_has_real_glazing_faces_and_live_plan_sections() {
+    let mut s = Session::new(Document::new("Curtain").unwrap()).unwrap();
+    let body = EntityId::new();
+    let wall = model::CurtainWall {
+        output: model::BodyOutput { body },
+        level: None,
+        start: [length(0.), length(0.)],
+        end: [length(2400.), length(0.)],
+        offset: length(0.),
+        top: model::ColumnTop::Height(length(2800.)),
+        face_width: length(60.),
+        frame_depth: length(140.),
+        glass_thickness: length(20.),
+        column_spacing: length(1200.),
+        row_spacing: length(1500.),
+    };
+    let p = model::prepare_curtain_wall(&s, 0, Actor::local(Channel::Ui), None, "Glass", &wall)
+        .unwrap();
+    let feature = p.outputs[0].feature;
+    s.commit(p.prepared).unwrap();
+    let native = Compiler::default()
+        .compile(s.document(), s.revision())
+        .unwrap();
+    let scene = scene(s.document(), native.snapshot(), 1).unwrap();
+    let mesh = &scene.geometries()[&feature];
+    let glass = mesh
+        .triangle_faces()
+        .iter()
+        .copied()
+        .filter(|&f| mesh.face_color(f) == Some(opening_display::GLAZING_RGBA))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(glass.len(), 24);
+    let pick = |x| {
+        scene
+            .pick_face(viewport::Ray::new([x, 1000., 500.], [0., -1., 0.]).unwrap())
+            .unwrap()
+    };
+    assert!(glass.contains(&pick(500.).key.ordinal));
+    assert!(!glass.contains(&pick(30.).key.ordinal));
+    let plan = architecture_plan::Cache::default().plan(s.document(), &native);
+    let plan = plan.as_ref().as_ref().unwrap();
+    assert!(plan.sources.contains(&body));
+    assert!(
+        plan.vectors
+            .iter()
+            .any(|v| v.source == body && v.role == multicad_core::drawings::VectorRole::Section)
+    );
+}

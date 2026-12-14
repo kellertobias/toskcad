@@ -7,7 +7,13 @@ use multicad_core::{
 };
 
 type Pair = [DimensionField; 2];
+struct Glazing {
+    columns: DimensionField,
+    rows: DimensionField,
+    glass: DimensionField,
+}
 pub(super) struct Fields {
+    glazing: Option<Glazing>,
     start: Pair,
     end: Option<Pair>,
     offset: DimensionField,
@@ -36,20 +42,39 @@ fn fields(ui: &mut egui::Ui, p: &mut Pair, labels: [&str; 2]) -> bool {
 }
 impl Fields {
     pub fn new(kind: ArchitectureKind) -> Result<Option<Self>, String> {
-        if !matches!(kind, ArchitectureKind::Beam | ArchitectureKind::Column) {
+        if !matches!(
+            kind,
+            ArchitectureKind::Beam | ArchitectureKind::Column | ArchitectureKind::CurtainWall
+        ) {
             return Ok(None);
         }
         let beam = kind == ArchitectureKind::Beam;
+        let curtain = kind == ArchitectureKind::CurtainWall;
         Ok(Some(Self {
+            glazing: if curtain {
+                Some(Glazing {
+                    columns: mm(1200.)?,
+                    rows: mm(1500.)?,
+                    glass: mm(20.)?,
+                })
+            } else {
+                None
+            },
             start: [mm(0.)?, mm(0.)?],
-            end: if beam {
+            end: if beam || curtain {
                 Some([mm(3000.)?, mm(0.)?])
             } else {
                 None
             },
             offset: mm(if beam { 2400. } else { 0. })?,
-            width: mm(200.)?,
-            depth: mm(if beam { 300. } else { 200. })?,
+            width: mm(if curtain { 60. } else { 200. })?,
+            depth: mm(if beam {
+                300.
+            } else if curtain {
+                140.
+            } else {
+                200.
+            })?,
             height: mm(2700.)?,
             top: None,
             hatch: HatchStyle {
@@ -82,6 +107,7 @@ impl Fields {
             _ => return Err("Missing building member".into()),
         };
         Ok(Self {
+            glazing: None,
             start: pair(&s.start)?,
             end,
             offset: DimensionField::from_dimension(&s.offset, "mm")?,
@@ -94,7 +120,65 @@ impl Fields {
             pick: None,
         })
     }
+    pub fn existing_curtain(w: &model::CurtainWall) -> Result<Self, String> {
+        let mut f = Self::new(ArchitectureKind::CurtainWall)?.ok_or("Missing curtain fields")?;
+        let field = |d| DimensionField::from_dimension(d, "mm");
+        f.start = pair(&w.start)?;
+        f.end = Some(pair(&w.end)?);
+        f.offset = field(&w.offset)?;
+        f.width = field(&w.face_width)?;
+        f.depth = field(&w.frame_depth)?;
+        f.glazing = Some(Glazing {
+            columns: field(&w.column_spacing)?,
+            rows: field(&w.row_spacing)?,
+            glass: field(&w.glass_thickness)?,
+        });
+        match &w.top {
+            ColumnTop::Height(d) => f.height = field(d)?,
+            ColumnTop::Level(l) => f.top = Some(*l),
+        }
+        f.pick = None;
+        Ok(f)
+    }
+    fn top(&self, doc: &Document) -> Result<ColumnTop, String> {
+        Ok(match self.top {
+            Some(l) => ColumnTop::Level(l),
+            None => ColumnTop::Height(self.height.resolve(doc)?),
+        })
+    }
+    pub fn curtain(
+        &self,
+        doc: &Document,
+        body: EntityId,
+        level: Option<EntityId>,
+    ) -> Result<model::CurtainWall, String> {
+        if self.pick.is_some() {
+            return Err(text(self.hint()).to_string());
+        }
+        let grid = self.glazing.as_ref().ok_or("Missing grid")?;
+        let end = self.end.as_ref().ok_or("Missing wall end")?;
+        Ok(model::CurtainWall {
+            output: BodyOutput { body },
+            level,
+            start: [self.start[0].resolve(doc)?, self.start[1].resolve(doc)?],
+            end: [end[0].resolve(doc)?, end[1].resolve(doc)?],
+            offset: self.offset.resolve(doc)?,
+            top: self.top(doc)?,
+            face_width: self.width.resolve(doc)?,
+            frame_depth: self.depth.resolve(doc)?,
+            column_spacing: grid.columns.resolve(doc)?,
+            row_spacing: grid.rows.resolve(doc)?,
+            glass_thickness: grid.glass.resolve(doc)?,
+        })
+    }
     fn hint(&self) -> &'static str {
+        if self.glazing.is_some() {
+            return if self.pick == Some(1) {
+                "Pick the curtain wall end"
+            } else {
+                "Pick the curtain wall start"
+            };
+        }
         match (&self.end, self.pick) {
             (Some(_), Some(1)) => "Pick the beam end",
             (Some(_), _) => "Pick the beam start",
@@ -115,10 +199,7 @@ impl Fields {
         let kind = if let Some(end) = &self.end {
             StructuralKind::Beam { end: resolve(end)? }
         } else {
-            let top = match self.top {
-                Some(id) => ColumnTop::Level(id),
-                None => ColumnTop::Height(self.height.resolve(doc)?),
-            };
+            let top = self.top(doc)?;
             StructuralKind::Column {
                 top,
                 hatch: self.hatch.clone(),
@@ -170,7 +251,13 @@ impl Fields {
                     .line_segment(segment, egui::Stroke::new(1.5, color));
             }
         };
-        let w = value(&self.width).unwrap_or(0.) / 2.;
+        let w = value(if self.glazing.is_some() {
+            &self.depth
+        } else {
+            &self.width
+        })
+        .unwrap_or(0.)
+            / 2.;
         if pick == 1 {
             let start = self.start.each_ref().map(|f| value(f).unwrap_or(0.));
             line(start, p);
@@ -193,7 +280,7 @@ impl Fields {
             return false;
         }
         let fields = if pick == 1 {
-            self.end.as_mut().expect("only beams have an end")
+            self.end.as_mut().expect("two-point placement")
         } else {
             &mut self.start
         };
@@ -239,6 +326,8 @@ impl Fields {
             changed |= fields(ui, end, ["End X", "End Y"]);
         } else {
             changed |= fields(ui, &mut self.start, ["Center X", "Center Y"]);
+        }
+        if self.end.is_none() || self.glazing.is_some() {
             ui.label(text("Top level"));
             changed |= ArchitecturePanel::level_combo(
                 ui,
@@ -248,8 +337,41 @@ impl Fields {
                 Some(text("Fixed height")),
             );
             if self.top.is_none() {
-                changed |= self.height.show(ui, "Height", "Column height");
+                changed |= self.height.show(ui, "Height", "Height above the base");
             }
+        }
+        if let Some(grid) = &mut self.glazing {
+            ui.strong(text("Glazing grid"));
+            ui.small(text(
+                "Equal bays fit the run within these maximum spacings.",
+            ));
+            ui.columns(2, |cols| {
+                changed |= grid.columns.show(
+                    &mut cols[0],
+                    text("Bay width"),
+                    text("Maximum horizontal spacing"),
+                );
+                changed |= grid.rows.show(
+                    &mut cols[1],
+                    text("Row height"),
+                    text("Maximum vertical spacing"),
+                );
+            });
+            ui.strong(text("Mullions"));
+            ui.columns(2, |cols| {
+                changed |= self
+                    .width
+                    .show(&mut cols[0], text("Width"), text("Frame face width"));
+                changed |= self
+                    .depth
+                    .show(&mut cols[1], text("Depth"), text("Frame depth"));
+            });
+            changed |= grid.glass.show(
+                ui,
+                text("Glass thickness"),
+                text("Centered within the frame"),
+            );
+            return changed;
         }
         ui.columns(2, |cols| {
             changed |= self.width.show(&mut cols[0], "Width", "Section width");
@@ -314,7 +436,11 @@ mod tests {
             perspective: false,
         };
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
-        for kind in [ArchitectureKind::Beam, ArchitectureKind::Column] {
+        for kind in [
+            ArchitectureKind::Beam,
+            ArchitectureKind::Column,
+            ArchitectureKind::CurtainWall,
+        ] {
             let mut panel =
                 ArchitecturePanel::new(session.document(), kind.label().into(), kind).unwrap();
             panel.seed_new_level(session.document(), Some(levels[0]));
@@ -344,9 +470,12 @@ mod tests {
             };
             assert!(panel.request(session.document(), true).is_err());
             pick(&mut panel, [200., 300., 0.]);
-            if kind == ArchitectureKind::Beam {
+            if kind != ArchitectureKind::Column {
                 assert!(panel.request(session.document(), true).is_err());
                 pick(&mut panel, [1200., 500., 0.]);
+                if kind == ArchitectureKind::CurtainWall {
+                    panel.member.as_mut().unwrap().top = Some(levels[1]);
+                }
             } else {
                 panel.member.as_mut().unwrap().top = Some(levels[1]);
             }
@@ -357,6 +486,25 @@ mod tests {
                 .unwrap();
             let id = prepared.outputs[0].feature;
             session.commit(prepared.prepared).unwrap();
+            if kind == ArchitectureKind::CurtainWall {
+                let wall = model::read_curtain_wall(session.document(), id).unwrap();
+                assert_eq!(wall.top, ColumnTop::Level(levels[1]));
+                assert!((number(&wall.end[1]).unwrap() - 500.).abs() < 0.01);
+                let mut edit =
+                    ArchitecturePanel::existing(session.document(), id, "Curtain wall".into())
+                        .unwrap();
+                let fields = edit.member.as_mut().unwrap();
+                fields.glazing.as_mut().unwrap().columns = mm(700.).unwrap();
+                let request = edit.request(session.document(), true).unwrap();
+                assert_eq!(request.edit_id(), Some(id));
+                session
+                    .commit(request.prepare(&session, actor()).unwrap().prepared)
+                    .unwrap();
+                let saved = model::read_curtain_wall(session.document(), id).unwrap();
+                assert_eq!(saved.column_spacing, length(700.));
+                assert_eq!(saved.output, wall.output);
+                continue;
+            }
             let member = model::read_structural(session.document(), id).unwrap();
             assert!((number(&member.start[0]).unwrap() - 200.).abs() < 0.01);
             let mut edit =

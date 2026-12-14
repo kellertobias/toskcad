@@ -37,6 +37,7 @@ pub enum ArchitectureKind {
     Level,
     Slab,
     Roof,
+    CurtainWall,
     Pedestal,
     Beam,
     Column,
@@ -52,6 +53,7 @@ impl ArchitectureKind {
             Self::Level => "Level",
             Self::Slab => "Floor slab",
             Self::Roof => "Roof",
+            Self::CurtainWall => "Curtain wall",
             Self::Pedestal => "Pedestal",
             Self::Beam => "Beam",
             Self::Column => "Column",
@@ -132,6 +134,11 @@ pub(super) fn room_boundary(
 /// The typed intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
 pub enum ArchitectureCommand {
+    CurtainWall {
+        edit: Option<EntityId>,
+        name: String,
+        wall: Box<model::CurtainWall>,
+    },
     Roof {
         edit: Option<EntityId>,
         name: String,
@@ -182,6 +189,9 @@ impl ArchitectureCommand {
             outputs: vec![],
         };
         match self {
+            Self::CurtainWall { edit, name, wall } => {
+                model::prepare_curtain_wall(session, revision, actor, *edit, name, wall)
+            }
             Self::Roof { edit, name, roof } => {
                 model::prepare_roof(session, revision, actor, *edit, name, roof)
             }
@@ -278,7 +288,8 @@ impl ArchitectureCommand {
     /// source entities, not features, so they run as ordinary transactions.
     pub fn edit_id(&self) -> Option<EntityId> {
         match self {
-            Self::Roof { edit, .. }
+            Self::CurtainWall { edit, .. }
+            | Self::Roof { edit, .. }
             | Self::Structural { edit, .. }
             | Self::Slab { edit, .. }
             | Self::Stair { edit, .. } => *edit,
@@ -488,6 +499,14 @@ impl ArchitecturePanel {
     }
     /// Reopen an applied slab, pedestal or stair feature for editing.
     pub fn existing(document: &Document, feature: EntityId, name: String) -> Result<Self, String> {
+        if let Ok(wall) = model::read_curtain_wall(document, feature) {
+            let mut panel = Self::new(document, name, ArchitectureKind::CurtainWall)?;
+            panel.feature = Some(feature);
+            panel.body = wall.output.body;
+            panel.level = wall.level;
+            panel.member = Some(structural::Fields::existing_curtain(&wall)?);
+            return Ok(panel);
+        }
         if let Ok(roof) = model::read_roof(document, feature) {
             let mut panel = Self::new(document, name, ArchitectureKind::Roof)?;
             panel.feature = Some(feature);
@@ -693,6 +712,7 @@ impl ArchitecturePanel {
             self.kind,
             ArchitectureKind::Beam
                 | ArchitectureKind::Column
+                | ArchitectureKind::CurtainWall
                 | ArchitectureKind::Roof
                 | ArchitectureKind::Slab
                 | ArchitectureKind::Pedestal
@@ -1026,6 +1046,16 @@ impl ArchitecturePanel {
         }
         let name = self.name.clone();
         Ok(match self.kind {
+            ArchitectureKind::CurtainWall => ArchitectureCommand::CurtainWall {
+                edit: self.feature,
+                name,
+                wall: Box::new(
+                    self.member
+                        .as_ref()
+                        .ok_or("Missing curtain wall")?
+                        .curtain(document, self.body, self.level)?,
+                ),
+            },
             ArchitectureKind::Beam | ArchitectureKind::Column => {
                 let fields = self.member.as_ref().ok_or("Missing building member")?;
                 ArchitectureCommand::Structural {
@@ -1260,7 +1290,7 @@ impl ArchitecturePanel {
                     changed |= self.show_copy_exterior_offer(ui, document, &parameters, source);
                 }
             }
-            ArchitectureKind::Beam | ArchitectureKind::Column => {
+            ArchitectureKind::CurtainWall | ArchitectureKind::Beam | ArchitectureKind::Column => {
                 if let Some(fields) = &mut self.member {
                     changed |= fields.show(ui, document, &levels, &mut self.level);
                 }
