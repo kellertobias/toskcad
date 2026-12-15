@@ -161,6 +161,7 @@ mod rust_drawer_coupon;
 mod rust_external_threads;
 mod rust_formed_sheet;
 mod rust_front_panel_drawing;
+mod rust_gearbox_drawing;
 mod rust_hanger_connections;
 mod rust_hardware_material_booleans;
 mod rust_helical_tube_cut;
