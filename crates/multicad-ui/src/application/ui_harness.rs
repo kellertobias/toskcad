@@ -205,6 +205,29 @@ impl Harness {
         let pos = self.label_position(label);
         self.click_at(pos);
     }
+    pub(super) fn click_sketch_feature_edit(
+        &mut self,
+        feature: EntityId,
+        sketch: EntityId,
+        label: &str,
+    ) {
+        // A camera change can schedule refinement on the next frame. Both
+        // refinement and sketch solving move Edit when their status rows vanish.
+        self.frame(vec![]);
+        self.until("the saved feature and its current sketch", |app| {
+            let project = app.current();
+            let editor = &project.sketch;
+            project
+                .scene
+                .is_current(project.session.document().id(), project.session.revision())
+                && !project.scene.pending()
+                && project.scene.quality_wakeup(0.).is_none()
+                && !editor.sketch_evaluation_pending()
+                && editor.solved_for_tests(sketch).is_some()
+                && editor.feature_edit_ready(&project.session, &project.scene, feature)
+        });
+        self.click_label(label);
+    }
     /// Right-click the widget or text labelled `label`, e.g. to open a tree
     /// row's context menu.
     pub(super) fn right_click_label(&mut self, label: &str) {

@@ -245,7 +245,10 @@ fn modeled_fence_places_a_closed_sketch_circle_and_shows_sections_in_3d() {
     assert!(bounds[0][1] < y - 850. && bounds[1][1] > y + 850.);
     assert!((bounds[1][2] - 680.).abs() < 1e-5);
     let revision = h.revision();
-    h.click_label("Edit Fence 1");
+    let feature =
+        model::modeled_fence_for_assembly(h.app.current().session.document(), definition.assembly)
+            .unwrap();
+    h.click_sketch_feature_edit(feature, sketch, "Edit Fence 1");
     assert!(h.modeling());
     assert!(h.texts().iter().any(|label| label == "Selected curves: 1"));
     h.click_label("Cancel");

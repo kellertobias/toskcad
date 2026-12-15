@@ -286,19 +286,7 @@ fn wall_route_selects_one_full_circle_from_a_sketch_with_other_curves() {
         "Edit {}",
         crate::model_tree::feature_operation(document, feature)
     );
-    // Finishing the scene and sketch jobs removes their inspector status rows.
-    h.until("the saved wall edit and its current sketch", |app| {
-        let project = app.current();
-        let editor = &project.sketch;
-        project
-            .scene
-            .is_current(project.session.document().id(), project.session.revision())
-            && !project.scene.pending()
-            && !editor.sketch_evaluation_pending()
-            && editor.solved_for_tests(sketch).is_some()
-            && editor.feature_edit_ready(&project.session, &project.scene, feature)
-    });
-    h.click_label(&edit_label);
+    h.click_sketch_feature_edit(feature, sketch, &edit_label);
     let project = h.app.current();
     let Some(crate::modeling::ModelRequest::Wall(edit)) = project
         .sketch
