@@ -39,15 +39,6 @@ fn open_wall(document: Document, [x, y]: [f32; 2]) -> Harness {
     h
 }
 
-fn click_plan(h: &mut Harness, [x, y]: [f64; 2]) {
-    let sketch = &h.app.current().sketch;
-    let view = sketch.viewport_rect.unwrap();
-    let [x, y, _] = sketch.camera.project([x as f32, y as f32, 0.], view);
-    let pixel = egui::pos2(x, y);
-    assert!(view.contains(pixel));
-    h.click_at(pixel);
-}
-
 fn apply_wall(h: &mut Harness) -> (model::WallDefinition, [[f64; 3]; 2]) {
     let revision = h.revision();
     let original = h.app.current().session.document().clone();
@@ -195,8 +186,8 @@ fn wall_route_icons_identify_each_workflow_in_the_inspector() {
     h.click_label("Straight path");
     assert_icons(&mut h, "Straight path");
     assert!(h.texts().iter().any(|label| label == "Finish"));
-    click_plan(&mut h, [600., 600.]);
-    click_plan(&mut h, [2800., 600.]);
+    h.click_plan([600., 600.]);
+    h.click_plan([2800., 600.]);
     h.key(egui::Key::Enter);
     let (wall, _) = apply_wall(&mut h);
     assert!(wall.route.is_none());
@@ -208,9 +199,7 @@ fn wall_route_picks_only_the_required_sketch_curves_and_draws_the_same_mixed_pat
     let (document, sketch, ids, _) = noisy_sketch();
     let mut selected = open_wall(document.clone(), [2900., 1800.]);
     selected.click_label("New sketch path");
-    for point in [[1500., 500.], ARC_THROUGH, [3937.5, 2600.]] {
-        click_plan(&mut selected, point);
-    }
+    selected.pick_sketch_route(sketch, ids, [[1500., 500.], ARC_THROUGH, [3937.5, 2600.]]);
     let (linked, linked_bounds) = apply_wall(&mut selected);
     assert_eq!(
         linked.route,
@@ -222,14 +211,14 @@ fn wall_route_picks_only_the_required_sketch_curves_and_draws_the_same_mixed_pat
 
     let mut direct = open_wall(document, [2900., 1800.]);
     direct.click_label("Draw curved path");
-    click_plan(&mut direct, START);
-    click_plan(&mut direct, ARC_START);
+    direct.click_plan(START);
+    direct.click_plan(ARC_START);
     direct.click_label("Arc");
-    click_plan(&mut direct, ARC_THROUGH);
-    click_plan(&mut direct, POLES[0]);
+    direct.click_plan(ARC_THROUGH);
+    direct.click_plan(POLES[0]);
     direct.click_label("Spline");
     for pole in POLES.into_iter().skip(1) {
-        click_plan(&mut direct, pole);
+        direct.click_plan(pole);
     }
     direct.click_label("Finish spline");
     let (wall, drawn_bounds) = apply_wall(&mut direct);
@@ -261,7 +250,11 @@ fn wall_route_selects_one_full_circle_from_a_sketch_with_other_curves() {
     let (document, sketch, _, circle) = noisy_sketch();
     let mut h = open_wall(document, CIRCLE_CENTER.map(|coordinate| coordinate as f32));
     h.click_label("New sketch path");
-    click_plan(&mut h, [CIRCLE_CENTER[0], CIRCLE_CENTER[1] + CIRCLE_RADIUS]);
+    h.pick_sketch_route(
+        sketch,
+        [circle],
+        [[CIRCLE_CENTER[0], CIRCLE_CENTER[1] + CIRCLE_RADIUS]],
+    );
     let (wall, bounds) = apply_wall(&mut h);
     assert_eq!(
         wall.route,

@@ -205,16 +205,56 @@ impl Harness {
         let pos = self.label_position(label);
         self.click_at(pos);
     }
+    pub(super) fn click_plan(&mut self, [x, y]: [f64; 2]) {
+        let sketch = &self.app.current().sketch;
+        let view = sketch.viewport_rect.unwrap();
+        let [x, y, _] = sketch.camera.project([x as f32, y as f32, 0.], view);
+        let pixel = egui::pos2(x, y);
+        assert!(view.contains(pixel));
+        self.click_at(pixel);
+    }
+
+    pub(super) fn pick_sketch_route<const N: usize>(
+        &mut self,
+        sketch: EntityId,
+        curves: [EntityId; N],
+        points: [[f64; 2]; N],
+    ) {
+        // The viewport can show a retained sketch before the current one is pickable.
+        self.wait_for_plan_sketch(sketch);
+        for (i, point) in points.into_iter().enumerate() {
+            self.click_plan(point);
+            let editor = &self.app.current().sketch;
+            assert_eq!(
+                editor.model_for_tests().route_sketch_selection(),
+                Some((Some(sketch), &curves[..=i])),
+                "route click at {point:?}: {}",
+                editor.status_message()
+            );
+        }
+    }
+
     pub(super) fn click_sketch_feature_edit(
         &mut self,
         feature: EntityId,
         sketch: EntityId,
         label: &str,
     ) {
+        self.wait_for_plan_sketch(sketch);
+        let project = self.app.current();
+        assert!(
+            project
+                .sketch
+                .feature_edit_ready(&project.session, &project.scene, feature)
+        );
+        self.click_label(label);
+    }
+
+    fn wait_for_plan_sketch(&mut self, sketch: EntityId) {
         // A camera change can schedule refinement on the next frame. Both
         // refinement and sketch solving move Edit when their status rows vanish.
         self.frame(vec![]);
-        self.until("the saved feature and its current sketch", |app| {
+        self.until("the current scene and pickable plan sketch", |app| {
             let project = app.current();
             let editor = &project.sketch;
             project
@@ -224,9 +264,7 @@ impl Harness {
                 && project.scene.quality_wakeup(0.).is_none()
                 && !editor.sketch_evaluation_pending()
                 && editor.solved_for_tests(sketch).is_some()
-                && editor.feature_edit_ready(&project.session, &project.scene, feature)
         });
-        self.click_label(label);
     }
     /// Right-click the widget or text labelled `label`, e.g. to open a tree
     /// row's context menu.

@@ -67,15 +67,6 @@ fn choose_section(h: &mut Harness) {
     click_inspector(h, section::SECTION_NAME);
 }
 
-fn click_route(h: &mut Harness, [x, y]: [f64; 2]) {
-    let sketch = &h.app.current().sketch;
-    let rect = sketch.viewport_rect.unwrap();
-    let [x, y, _] = sketch.camera.project([x as f32, y as f32, 0.], rect);
-    let pixel = egui::pos2(x, y);
-    assert!(rect.contains(pixel));
-    h.click_at(pixel);
-}
-
 fn apply_fence(
     h: &mut Harness,
     component: EntityId,
@@ -157,9 +148,7 @@ fn modeled_fence_reuses_the_section_for_a_selected_or_drawn_mixed_route() {
     let mut linked = open_fence(document.clone(), [2900., 1800.]);
     choose_section(&mut linked);
     linked.click_label("Use sketch path");
-    for point in [[1500., 500.], [3100., 700.], [3937.5, 2600.]] {
-        click_route(&mut linked, point);
-    }
+    linked.pick_sketch_route(sketch, ids, [[1500., 500.], [3100., 700.], [3937.5, 2600.]]);
     assert!(
         linked
             .texts()
@@ -184,14 +173,14 @@ fn modeled_fence_reuses_the_section_for_a_selected_or_drawn_mixed_route() {
     let mut drawn = open_fence(document, [2900., 1800.]);
     choose_section(&mut drawn);
     drawn.click_label("Draw curved route");
-    click_route(&mut drawn, route::START);
-    click_route(&mut drawn, route::ARC_START);
+    drawn.click_plan(route::START);
+    drawn.click_plan(route::ARC_START);
     drawn.click_label("Arc");
-    click_route(&mut drawn, [3100., 700.]);
-    click_route(&mut drawn, route::POLES[0]);
+    drawn.click_plan([3100., 700.]);
+    drawn.click_plan(route::POLES[0]);
     drawn.click_label("Spline");
     for pole in route::POLES.into_iter().skip(1) {
-        click_route(&mut drawn, pole);
+        drawn.click_plan(pole);
     }
     drawn.click_label("Finish spline");
     let (second, drawn_poses) = apply_fence(&mut drawn, component);
@@ -227,7 +216,7 @@ fn modeled_fence_places_a_closed_sketch_circle_and_shows_sections_in_3d() {
     choose_section(&mut h);
     h.click_label("Use sketch path");
     let [x, y] = route::CIRCLE_CENTER;
-    click_route(&mut h, [x, y + route::CIRCLE_RADIUS]);
+    h.pick_sketch_route(sketch, [circle], [[x, y + route::CIRCLE_RADIUS]]);
     let (definition, poses) = apply_fence(&mut h, component);
     assert_eq!(
         definition.route,
