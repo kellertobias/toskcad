@@ -52,6 +52,36 @@ fn cylinder(origin: P3, axes: [P3; 3], axis: [f64; 2]) -> Prism {
     .unwrap()
 }
 
+#[test]
+fn shared_level_intersects_only_material_common_to_both_bands() {
+    let member = Prism::new(
+        [0.; 3],
+        [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+        vec![
+            Band {
+                rings: vec![circle()],
+                axis: [0., 6.],
+            },
+            Band {
+                rings: vec![vec![Edge::Planar(normal_sweep::Edge::Circle {
+                    center: [0.; 2],
+                    radius_mm: 2.,
+                    clockwise: false,
+                })]],
+                axis: [6., 26.],
+            },
+        ],
+        1e-7,
+    )
+    .unwrap();
+    let line = |z| member.line([0., 0., z], [1., 0., 0.]).unwrap().unwrap();
+    assert!(line(0.).is_empty());
+    assert_eq!(line(4.), vec![[-RADIUS, RADIUS]]);
+    assert_eq!(line(6. - 1e-8), vec![[-RADIUS, RADIUS]]);
+    assert_eq!(line(6.), vec![[-2., 2.]]);
+    assert!(line(26.).is_empty());
+}
+
 fn polar(angle: f64) -> P2 {
     [RADIUS * angle.portable_cos(), RADIUS * angle.portable_sin()]
 }

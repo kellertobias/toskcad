@@ -36,10 +36,15 @@ pub(in crate::drawing) struct Prism {
     along: P2,
     across: P2,
     layers: Vec<Layer>,
+    /// True horizontal boundary edges for stepped stock. Band boundaries
+    /// alone would produce seams where vertical faces continue past a step.
+    stock_rims: Option<Vec<Segment>>,
     tolerance: f64,
 }
 
 const AXIAL: f64 = 1e-9;
+
+mod stock;
 
 impl Prism {
     /// `axes` are the orthonormal profile x, profile y and extrusion
@@ -90,6 +95,7 @@ impl Prism {
             along,
             across,
             layers,
+            stock_rims: None,
             tolerance,
         })
     }
@@ -164,6 +170,30 @@ impl Prism {
         Ok(merge(output, self.tolerance))
     }
 
+    /// A ray in a band boundary is inside only where there is material
+    /// on both sides. Use the same rule for sight lines and intersecting edges.
+    fn parallel_spans(
+        &self,
+        height: f64,
+        level_tolerance: f64,
+        spans: impl Fn(&Layer) -> Result<Vec<[f64; 2]>, GeometryError>,
+    ) -> Result<Vec<[f64; 2]>, GeometryError> {
+        for level in self.levels() {
+            if (height - level).abs() <= level_tolerance {
+                return Ok(intersect(
+                    &self.level_spans(level, 1, &spans)?,
+                    &self.level_spans(level, 0, &spans)?,
+                ));
+            }
+        }
+        for layer in &self.layers {
+            if layer.axis[0] < height && height < layer.axis[1] {
+                return spans(layer);
+            }
+        }
+        Ok(Vec::new())
+    }
+
     fn levels(&self) -> Vec<f64> {
         let mut levels: Vec<f64> = self.layers.iter().flat_map(|layer| layer.axis).collect();
         levels.sort_by(f64::total_cmp);
@@ -212,6 +242,11 @@ impl Member for Prism {
     fn candidates(&self, _: f64) -> Result<Vec<Candidate>, GeometryError> {
         let mut output = Vec::new();
         let mut push = |kind, path| output.push(Candidate { kind, path });
+        if let Some(rims) = &self.stock_rims {
+            for &Segment(a, b) in rims {
+                push(Kind::Edge, Arc::new(Segment(a, b)));
+            }
+        }
         for (index, layer) in self.layers.iter().enumerate() {
             for (ring, edges) in layer.rings.iter().enumerate() {
                 for end in 0..2 {
@@ -220,6 +255,14 @@ impl Member for Prism {
                     }
                     let lift = self.level(layer.axis[end]);
                     for &edge in edges {
+                        if self.stock_rims.is_some()
+                            && matches!(
+                                edge,
+                                Edge::Planar(multicad_rust_kernel::normal_sweep::Edge::Line { .. })
+                            )
+                        {
+                            continue;
+                        }
                         // Split where the rim turns back in the paper, which
                         // is also where the wall's outline generator ends.
                         let mut stops = vec![0.];
@@ -291,23 +334,9 @@ impl Member for Prism {
             return Ok(merge(output, self.tolerance));
         }
         if self.edge_on() {
-            // The sight line stays at one axial level. On a level shared by
-            // two layers it is inside the solid only where both have material.
-            for level in self.levels() {
-                if (base[2] - level).abs() <= self.tolerance {
-                    let spans = |layer: &Layer| self.profile_spans(layer, base);
-                    return Ok(intersect(
-                        &self.level_spans(level, 1, spans)?,
-                        &self.level_spans(level, 0, spans)?,
-                    ));
-                }
-            }
-            for layer in &self.layers {
-                if layer.axis[0] < base[2] && base[2] < layer.axis[1] {
-                    output.extend(self.profile_spans(layer, base)?);
-                }
-            }
-            return Ok(merge(output, self.tolerance));
+            return self.parallel_spans(base[2], self.tolerance, |layer| {
+                self.profile_spans(layer, base)
+            });
         }
         for layer in &self.layers {
             let ends = layer.axis.map(|w| (w - base[2]) / rise);
@@ -324,19 +353,29 @@ impl Member for Prism {
         let rate = self.axes.map(|axis| paths::dot3(axis, direction));
         let planar = rate[0].portable_hypot(rate[1]);
         let length = paths::dot3(direction, direction).sqrt();
+        if length == 0. {
+            return None;
+        }
         Some((|| {
+            let spans = |layer: &Layer| {
+                let along = [rate[0] / planar, rate[1] / planar];
+                let across = [-along[1], along[0]];
+                let start = [base[0], base[1]];
+                Family::new(&layer.rings, across).spans(
+                    &layer.rings,
+                    dot2(start, across),
+                    |point| (dot2(point, along) - dot2(start, along)) / planar,
+                )
+            };
+            if rate[2].abs() <= AXIAL * length && planar > 0. {
+                // Intersection probes on either side of a cap can be closer
+                // than the drawing tolerance. Do not snap those to the cap.
+                return self.parallel_spans(base[2], 0., spans);
+            }
             let mut output = Vec::new();
             for layer in &self.layers {
-                // The axial slab of the layer along the line.
-                let slab = if rate[2].abs() <= AXIAL * length {
-                    if base[2] <= layer.axis[0] || base[2] >= layer.axis[1] {
-                        continue;
-                    }
-                    [f64::NEG_INFINITY, f64::INFINITY]
-                } else {
-                    let ends = layer.axis.map(|w| (w - base[2]) / rate[2]);
-                    [ends[0].min(ends[1]), ends[0].max(ends[1])]
-                };
+                let ends = layer.axis.map(|w| (w - base[2]) / rate[2]);
+                let slab = [ends[0].min(ends[1]), ends[0].max(ends[1])];
                 let profile = if planar <= AXIAL * length {
                     if contains(&layer.inside, &layer.rings, [base[0], base[1]]) {
                         vec![[f64::NEG_INFINITY, f64::INFINITY]]
@@ -344,12 +383,7 @@ impl Member for Prism {
                         continue;
                     }
                 } else {
-                    let along = [rate[0] / planar, rate[1] / planar];
-                    let family = Family::new(&layer.rings, [-along[1], along[0]]);
-                    let start = [base[0], base[1]];
-                    family.spans(&layer.rings, dot2(start, [-along[1], along[0]]), |point| {
-                        (dot2(point, along) - dot2(start, along)) / planar
-                    })?
+                    spans(layer)?
                 };
                 output.extend(intersect(&profile, &[slab]));
             }

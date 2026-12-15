@@ -21,6 +21,7 @@ pub(in crate::drawing) fn member(
         .or_else(|| twisted::member(solid, view))
         .or_else(|| super::worm::member(solid, view))
         .or_else(|| extrusion(solid, view))
+        .or_else(|| Prism::stepped_stock(solid, view))
         .or_else(|| bore::Bore::new(solid, view).map(|bore| Ok(Box::new(bore) as Box<dyn Member>)))
         .or_else(|| super::bevel::member(solid, view))
         .or_else(|| super::helix::member(solid, view))
