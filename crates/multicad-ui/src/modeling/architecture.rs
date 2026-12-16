@@ -13,6 +13,7 @@ use crate::{controls, egui};
 mod ceiling;
 mod level_placement;
 mod linked;
+mod paving;
 mod pedestal;
 mod stair_placement;
 mod structural;
@@ -37,6 +38,7 @@ use pedestal::PedestalPanel;
 pub enum ArchitectureKind {
     Level,
     Slab,
+    Paving,
     Ceiling,
     Roof,
     CurtainWall,
@@ -54,6 +56,7 @@ impl ArchitectureKind {
         match self {
             Self::Level => "Level",
             Self::Slab => "Floor slab",
+            Self::Paving => "Paved path",
             Self::Ceiling => "Ceiling",
             Self::Roof => "Roof",
             Self::CurtainWall => "Curtain wall",
@@ -142,6 +145,12 @@ pub enum ArchitectureCommand {
         name: String,
         wall: Box<model::CurtainWall>,
     },
+    Paving {
+        edit: Option<EntityId>,
+        name: String,
+        path: Box<model::PavingDefinition>,
+        material: Option<EntityId>,
+    },
     Ceiling {
         edit: Option<EntityId>,
         name: String,
@@ -200,6 +209,12 @@ impl ArchitectureCommand {
             Self::CurtainWall { edit, name, wall } => {
                 model::prepare_curtain_wall(session, revision, actor, *edit, name, wall)
             }
+            Self::Paving {
+                edit,
+                name,
+                path,
+                material,
+            } => model::prepare_paving(session, revision, actor, *edit, name, path, *material),
             Self::Ceiling {
                 edit,
                 name,
@@ -302,6 +317,7 @@ impl ArchitectureCommand {
     pub fn edit_id(&self) -> Option<EntityId> {
         match self {
             Self::CurtainWall { edit, .. }
+            | Self::Paving { edit, .. }
             | Self::Ceiling { edit, .. }
             | Self::Roof { edit, .. }
             | Self::Structural { edit, .. }
@@ -331,6 +347,7 @@ pub(super) struct ArchitecturePanel {
     elevation: DimensionField,
     level_placement: Option<LevelPlacement>,
     height: DimensionField,
+    paving: Option<paving::Fields>,
     ceiling: ceiling::Fields,
     roof_pitch: DimensionField,
     roof_direction: DimensionField,
@@ -465,21 +482,30 @@ impl ArchitecturePanel {
             elevation: mm(0.)?,
             level_placement: None,
             height: mm(2750.)?,
+            paving: (kind == ArchitectureKind::Paving)
+                .then(|| paving::Fields::new(document))
+                .transpose()?,
             ceiling: ceiling::Fields::new()?,
             roof_pitch: DimensionField::from_dimension(&model::angle(0.), "deg")?,
             roof_direction: DimensionField::from_dimension(&model::angle(0.), "deg")?,
             slab_thickness: mm(model::DEFAULT_LEVEL_SLAB_THICKNESS_MM)?,
             level,
             copy_exterior_from: None,
-            outline: OutlineEditor::from_mm(
-                if kind == ArchitectureKind::Roof {
-                    OutlineKind::RoofOutline
-                } else {
-                    OutlineKind::SlabOutline
-                },
-                &[[0., 0.], [6000., 0.], [6000., 4000.], [0., 4000.]],
-                true,
-            ),
+            outline: if kind == ArchitectureKind::Paving {
+                let mut o = OutlineEditor::from_mm(OutlineKind::SitePath, &[], false);
+                o.start_drawing();
+                o
+            } else {
+                OutlineEditor::from_mm(
+                    if kind == ArchitectureKind::Roof {
+                        OutlineKind::RoofOutline
+                    } else {
+                        OutlineKind::SlabOutline
+                    },
+                    &[[0., 0.], [6000., 0.], [6000., 4000.], [0., 4000.]],
+                    true,
+                )
+            },
             room: None,
             room_boundary: if matches!(kind, ArchitectureKind::Slab | ArchitectureKind::Roof) {
                 RoomBoundary::Outside
@@ -525,6 +551,14 @@ impl ArchitecturePanel {
             panel.body = wall.output.body;
             panel.level = wall.level;
             panel.member = Some(structural::Fields::existing_curtain(&wall)?);
+            return Ok(panel);
+        }
+        if let Ok(source) = model::read_paving(document, feature) {
+            let mut panel = Self::new(document, name, ArchitectureKind::Paving)?;
+            panel.feature = Some(feature);
+            panel.body = source.output.body;
+            panel.outline = OutlineEditor::new(OutlineKind::SitePath, &source.route, false)?;
+            panel.paving = Some(paving::Fields::existing(document, &source)?);
             return Ok(panel);
         }
         if let Ok(source) = model::read_ceiling(document, feature) {
@@ -730,6 +764,12 @@ impl ArchitecturePanel {
         Ok(())
     }
     fn plane_z(&self, document: &Document) -> f64 {
+        if self.paving.is_some() {
+            return model::ground(document)
+                .ok()
+                .flatten()
+                .map_or(0., |(_, g)| g.elevation_mm);
+        }
         multicad_core::parameters::evaluate(document)
             .ok()
             .and_then(|p| {
@@ -745,6 +785,7 @@ impl ArchitecturePanel {
             ArchitectureKind::Beam
                 | ArchitectureKind::Column
                 | ArchitectureKind::CurtainWall
+                | ArchitectureKind::Paving
                 | ArchitectureKind::Ceiling
                 | ArchitectureKind::Roof
                 | ArchitectureKind::Slab
@@ -790,8 +831,10 @@ impl ArchitecturePanel {
         Ok(())
     }
     pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
-        if !(matches!(self.kind, ArchitectureKind::Slab | ArchitectureKind::Roof)
-            || (self.kind == ArchitectureKind::Pedestal && self.pedestal.draws_outline()))
+        if !(matches!(
+            self.kind,
+            ArchitectureKind::Paving | ArchitectureKind::Slab | ArchitectureKind::Roof
+        ) || (self.kind == ArchitectureKind::Pedestal && self.pedestal.draws_outline()))
         {
             return Err("Choose a free plan outline before entering coordinates".into());
         }
@@ -1154,6 +1197,15 @@ impl ArchitecturePanel {
                     },
                 }
             }
+            ArchitectureKind::Paving => {
+                let fields = self.paving.as_ref().ok_or("Missing path settings")?;
+                ArchitectureCommand::Paving {
+                    edit: self.feature,
+                    name,
+                    path: Box::new(fields.definition(document, &self.outline, self.body)?),
+                    material: fields.material,
+                }
+            }
             ArchitectureKind::Ceiling => ArchitectureCommand::Ceiling {
                 edit: self.feature,
                 name,
@@ -1355,6 +1407,14 @@ impl ArchitecturePanel {
                 if let Some(fields) = &mut self.member {
                     changed |= fields.show(ui, document, &levels, &mut self.level);
                 }
+            }
+            ArchitectureKind::Paving => {
+                if let Some(fields) = &mut self.paving {
+                    changed |= fields.show(ui, document);
+                }
+                changed |=
+                    self.outline
+                        .show(ui, document, crate::localization::text("the site plan"));
             }
             ArchitectureKind::Ceiling => {
                 ui.label(crate::localization::text("Level"));

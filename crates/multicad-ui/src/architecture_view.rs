@@ -158,6 +158,8 @@ impl Levels {
                 }),
                 model::CURTAIN_TYPE => model::read_curtain_wall(document, entity.id)
                     .map(|w| (w.output.body, w.level, "Curtain wall")),
+                model::PAVING_TYPE => model::read_paving(document, entity.id)
+                    .map(|r| (r.output.body, None, r.kind.label())),
                 model::CEILING_TYPE => model::read_ceiling(document, entity.id)
                     .map(|r| (r.output.body, Some(r.level), "Ceiling")),
                 model::ROOF_TYPE => model::read_roof(document, entity.id)

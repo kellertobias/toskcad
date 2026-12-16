@@ -136,6 +136,7 @@ pub enum ModelingTool {
     Level,
     Slab,
     CurtainWall,
+    Paving,
     Ceiling,
     Roof,
     Beam,
@@ -187,6 +188,7 @@ impl ModelingTool {
             Self::Level => Some(ArchitectureKind::Level),
             Self::Slab => Some(ArchitectureKind::Slab),
             Self::CurtainWall => Some(ArchitectureKind::CurtainWall),
+            Self::Paving => Some(ArchitectureKind::Paving),
             Self::Ceiling => Some(ArchitectureKind::Ceiling),
             Self::Roof => Some(ArchitectureKind::Roof),
             Self::Beam => Some(ArchitectureKind::Beam),
@@ -206,7 +208,7 @@ impl ModelingTool {
             _ => None,
         }
     }
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 61] = [
         Self::Box,
         Self::Cylinder,
         Self::Sphere,
@@ -224,6 +226,7 @@ impl ModelingTool {
         Self::Level,
         Self::Slab,
         Self::CurtainWall,
+        Self::Paving,
         Self::Ceiling,
         Self::Roof,
         Self::Beam,
@@ -302,6 +305,7 @@ impl ModelingTool {
             Self::Level => "level",
             Self::Slab => "floor-slab",
             Self::CurtainWall => "curtain-wall",
+            Self::Paving => "paved-path",
             Self::Ceiling => "ceiling",
             Self::Roof => "roof",
             Self::Beam => "beam",
@@ -368,6 +372,7 @@ impl ModelingTool {
             Self::Level => "Levels",
             Self::Slab => "Floor slab",
             Self::CurtainWall => "Curtain wall",
+            Self::Paving => "Paved path",
             Self::Ceiling => "Ceiling",
             Self::Roof => "Roof",
             Self::Beam => "Beam",
@@ -434,6 +439,7 @@ impl ModelingTool {
             Self::CurtainWall | Self::Slab | Self::Ceiling | Self::Roof => {
                 crate::icons::Icon::Thickness
             }
+            Self::Paving => crate::icons::Icon::Extrude,
             Self::Beam => crate::icons::Icon::Extrude,
             Self::Column => crate::icons::Icon::Box,
             Self::Pedestal => crate::icons::Icon::Box,
@@ -507,6 +513,7 @@ impl ModelingTool {
             Self::Window => &["add-window", "place-window", "wall-window"],
             Self::Cutout => &["wall-cutout", "chase", "wall-chase"],
             Self::Level => &["levels"],
+            Self::Paving => &["walkway", "driveway", "paving"],
             Self::Slab => &["slab", "floor slab"],
             Self::CurtainWall => &["curtain wall"],
             Self::Beam | Self::Column | Self::Ceiling | Self::Roof => &[],
@@ -603,6 +610,9 @@ impl ModelingTool {
             Self::Slab => "Usage: floor-slab (choose a level and draw or reuse a room outline)",
             Self::CurtainWall => {
                 "Usage: curtain-wall (pick two points and set the grid and height)"
+            }
+            Self::Paving => {
+                "Usage: paved-path (draw a route, set width and choose ground or end elevations)"
             }
             Self::Ceiling => {
                 "Usage: ceiling (choose a room and height above floor or drop below slab)"
@@ -754,6 +764,7 @@ impl ModelingTool {
             Self::Slab | Self::Ceiling | Self::Roof | Self::Pedestal | Self::Stair => {
                 "Requires native modeling, an existing level and no pending edits."
             }
+            Self::Paving => "Draw an open route in plan with native modeling enabled.",
             Self::ServiceEnvelope => {
                 "Requires an existing Part or Instance, native modeling and no pending edits."
             }

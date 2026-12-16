@@ -90,7 +90,7 @@ fn box_solid(
     };
     solid.with_component_origin(owner, item.id).map_err(e)
 }
-fn union(
+pub(crate) fn union(
     solids: &[Solid],
     id: EntityId,
     policy: GeometryPolicy,

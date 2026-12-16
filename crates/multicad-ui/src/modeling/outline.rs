@@ -30,6 +30,7 @@ pub(crate) use inline::SegmentField;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OutlineKind {
     WallPath,
+    SitePath,
     FencePath,
     SlabOutline,
     RoofOutline,
@@ -41,7 +42,7 @@ impl OutlineKind {
 }
 fn corner_limit(kind: OutlineKind) -> usize {
     match kind {
-        OutlineKind::WallPath => model::MAX_WALL_POINTS,
+        OutlineKind::WallPath | OutlineKind::SitePath => model::MAX_WALL_POINTS,
         OutlineKind::FencePath => model::MAX_FENCE_PATH_POINTS,
         OutlineKind::RoofOutline | OutlineKind::SlabOutline => model::MAX_SLAB_POINTS,
     }
@@ -205,7 +206,7 @@ pub(super) fn diagnose(points: &[[f64; 2]], closed: bool, kind: OutlineKind) -> 
     let needed = match kind {
         OutlineKind::RoofOutline | OutlineKind::SlabOutline => 3,
         OutlineKind::WallPath | OutlineKind::FencePath if closed => 3,
-        OutlineKind::WallPath | OutlineKind::FencePath => 2,
+        OutlineKind::WallPath | OutlineKind::FencePath | OutlineKind::SitePath => 2,
     };
     if n < needed {
         issues.push(OutlineIssue {
@@ -216,6 +217,7 @@ pub(super) fn diagnose(points: &[[f64; 2]], closed: bool, kind: OutlineKind) -> 
                     OutlineKind::RoofOutline => "A roof outline",
                     OutlineKind::WallPath if closed => "A closed room",
                     OutlineKind::WallPath => "A wall path",
+                    OutlineKind::SitePath => "A route",
                     OutlineKind::FencePath => "A fence run",
                 },
                 needed - n
@@ -338,6 +340,22 @@ pub(super) fn plan_targets(document: &Document, exclude: Option<EntityId>) -> Pl
             .and_then(|s| model::resolve_slab(document, &parameters, &s).ok())
         {
             targets.corners.extend(resolved.outline.iter().copied());
+        }
+    }
+    for e in model::paved_paths(document) {
+        if Some(e.id) != exclude
+            && matches!(
+                e.data,
+                multicad_core::document::EntityData::Feature {
+                    suppressed: false,
+                    ..
+                }
+            )
+            && let Ok(p) = model::read_paving(document, e.id)
+                .and_then(|path| path.resolve(document, &parameters))
+        {
+            targets.corners.extend(p.route);
+            targets.corners.extend(p.outline);
         }
     }
     targets
@@ -545,6 +563,9 @@ impl OutlineEditor {
     }
     /// Replace every corner with literal millimeters.
     pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
+        if self.kind == OutlineKind::SitePath && closed {
+            return Err("Use an open route".into());
+        }
         let closed = closed || self.kind.always_closed();
         if let Some(issue) = diagnose(points, closed, self.kind).first() {
             return Err(issue.message.clone());
@@ -725,7 +746,11 @@ impl OutlineEditor {
             Mode::Moving(i) => Some(i),
             _ => None,
         };
-        if self.mode == Mode::Drawing && points.len() >= 3 && dist(raw, points[0]) <= tolerance {
+        if self.kind != OutlineKind::SitePath
+            && self.mode == Mode::Drawing
+            && points.len() >= 3
+            && dist(raw, points[0]) <= tolerance
+        {
             return Snapped {
                 point: points[0],
                 kind: SnapKind::Close,
@@ -1121,6 +1146,7 @@ impl OutlineEditor {
         let points = self.positions(document).unwrap_or_default();
         ui.label(match self.kind {
             OutlineKind::WallPath => "Wall path",
+            OutlineKind::SitePath => crate::localization::text("Route"),
             OutlineKind::FencePath => "Fence path",
             OutlineKind::SlabOutline => "Slab outline",
             OutlineKind::RoofOutline => "Roof outline",
@@ -1206,8 +1232,12 @@ impl OutlineEditor {
                 ));
             }
             Mode::Drawing => {
-                ui.small(crate::localization::localized_format!("Click corners on {plane_label}; the dashed segment follows the pointer until the next click. Click the first corner to close, Enter to finish an open path, Backspace to remove the last corner, Esc to cancel and keep the previous outline.", "Eckpunkte auf {plane_label} anklicken. Das gestrichelte Segment folgt dem Zeiger bis zum nächsten Klick. Den ersten Eckpunkt anklicken, um die Kontur zu schließen. Enter beendet einen offenen Pfad. Backspace entfernt den letzten Eckpunkt. Esc bricht ab und behält den bisherigen Umriss."
+                if self.kind == OutlineKind::SitePath {
+                    ui.small(crate::localization::text("Click route points in plan. Enter finishes the route. Backspace removes a point."));
+                } else {
+                    ui.small(crate::localization::localized_format!("Click corners on {plane_label}; the dashed segment follows the pointer until the next click. Click the first corner to close, Enter to finish an open path, Backspace to remove the last corner, Esc to cancel and keep the previous outline.", "Eckpunkte auf {plane_label} anklicken. Das gestrichelte Segment folgt dem Zeiger bis zum nächsten Klick. Den ersten Eckpunkt anklicken, um die Kontur zu schließen. Enter beendet einen offenen Pfad. Backspace entfernt den letzten Eckpunkt. Esc bricht ab und behält den bisherigen Umriss."
                 ));
+                }
                 ui.vertical(|ui| {
                     let unit = self.next_length.unit().to_owned();
                     crate::numeric_field::NumericField::new(
@@ -1252,7 +1282,7 @@ impl OutlineEditor {
                 ui.small(crate::localization::text("Click a corner handle in the viewport to move it, or a segment to edit its length. Continue path adds corners after the last one."));
             }
         }
-        if self.mode == Mode::Idle {
+        if self.mode == Mode::Idle && self.kind != OutlineKind::SitePath {
             egui::CollapsingHeader::new(crate::localization::text("Rectangle by dimensions"))
                 .id_salt("outline-rectangle")
                 .show(ui, |ui| {
@@ -1386,7 +1416,7 @@ impl OutlineEditor {
                 }
             });
         }
-        if !self.kind.always_closed() {
+        if self.kind != OutlineKind::SitePath && !self.kind.always_closed() {
             changed |= ui
                 .checkbox(
                     &mut self.closed,
@@ -1581,7 +1611,10 @@ impl OutlineEditor {
         let last = *points.last()?;
         let (length, angle) = self.inline_values(document);
         let point = inline::typed_corner(last, self.hover.map(|h| h.point), length, angle)?;
-        let kind = if points.len() >= 3 && dist(point, points[0]) < 1e-6 {
+        let kind = if self.kind != OutlineKind::SitePath
+            && points.len() >= 3
+            && dist(point, points[0]) < 1e-6
+        {
             SnapKind::Close
         } else {
             SnapKind::Free

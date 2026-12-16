@@ -619,6 +619,7 @@ fn service_envelope_workflow(backend: GeometryBackend) {
 }
 mod ceiling;
 mod curtain;
+mod paving;
 mod roof;
 mod soffit;
 #[path = "levels/structural.rs"]

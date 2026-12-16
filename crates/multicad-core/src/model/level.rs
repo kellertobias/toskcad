@@ -23,6 +23,8 @@ use std::collections::BTreeSet;
 
 mod curtain;
 pub use curtain::*;
+mod paving;
+pub use paving::*;
 mod ceiling;
 pub use ceiling::*;
 mod roof;
@@ -612,6 +614,9 @@ pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError
     }
     for e in features_of(document, CURTAIN_TYPE) {
         read_curtain_wall(document, e.id)?;
+    }
+    for e in features_of(document, PAVING_TYPE) {
+        read_paving(document, e.id)?;
     }
     for e in features_of(document, CEILING_TYPE) {
         read_ceiling(document, e.id)?;
@@ -1346,6 +1351,40 @@ pub struct ArchitectureRequest {
     pub definition: Definition,
     pub inputs: Vec<Link>,
     pub material: Option<EntityId>,
+}
+fn check_material(document: &Document, material: Option<EntityId>) -> Result<(), CommandError> {
+    if material.is_some_and(|id| {
+        !matches!(
+            document.get(id).map(|e| &e.data),
+            Some(EntityData::Material { .. })
+        )
+    }) {
+        return Err(error("Choose a project material"));
+    }
+    Ok(())
+}
+fn material_edits(
+    document: &Document,
+    body: EntityId,
+    material: Option<EntityId>,
+) -> Result<Vec<Mutation>, CommandError> {
+    check_material(document, material)?;
+    let mut part = document
+        .get(body)
+        .ok_or_else(|| error("Missing architecture Part"))?
+        .clone();
+    let EntityData::Part {
+        material: assigned, ..
+    } = &mut part.data
+    else {
+        return Err(error("Expected a architecture Part"));
+    };
+    let mut edits = vec![];
+    if *assigned != material {
+        *assigned = material;
+        edits.push(Mutation::Replace(part))
+    }
+    Ok(edits)
 }
 fn create(
     session: &Session,

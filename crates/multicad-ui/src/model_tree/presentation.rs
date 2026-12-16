@@ -139,6 +139,7 @@ fn creator_icon(document: &Document, feature: EntityId) -> Option<Icon> {
         model::MEMBER_TYPE => Icon::Sweep,
         model::PANEL_TYPE
         | model::CURTAIN_TYPE
+        | model::PAVING_TYPE
         | model::CEILING_TYPE
         | model::ROOF_TYPE
         | model::SLAB_TYPE => Icon::Thickness,

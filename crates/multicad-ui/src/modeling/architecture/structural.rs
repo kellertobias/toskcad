@@ -377,19 +377,7 @@ impl Fields {
             changed |= self.width.show(&mut cols[0], "Width", "Section width");
             changed |= self.depth.show(&mut cols[1], "Depth", "Section depth");
         });
-        let materials = doc
-            .entities()
-            .filter(|e| matches!(e.data, EntityData::Material { .. }))
-            .map(|e| (e.id, e.name.clone()))
-            .collect::<Vec<_>>();
-        ui.label(text("Material"));
-        changed |= ArchitecturePanel::level_combo(
-            ui,
-            "member-material",
-            &materials,
-            &mut self.material,
-            Some(text("Unassigned")),
-        );
+        changed |= material_picker(ui, doc, &mut self.material);
         if self.end.is_none() {
             ui.label(text("Column hatch"));
             controls::inspector_combo(ui, "column-hatch")
@@ -417,6 +405,26 @@ impl Fields {
         }
         changed
     }
+}
+
+pub(super) fn material_picker(
+    ui: &mut egui::Ui,
+    doc: &Document,
+    material: &mut Option<EntityId>,
+) -> bool {
+    let materials = doc
+        .entities()
+        .filter(|e| matches!(e.data, EntityData::Material { .. }))
+        .map(|e| (e.id, e.name.clone()))
+        .collect::<Vec<_>>();
+    ui.label(text("Material"));
+    ArchitecturePanel::level_combo(
+        ui,
+        "member-material",
+        &materials,
+        material,
+        Some(text("Unassigned")),
+    )
 }
 
 #[cfg(test)]

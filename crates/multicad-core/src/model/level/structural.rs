@@ -152,14 +152,6 @@ pub fn prepare_structural(
     material: Option<EntityId>,
 ) -> Result<ModelPrepared, CommandError> {
     let document = session.document();
-    if material.is_some_and(|id| {
-        !matches!(
-            document.get(id).map(|e| &e.data),
-            Some(EntityData::Material { .. })
-        )
-    }) {
-        return Err(error("Choose a project material"));
-    }
     member.resolve(document, session.parameters())?;
     let body = member.output.body;
     let inputs = member.inputs()?;
@@ -169,21 +161,7 @@ pub fn prepare_structural(
         if current.output != member.output || current.kind.label() != member.kind.label() {
             return Err(error("An edit keeps the member type and output Part"));
         }
-        let mut part = document
-            .get(body)
-            .ok_or_else(|| error("Missing member Part"))?
-            .clone();
-        let EntityData::Part {
-            material: assigned, ..
-        } = &mut part.data
-        else {
-            return Err(error("Expected a member Part"));
-        };
-        let mut edits = vec![];
-        if *assigned != material {
-            *assigned = material;
-            edits.push(Mutation::Replace(part))
-        }
+        let edits = material_edits(document, body, material)?;
         edit(
             session,
             expected_revision,
@@ -196,6 +174,7 @@ pub fn prepare_structural(
             edits,
         )
     } else {
+        check_material(document, material)?;
         create(
             session,
             expected_revision,

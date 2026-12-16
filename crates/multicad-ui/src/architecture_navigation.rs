@@ -379,7 +379,7 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
             group("Library", &["library"]),
         ],
         Category::Landscaping => vec![
-            group("Create", &["ground", "plant", "fence"]),
+            group("Create", &["ground", "paved-path", "plant", "fence"]),
             group("Library", &["library"]),
         ],
     }

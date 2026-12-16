@@ -1605,6 +1605,14 @@ impl Compiler {
                     backend,
                     interrupt,
                 )?,
+                (model::PAVING_TYPE, 1) => crate::levels::build_paving(
+                    document,
+                    context.parameters(),
+                    id,
+                    self.policy,
+                    backend,
+                    interrupt,
+                )?,
                 (model::CEILING_TYPE, 1) => crate::levels::build_ceiling(
                     document,
                     context.parameters(),

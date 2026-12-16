@@ -6023,3 +6023,13 @@ Offsets from the lower left. Tile sizes include a 2 mm joint.	Versatz von links 
 Perimeter recess	Schattenfuge
 Gap width	Fugenbreite
 Recess depth	Rücksprung
+Paved path	Befestigter Weg
+Walkway	Gehweg
+Driveway	Einfahrt
+Follow ground	Gelände folgen
+Define Ground to follow the site grade	Gelände anlegen, um dem Höhenverlauf zu folgen
+Start elevation	Starthöhe
+End elevation	Endhöhe
+Measured across the centreline	Quer zur Mittellinie gemessen
+Route	Verlauf
+Click route points in plan. Enter finishes the route. Backspace removes a point.	Punkte im Grundriss anklicken. Enter beendet den Weg. Rücktaste entfernt einen Punkt.
