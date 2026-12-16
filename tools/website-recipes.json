@@ -1,0 +1,115 @@
+[
+  {
+    "id": "workshop-in-app",
+    "mode": "Model",
+    "fixture": "workshop",
+    "steps": ["view:cutaway new 720 -1540 250 -0.42 1 -0.9 Workshop", "view:cutaway only Workshop enclosure", "view:camera orbit -13 8", "view:camera zoom 3.28", "view:camera pan 85 48"],
+    "expected": ["Workshop gearbox", "Workshop table"]
+  },
+  {
+    "id": "workbench-weld-inspector",
+    "mode": "Model",
+    "fixture": "welded-workbench",
+    "steps": ["click:Metal", "invoke:weld-joint"],
+    "expected": ["New weld", "Mark", "@model:Weld joint", "@preview"],
+    "bounds": [[0, -205, 0], [1500, 1000, 900]]
+  },
+  {
+    "id": "cabinet-assistant",
+    "mode": "Model",
+    "fixture": "stock-cabinet",
+    "steps": ["click:Wood", "invoke:cabinet"],
+    "expected": ["Cabinet", "Width 600 mm", "@model:Cabinet", "@preview"],
+    "bounds": [[0, 0, 0], [600, 560, 720]]
+  },
+  {
+    "id": "front-panel-inspector",
+    "mode": "Model",
+    "fixture": "front-panel",
+    "steps": ["click:Metal", "click:Viewport settings", "click:Multi-view", "click:Sheet-metal front panel"],
+    "expected": ["Folded view", "Proposed bend order", "Fold/Unfold"],
+    "bounds": [[-4, -5.5, -6], [264, 41.5, 86]]
+  },
+  {
+    "id": "drill-guide-sketch",
+    "mode": "Model",
+    "fixture": "drill-guide",
+    "steps": ["sketch:new-sketch xy", "sketch:rect 4 4 116 86", "sketch:circle 30 65 6.1", "sketch:circle 60 65 6.1", "sketch:circle 90 65 6.1", "invoke:sketch-select", "click:Circle 1"],
+    "expected": ["@mode:Sketch", "Selected: Circle 1", "Diameter", "Finish sketch"]
+  },
+  {
+    "id": "drill-guide-plate",
+    "mode": "Export",
+    "fixture": "drill-guide",
+    "steps": [
+      "invoke:print-plate", "directory:",
+      "click:Choose a Part", "click:@prefix,Printed drill-guide body", "click:Add to plate",
+      "click:Choose a Part", "click:@prefix,Printed sliding fence", "click:Add to plate",
+      "click:Choose a Part", "click:@prefix,Printed thumb knob 1", "click:Add to plate",
+      "click:Choose a Part", "click:@prefix,Printed thumb knob 2", "click:Add to plate",
+      "invoke:apply", "wait:export"
+    ],
+    "expected": ["Placed objects (4)", "Ready to export"]
+  },
+  {
+    "id": "apartment-reference",
+    "mode": "Model",
+    "fixture": "apartment",
+    "steps": ["click:Architecture", "view:camera orbit 0 16", "view:camera zoom 1.58"],
+    "expected": ["Apartment floor", "Levels", "3D"],
+    "bounds": [[-150, -150, -200], [10150, 8150, 2600]]
+  },
+  {
+    "id": "apartment-drawings",
+    "mode": "Drawings",
+    "fixture": "apartment",
+    "steps": ["click:AP-101 · Floor plan"],
+    "expected": ["AP-101 · Floor plan", "Sheet settings"]
+  },
+  {
+    "id": "toolcase-motion-study",
+    "mode": "Simulation",
+    "fixture": "toolcase",
+    "steps": ["click:Poses", "click:Lower drawer extended"],
+    "expected": ["Lower drawer extended", "Poses", "@model:Named pose"]
+  },
+  {
+    "id": "toolcase-plywood",
+    "mode": "Drawings",
+    "fixture": "toolcase",
+    "steps": ["click:WK-101 · Mirrored plywood sides"],
+    "expected": ["WK-101 · Mirrored plywood sides", "Sheet settings"]
+  },
+  {
+    "id": "move-part",
+    "mode": "Model",
+    "fixture": "block",
+    "steps": ["click:Box 1", "invoke:move", "field:X", "type:28"],
+    "expected": ["Apply moves the selection", "1 selected object(s)", "@model:Move", "@preview"],
+    "bounds": [[0, 0, 0], [80, 50, 30]]
+  },
+  {
+    "id": "move-face-direct",
+    "mode": "Model",
+    "fixture": "block",
+    "steps": ["click:Selection · Auto", "click:Faces (surfaces)", "click:@top", "invoke:move", "field:Z", "type:10"],
+    "expected": ["Move face", "@model:Move face", "@preview"],
+    "bounds": [[0, 0, 0], [80, 50, 30]]
+  },
+  {
+    "id": "move-corner",
+    "mode": "Model",
+    "fixture": "block",
+    "steps": ["click:Selection · Auto", "click:Vertices (points)", "click:@corner", "invoke:move", "field:X", "type:18"],
+    "expected": ["Move vertex", "@model:Move vertex", "@preview"],
+    "bounds": [[0, 0, 0], [80, 50, 30]]
+  },
+  {
+    "id": "move-edge",
+    "mode": "Model",
+    "fixture": "block",
+    "steps": ["click:Selection · Auto", "click:Edges", "click:@edge", "invoke:move", "field:Z", "type:12"],
+    "expected": ["Move edge", "@model:Move edge", "@preview"],
+    "bounds": [[0, 0, 0], [80, 50, 30]]
+  }
+]

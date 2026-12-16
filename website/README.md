@@ -8,28 +8,9 @@ The palette uses `#4599D2`, sampled from the approved logo background, with pale
 
 ## Assets and evidence
 
-The six refreshed screenshots show bundled projects opened in the native application from the [v0.19.0 release source](https://github.com/kellertobias/TOSKCAD/tree/3f93035bb429372433f2d1f89d6fe7de97fb4037). They were rendered offscreen with Metal. The gallery serves 1360 × 860 JPEGs and offers 2720 × 1720 WebPs for preview and download. The legacy apartment.jpg is from the November 9 macOS inspection build. The current Architecture capture is documented below.
+The current screenshot and film sources are listed in [the capture record](../tools/website-capture.json). The [homepage recipes](../tools/website-recipes.json) specify the workshop cutaway, bundled examples and Move demonstrations. The [homepage image index](../tools/website-screenshots.json) records the source PNG and UI receipt checksums as well as the published WebP hashes. The four Move thumbnails crop only the viewport. Open any thumbnail to inspect the whole application window.
 
-| Assets | Source and capture |
-| --- | --- |
-| `logo.png` | Approved `assets/branding/toskcad-logo-blueprint-tosk-c.png`. |
-| `icon.png` | Approved `assets/branding/app/AppIcon.png`. |
-| `logo-monochrome.png` | Approved `assets/branding/toskcad-logo-titleblock.png`, used on a white footer. |
-| `toolcase.jpg`, `toolcase.webp` | Motion previews the saved “Lower drawer extended” pose. |
-| `toolcase-plywood.jpg`, `toolcase-plywood.webp` | Drawings shows the fitted WK-101 sheet with two evaluated plywood side views. |
-| `workbench.jpg`, `workbench.webp` | Metal shows the perforated beech top, vise, welded frame and weld callouts. |
-| `cabinet.jpg`, `cabinet.webp` | Motion previews the saved “Doors and drawers open” pose. |
-| `front-panel.jpg`, `front-panel.webp` | Metal shows the aluminium housing, illustrative controls and printed ends. |
-| `drill-guide.jpg`, `drill-guide.webp` | Common shows the 13-part guide with its bushings and knobs. |
-| `drill-guide-print.jpg` | November 1 Print preview shows the four tagged printed parts and excludes the hardware. |
-| `workbench-vise.jpg` | November 1 vise detail in Common. |
-| `apartment.jpg` | Refreshed apartment in Architecture with its linked bench and cabinet, using a 1.2 m display section to show the furniture. The cut is uncapped and leaves source geometry unchanged. |
-
-The November 1 print preview and vise detail use the native executable from the successful [macOS package job](https://github.com/kellertobias/TOSKCAD/actions/runs/41280782003/job/124772142089) at source commit `0562e39bf798694ab678d0baa950d01c66370994`. The capture copy has a separate bundle identifier and a new ad-hoc signature so input stays separate from other running ToskCAD windows. Its executable SHA-256 is `05cceb75cb46ec4a2cefaee4908c98e7878e00b30cf6d0130b827a20aad9c1f7`. Application code and bundled project files are unchanged. This locally signed capture copy is not a distributed release artifact.
-
-The legacy capture copies use cameras saved through the native MCP API. The bundled project files are [`toolcase.tcd`](../examples/toolcase.tcd), [`examples/welded-workbench.tcd`](../examples/welded-workbench.tcd), [`cabinet.tcd`](../examples/cabinet.tcd), [`front-panel.tcd`](../examples/front-panel.tcd), [`drill-guide.tcd`](../examples/drill-guide.tcd) and [`apartment.tcd`](../examples/apartment.tcd). The apartment's references were explicitly refreshed while retaining its project, room and placement identities. Its sofa and coffee table leave the bedroom approach clear.
-
-The print package preserves model coordinates, including the guide fence below Z=0. The slicer must orient and arrange the parts. Export verification does not establish printability or a fit for every printer.
+The approved logo, icon and monochrome logo come from `assets/branding`. Older gallery images kept for historical links are excluded from the capture pipeline.
 
 The SVG sheets are evaluated native drawing exports:
 
@@ -68,7 +49,16 @@ Run `node --test tools/website-releases.test.mjs` to check release filtering and
 
 ### Tool-state captures
 
-The homepage and manual use native ToskCAD 0.22.0 captures of the Cabinet Assistant, weld W1, folded front-panel stock and bend properties, a trial XY sketch on a copy of the drill-guide example, the arranged drill-guide print plate, the apartment's active drawing sheet and the Toolcase's saved Lower drawer extended pose. The gallery insets magnify real ribbon controls for each featured workflow. The front panel uses the app’s native four-view layout. The drill-guide sketch places three 12.2 mm circles over the actual bushing seats. The traffic lights are part of the WebP captures, placed before the native app title. The hero uses the editable workshop assembly from the video with the gearbox placement editor open. The Tube / profile image captures the live editor in the welded workbench project.
+Download the macOS package for the intended release and verify its checksum. From a matching checkout, run the following with a working GPU, Pillow, Python and Node. Set `TOSKCAD` to the path of the published executable inside the app bundle. The commands require fresh output directories.
+
+```sh
+python3 tools/manual-screenshots.py --binary "$TOSKCAD" --captures /tmp/toskcad-manual
+python3 tools/website-screenshots.py --binary "$TOSKCAD" --captures /tmp/toskcad-home
+python3 tools/website-screenshots.py --verify --captures /tmp/toskcad-home
+node --test tools/website-manual.test.mjs tools/website-capture.test.mjs
+```
+
+The [offscreen runner](../docs/native-captures.md) sends input to the native application. The stills show the application at 2× density with no cursor or added window chrome. Review the images before committing the WebPs, the two image indexes, the versioned links and the capture record. Keep the original PNGs and JSON receipts outside the deployed site. The film uses the same executable with `--record`, separate trusted input timelines and visible pointer feedback.
 
 The landscape WB-102 presentation keeps the native isometric and its 22 weld callouts at drawing scale on the left. The unchanged order table is on the right, with the original title block below. The viewport paper in the apartment capture reflects the running app. The plan next to it opens as a blueprint.
 
@@ -76,20 +66,10 @@ The landscape WB-102 presentation keeps the native isometric and its 22 weld cal
 
 The manual preserves each feature’s bookmark and makes the full text available without JavaScript. The enhanced view lets readers choose a category, filter its tool list, and open one tool at a time. It reuses reviewed ribbon artwork where available and uses workspace symbols for entries without dedicated artwork. Every manual entry has its own native screenshot. The [recipe list](../tools/manual-recipes.json) maps each feature ID to a workspace, project fixture, ordered actions, expected visible text and applicable geometry checks. [Image hashes](../tools/manual-screenshots.json) bind that list to the checked-in WebPs.
 
-Run `python3 tools/manual-screenshots.py` from the repository root with Pillow, Node, the pinned Rust toolchain and a working GPU. The reference captures use macOS and Metal. Add `--website` to refresh the native apartment and Move Face examples and recompose the website set from those captures and the saved inputs below. Review the resulting images and commit them with the updated manual and hashes. The command uses an isolated Cargo target and a temporary capture folder. It opens no desktop windows and never moves the system pointer.
+For a local rehearsal, run `python3 tools/manual-screenshots.py` in a disposable checkout. This builds an example in a temporary Cargo target and replaces the checkout's manual images. For release evidence, always pass the published executable. Both modes use the native modeling backend. Actions that open an external dialog or write files can stop at button press. The MCP example shows disconnected controls without opening a socket. Import examples use the repository's STEP and KiCad test files.
 
-The runner sends events to the production UI at 1360 × 860 logical pixels and renders at 2× density. Modeling previews use the native backend. A command that opens an external dialog or writes files is shown at button press, before release. MCP shows the disconnected control and local history without opening a socket. The import examples use the repository's STEP and KiCad test files. The compositor only adds the window frame to manual images. It preserves the full tool and viewport.
-
-For a new entry, add a recipe at the same position as its article. Use `invoke:` with a registry ID, `click:` or `press:` with a painted label, and `field:` followed by `type:` for numeric edits. Include specific Inspector text. Add `@model:` and the tool name for a modeling form, `@selection` for selected bodies and `@preview` for an applicable result. Model bounds are in millimetres. Standalone tools check their preview bounds and equipment checks the newly placed occurrence. Other models check the underlying fixture. A failed recipe stops publication. The app can generate new internal IDs when it opens a fixture, so compare the validated state and framing when reviewing regenerated files. Run `node --test tools/website-manual.test.mjs` to check coverage, links, resolution and image identity without a GPU.
+For a new entry, add a recipe at the same position as its article. Use `invoke:` with a registry ID, `click:` or `press:` with a painted label, and `field:` followed by `type:` for numeric edits. Include specific Inspector text. Add `@model:` and the tool name for a modeling form, `@selection` for selected bodies and `@preview` for an applicable result. Model bounds are in millimetres. Standalone tools check their preview bounds and equipment checks the newly placed occurrence. Other models check the underlying fixture. A failed recipe stops publication. The app can generate new internal IDs when it opens a fixture, so compare the validated state and framing when reviewing regenerated files. Run `node --test tools/website-manual.test.mjs tools/website-capture.test.mjs` to check coverage, links, resolution and image identity without a GPU.
 
 The command panels show in-app tokens and arguments. Run `commands` to search the registry and `help box` to check a signature. Regenerate the [command inventory](../docs/command-coverage.md) after changing the registry.
 
-The workshop image enlarges the viewport. The apartment uses the native camera to frame the model, keeping the complete Levels sidebar, Elevation overlay and origin marker in view. The drill-guide sketch uses `rect 4 4 116 86` on a copy of the bundled project with the three working bushing circles visible.
-
-### Screenshot composition
-
-The direct face example requires a build containing CAD-687. Publish that example with the corresponding release. To capture it without a desktop window, run `node tools/with-temporary-cargo-target.mjs cargo run --locked -p multicad-ui --example project_shell_review -- Move-face.tcd /tmp/toskcad-move --move-face`. This mode creates Box 1 in memory, selects its top face and enters 10 mm in the Z field. Run `python3 tools/website-screenshots.py /tmp/toskcad-move --move-face` to generate both WebPs. The manual’s Extrude example uses its separate Join preview.
-
-To update the Architecture image, run `node tools/with-temporary-cargo-target.mjs cargo run --locked -p multicad-ui --example project_shell_review -- examples/apartment.tcd /tmp/toskcad-apartment --website-apartment` on a machine with a GPU. Check the floor name and elevation at the origin and the slab thickness in the side overlay. Copy `/tmp/toskcad-apartment/apartment-1360x860-2x.png` to `tools/fixtures/website-screenshots/apartment.png` before rebuilding the WebP. This mode renders the real application offscreen and removes the pointer.
-
-Run `python3 tools/website-screenshots.py` with Pillow installed to rebuild the five published images from the native inputs in `tools/fixtures/website-screenshots/`. Pass a capture directory to regenerate from a fresh set. The compositor accepts 2720 × 1720 native captures named `workshop.png`, `apartment.png`, `drill-guide.png`, `cylinder.png` and `sketch-select.png`. Use the workshop Move / Copy Inspector, the apartment Architecture viewport, the drill-guide XY sketch, a ready Cylinder preview, and Sketch Select with a circle selected. Use `--output` to check a candidate set without writing into the site. This script reproduces the composition and WebP encoding from those five inputs.
+The workshop and apartment use native camera framing. The apartment shows the Levels sidebar, elevation overlay and origin marker. The drill-guide sketch uses `rect 4 4 116 86` on a copy of the bundled project with the three working bushing circles visible.

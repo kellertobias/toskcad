@@ -7,7 +7,7 @@ from html import escape, unescape
 import json
 from pathlib import Path
 import re
-import runpy
+from PIL import Image
 import shutil
 import subprocess
 import sys
@@ -17,8 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 MANIFEST = TOOLS / "manual-recipes.json"
 MANUAL = ROOT / "website/manual.html"
-COMPOSITOR = TOOLS / "website-screenshots.py"
-window = runpy.run_path(str(COMPOSITOR))["window"]
 ARTICLE = re.compile(r'<article class="manual-entry" id="feature-([a-z0-9-]+)".*?</article>', re.S)
 FIGURE = re.compile(
     r'<h3 class="manual-subheading">(?:Inspector and preview|Tool in use)</h3>\s*<figure>.*?</figure>\s*',
@@ -48,7 +46,13 @@ def encode(folder, stage, row):
     for label in row["expected"]:
         if not label.startswith("@") and label not in state["labels"]:
             raise ValueError(f"{name}: missing visible label {label}")
-    image = window(folder / f"{name}.png")
+    raw = folder / f"{name}.png"
+    if state.get("png_sha256") != digest(raw):
+        raise ValueError(f"{name}: mismatched screenshot and capture metadata")
+    with Image.open(raw) as source:
+        if source.size != (2720, 1720):
+            raise ValueError(f"{name}: wrong capture size")
+        image = source.convert("RGB")
     target = stage / f"{name}.webp"
     # Preserve the 2x UI text and the full viewport. Do not patch the tool or its geometry.
     image.save(target, quality=88, method=4)
@@ -90,37 +94,37 @@ def publish(folder, stage, html, rows):
     MANUAL.write_text(updated)
 
 
-def render(folder, website):
+def render(folder):
     runner = ["cargo", "run", "--locked", "-p", "multicad-ui", "--example", "project_shell_review", "--"]
     subprocess.run([*runner, MANIFEST, folder, "--manual"], cwd=ROOT, check=True)
-    if website:
-        subprocess.run([*runner, "examples/apartment.tcd", folder, "--website-apartment"], cwd=ROOT, check=True)
-        subprocess.run([*runner, "Move-face.tcd", folder, "--move-face"], cwd=ROOT, check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--website", action="store_true", help="Also rebuild the website examples")
+    parser.add_argument("--binary", type=Path, help="published ToskCAD executable")
+    parser.add_argument("--captures", type=Path, help="retain or reuse an existing verified capture batch")
+    parser.add_argument("--website", action="store_true", help="also capture the homepage in the same release")
     parser.add_argument("--render", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.render:
-        render(args.render, args.website)
+        render(args.render)
         return
+    if args.website and not args.binary:
+        parser.error("--website requires --binary to guarantee a single source build")
     html = MANUAL.read_text()
     rows = recipes(html)
     with tempfile.TemporaryDirectory(prefix="toskcad-manual-") as directory:
-        folder = Path(directory)
-        command = ["node", TOOLS / "with-temporary-cargo-target.mjs", sys.executable,
-                   Path(__file__).resolve(), "--render", folder]
+        folder = args.captures.resolve() if args.captures else Path(directory) / "native"
+        if args.binary:
+            subprocess.run([args.binary.resolve(strict=True), "--capture", MANIFEST, folder],
+                           cwd=ROOT, check=True)
+        elif not args.captures:
+            subprocess.run(["node", TOOLS / "with-temporary-cargo-target.mjs", sys.executable,
+                            Path(__file__).resolve(), "--render", folder], cwd=ROOT, check=True)
+        publish(folder, Path(directory) / "encoded", html, rows)
         if args.website:
-            command.append("--website")
-        subprocess.run(command, cwd=ROOT, check=True)
-        publish(folder, folder / "encoded", html, rows)
-        if args.website:
-            fixtures = TOOLS / "fixtures/website-screenshots"
-            shutil.copyfile(folder / "apartment-1360x860-2x.png", fixtures / "apartment.png")
-            subprocess.run([sys.executable, COMPOSITOR, fixtures], check=True)
-            subprocess.run([sys.executable, COMPOSITOR, folder, "--move-face"], check=True)
+            subprocess.run([sys.executable, TOOLS / "website-screenshots.py",
+                            "--binary", args.binary.resolve(strict=True)], cwd=ROOT, check=True)
     subprocess.run(["node", "--test", "tools/website-manual.test.mjs"], cwd=ROOT, check=True)
 
 

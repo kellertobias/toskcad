@@ -1,0 +1,81 @@
+{
+  "recipes": "98ef43315823ae8aaf53ff6a77d715468b3453c367aad1fde35de01ecacdb74b",
+  "images": {
+    "apartment-drawings": "b6932a52e97684a6cb1e671106e4f4cee84f56b1713983df3ae8473b9e1fa27e",
+    "apartment-reference": "b7b6395c5bb7ae0290287d261401ea554b397afb695cba457a9f14675247f375",
+    "cabinet-assistant": "ce83bf52fbd2cb7d6a995819466acec333849c324a7b145813bbbaa16cba2a1a",
+    "drill-guide-plate": "593efaf4287048242d1ed8d40010af1274b6abe2ec4be6275696221b37dfd1db",
+    "drill-guide-sketch": "48355d481fa232c482b86d4059a668f7f37805585d44d09194894c91265af093",
+    "front-panel-inspector": "23f95765c074ea88bcd964a245946765f88caf0d932afb833e4b91296f03cf66",
+    "move-corner": "183f8869b9333b0d8226da63d90fa7406788233c82afde0ba34983f6563d4c25",
+    "move-corner-detail": "b505f78cf2a4991ae42ee5cbbb1e46e97da5d7bd2cb42f571933e4a9578968de",
+    "move-edge": "16646d58e490b7a9515ae29dbe282c124f19439dd0ecfbdc048225b11fdd4f45",
+    "move-edge-detail": "439ecdad03ff9ca57450b4b2c29c42dfd035d78f16d01df70932bbd6b6bb9287",
+    "move-face-direct": "c36d4ca96cf0b4f7622517aba90a8e6e2e34a11f182523f75e237401745cd775",
+    "move-face-direct-detail": "721b091bd7417b743f81b53b97f24195bb0d618146131211df184434e405bb12",
+    "move-part": "2142d37cef093a93383d9c1e3f9b12ce89d304206ae560ffd02ee5d5269a85fe",
+    "move-part-detail": "3dd46edb1acc5e40c8f9d5681cc7830ae8ff812d227a3bbcac83784221c07dfb",
+    "toolcase-motion-study": "353976927614f0ca36f7b46b380a290666d4785b93a116dc61fc39789fee9cb0",
+    "toolcase-plywood": "b9dae9092ea48f653145ba2a629159be7c68cd0fe8e3ab0718af57e9702b9127",
+    "workbench-weld-inspector": "5b7b67fe38dfda5d6f7adc0668b4159be4c3e472b063030baba1d6e85fc32192",
+    "workshop-in-app": "1cb438532f7bb3fef37d581cf4904d173a5e5e268cc8e9b53062a37b269216b4"
+  },
+  "captures": {
+    "workshop-in-app": {
+      "png": "1c61b3b155af62d51021e21aa884c38c6915f1809a641b2e97471f02847bb712",
+      "state": "4c72a5f9da55e6468a9de87e419732e2192fb214eec89ffd50bdb8e3a6ecff32"
+    },
+    "workbench-weld-inspector": {
+      "png": "6404affa8c798630c769687f53f97c369dcb925ffe4de1453174476673e8356b",
+      "state": "6319c6c45d9e5dd3d4d539c5e14a522f6465663c8bf62c757be95e43fc49ef97"
+    },
+    "cabinet-assistant": {
+      "png": "f42ebb1f147620b101cc28b06e06eabca9817061c30ed3acd6df473eccf6487f",
+      "state": "6cfb2a8ad4826a1500f9958497f8aa5a5a1c23208bf80046e3f319c5a3b3cec1"
+    },
+    "front-panel-inspector": {
+      "png": "a3f09d899c4789a86e2401ee6fa95bbc5af2f11cb509c45d50c24ede9fb7a9f9",
+      "state": "a73f243f2f86735b204891a113f6afff55123444e0574f42862eea30de738c3e"
+    },
+    "drill-guide-sketch": {
+      "png": "adb135746b370d9fcda83384c23cc9b21fc2e9197b9c9f5e9d8f58e71b009a41",
+      "state": "2fcf17614c40ba32f6c90d5f969977f3b63dc8bd6c7fba1d0aa806faf4921632"
+    },
+    "drill-guide-plate": {
+      "png": "e274a0bc95e4953d1ac86e7dca52b6332a05847e2d2943d9b7125f6e86eabd6c",
+      "state": "2536241a125343b9871fc195a89a1636f46fcbda33a1c8c37139ab405d76b2a2"
+    },
+    "apartment-reference": {
+      "png": "23598fef7a2ccd78e789273b9b3cde1c49522180dc872d6d90d14e5c59c873cc",
+      "state": "5ca815cddcb5dc32d11c48e290af079f3b3136ba5a2b798446172d2853c9e19a"
+    },
+    "apartment-drawings": {
+      "png": "83ac47f61782e8233ca93b48ada578ef6358a891efb647f9e6fa92737cf82dd7",
+      "state": "2c6eb086e672b90cdb90bfc08adf10a496c028c0c27a1fd51630772fa0004a60"
+    },
+    "toolcase-motion-study": {
+      "png": "0f2de1cce9cda4696df7033cca87b386ed068107bca069ef8ecfcc692025fab7",
+      "state": "fe70ca5c29fa55b23aa0ddacfa25362028b003fd5c9538106ea9040e86b6eae7"
+    },
+    "toolcase-plywood": {
+      "png": "6e598a3be37d6d91444dbe52885adca92e2f52bf3bd88109cc835c0022b39776",
+      "state": "6923b97529634f0cca4ba592f5fff5be236e3c4e706ead6861470efb66b4fe22"
+    },
+    "move-part": {
+      "png": "19f05e2891a63ee050e2e389afa4adcd5ffd3e1972e7868b3aa3d0d86420f763",
+      "state": "bdb242a910637fe682306a79d38ffe1ce7fae1b8c8c1db928b60006a487b2033"
+    },
+    "move-face-direct": {
+      "png": "4c1e500a4da80924730905aa69216d53350f408214245cdb7471ebcaef7ed186",
+      "state": "d34c48562c6b9decdaf87f9b3d24659b656000f71eee099ead420a09bca5eb65"
+    },
+    "move-corner": {
+      "png": "e952a162df49e23ef2470d3695a7f6e8f7b43f8b6175839321903bbbc542399c",
+      "state": "a4fb3638a2fdea41e26c73aa7274fc282635bf908340f07bbbbe46b9a099f10f"
+    },
+    "move-edge": {
+      "png": "820bc42e9192c0af3f2fee843de558d90dffd7732b3e180f0a8bee53be4c0f3e",
+      "state": "a916d0fe71615bab919bad3ef3a5bb79b39c41e50ce1570a756db4c406e54f56"
+    }
+  }
+}

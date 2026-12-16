@@ -48,6 +48,14 @@ test('each manual feature has a distinct replay and visible evidence', () => {
   }
 });
 
+test('every feature has a distinct menu entry with an available icon', () => {
+  const links = [...html.matchAll(/href="#feature-([a-z0-9-]+)" data-feature="feature-\1"><img src="assets\/manual-icons\/([a-z0-9-]+)\.svg"/g)];
+  assert.deepEqual(links.map(([, id]) => id).sort(), [...names].sort());
+  for (const [, id, icon] of links) {
+    assert.match(read('website/assets/manual-icons/' + icon + '.svg').toString(), /<svg\b/, id);
+  }
+});
+
 test('each manual entry links to its own complete native WebP', () => {
   assert.deepEqual(Object.keys(index.images), names);
   assert.equal(new Set(Object.values(index.images)).size, names.length, 'duplicate screenshot');
