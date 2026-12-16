@@ -114,7 +114,7 @@ jobs:
         run: cargo nextest run --locked -p multicad-precision -p multicad-rust-kernel
       - name: Linux native window development libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev
+        run: bash .github/scripts/install-linux-window-libraries.sh
       - name: Build every workspace target
         if: matrix.group == 'files'
         run: cargo build --workspace --all-targets --locked && df -h .
