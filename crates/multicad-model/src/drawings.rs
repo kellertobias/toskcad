@@ -749,6 +749,7 @@ impl Model {
             view.paper_chord_tolerance_mm / scale,
         )?);
         let mut labels = vec![];
+        crate::levels::ramp_vectors(document, view, &identities, &mut vectors, &mut labels)?;
         for plan in planting.into_values() {
             vectors.extend(plan.vectors);
             labels.extend(plan.labels);

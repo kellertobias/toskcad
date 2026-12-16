@@ -385,7 +385,7 @@ fn implemented(command: Command) -> bool {
 /// open, on every Sketch tab and outside the horizontal scroll.
 pub const SKETCH_SESSION: [&str; 2] = ["finish-sketch", "abort-sketch"];
 const COMPACT_TILE_WIDTH: f32 = 68.;
-const COMPACT_ARCHITECTURE_ROOT_WIDTH: f32 = 65.;
+const COMPACT_ARCHITECTURE_ROOT_WIDTH: f32 = 61.;
 const COMPACT_SEPARATOR: f32 = 9.;
 const SEPARATOR: f32 = 19.;
 const SECTION_LABEL: f32 = 14.;

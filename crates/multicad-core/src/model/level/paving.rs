@@ -10,12 +10,14 @@ pub const PAVING_CAPABILITY: &str = "architecture.paving.1";
 pub enum PavingKind {
     Walkway,
     Driveway,
+    Ramp,
 }
 impl PavingKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Walkway => "Walkway",
             Self::Driveway => "Driveway",
+            Self::Ramp => "Ramp",
         }
     }
 }
@@ -25,6 +27,52 @@ impl PavingKind {
 pub enum PathGrade {
     Ground { site: EntityId },
     Graded { start: Dimension, end: Dimension },
+    Ramp { ends: Box<[RampDatum; 2]> },
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RampDatum {
+    Elevation { value: Dimension },
+    Level { id: EntityId },
+    Landing { id: EntityId },
+    Ground { id: EntityId },
+    Paving { id: EntityId, end: bool },
+}
+impl RampDatum {
+    fn resolve(
+        &self,
+        doc: &Document,
+        params: &EvaluatedParameters,
+        point: &mut [f64; 2],
+    ) -> Result<f64, DocumentError> {
+        match self {
+            Self::Elevation { value } => number(value, Unit::Millimeter, params),
+            Self::Level { id } => Ok(resolve_level(doc, params, *id)?.elevation_mm),
+            Self::Ground { id } => Ok(model::ground(doc)?
+                .filter(|(site, _)| site == id)
+                .ok_or_else(|| invalid("Select a valid site ground"))?
+                .1
+                .height_at(*point)),
+            Self::Landing { id } => {
+                let landing = read_slab(doc, *id)?;
+                if landing.kind == SlabKind::Pedestal {
+                    resolve_pedestal_top(doc, params, &landing)
+                } else {
+                    Ok(resolve_slab(doc, params, &landing)?.top_mm)
+                }
+            }
+            Self::Paving { id, end } => {
+                let path = read_paving(doc, *id)?;
+                if path.kind == PavingKind::Ramp {
+                    return Err(invalid("Connect to a driveway or walkway endpoint"));
+                }
+                let surface = path.resolve(doc, params)?;
+                let i = if *end { surface.route.len() - 1 } else { 0 };
+                *point = surface.route[i];
+                Ok(surface.elevations[i])
+            }
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,10 +92,20 @@ pub struct ResolvedPaving {
     pub ground: Option<GroundDefinition>,
 }
 
+impl ResolvedPaving {
+    pub fn grade_percent(&self) -> f64 {
+        100. * (self.elevations[self.elevations.len() - 1] - self.elevations[0]) / self.run_mm
+    }
+}
 impl PavingDefinition {
     fn inputs(&self) -> Result<Vec<Link>, DocumentError> {
         if !(2..=model::MAX_WALL_POINTS).contains(&self.route.len()) {
             return Err(invalid("Draw an open route with at least two points"));
+        }
+        if (self.kind == PavingKind::Ramp) != matches!(self.grade, PathGrade::Ramp { .. })
+            || (self.kind == PavingKind::Ramp && self.route.len() != 2)
+        {
+            return Err(invalid("A ramp needs a start and an end point"));
         }
         let mut dims = vec![&self.width];
         dims.extend(self.route.iter().flatten());
@@ -55,6 +113,19 @@ impl PavingDefinition {
         match &self.grade {
             PathGrade::Ground { site } => links.push(Link::new(*site, "site")),
             PathGrade::Graded { start, end } => dims.extend([start, end]),
+            PathGrade::Ramp { ends } => {
+                for (i, datum) in ends.iter().enumerate() {
+                    match datum {
+                        RampDatum::Elevation { value } => dims.push(value),
+                        RampDatum::Level { id }
+                        | RampDatum::Landing { id }
+                        | RampDatum::Ground { id }
+                        | RampDatum::Paving { id, .. } => {
+                            links.push(Link::new(*id, format!("ramp_end/{i}")))
+                        }
+                    }
+                }
+            }
         }
         check_all(&dims)?;
         links.extend(parameter_links(dims));
@@ -71,11 +142,22 @@ impl PavingDefinition {
         if width <= 1e-3 {
             return Err(invalid("Path width must be positive"));
         }
-        let route = self
+        let mut route = self
             .route
             .iter()
             .map(|[x, y]| Ok([mm(x)?, mm(y)?]))
             .collect::<Result<Vec<_>, DocumentError>>()?;
+        let mut ramp = vec![];
+        if let PathGrade::Ramp { ends } = &self.grade {
+            for (point, datum) in route.iter_mut().zip(ends.iter()) {
+                ramp.push(datum.resolve(doc, params, point)?);
+            }
+            if (ramp[0] - ramp[1]).abs() < 1e-6 {
+                return Err(invalid(
+                    "Set different start and end elevations for the ramp",
+                ));
+            }
+        }
         // Reuse the wall planner's exact, shared miter stations and loop checks.
         let path = model::ResolvedWall {
             points: route,
@@ -104,6 +186,7 @@ impl PavingDefinition {
                 let z = path.points.iter().map(|&p| g.height_at(p)).collect();
                 (Some(g), z)
             }
+            PathGrade::Ramp { .. } => (None, ramp),
             PathGrade::Graded { start, end } => {
                 let (a, b) = (mm(start)?, mm(end)?);
                 let mut distance = 0.;
@@ -149,15 +232,17 @@ pub fn prepare_paving(
     let body = path.output.body;
     let inputs = path.inputs()?;
     let definition = definition(PAVING_TYPE, path)?;
+    let ramp = path.kind == PavingKind::Ramp;
     if let Some(feature) = existing {
-        if read_paving(doc, feature)?.output != path.output {
+        let old = read_paving(doc, feature)?;
+        if old.output != path.output || (old.kind == PavingKind::Ramp) != ramp {
             return Err(error("A path edit keeps its original Part"));
         }
         edit(
             session,
             expected_revision,
             actor,
-            "Edit paving",
+            if ramp { "Edit ramp" } else { "Edit paving" },
             feature,
             definition,
             inputs,
@@ -170,7 +255,7 @@ pub fn prepare_paving(
             session,
             expected_revision,
             actor,
-            "Create paving",
+            if ramp { "Create ramp" } else { "Create paving" },
             ArchitectureRequest {
                 feature: EntityId::new(),
                 body,

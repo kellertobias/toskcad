@@ -39,6 +39,7 @@ pub enum ArchitectureKind {
     Level,
     Slab,
     Paving,
+    Ramp,
     Ceiling,
     Roof,
     CurtainWall,
@@ -57,6 +58,7 @@ impl ArchitectureKind {
             Self::Level => "Level",
             Self::Slab => "Floor slab",
             Self::Paving => "Paved path",
+            Self::Ramp => "Ramp",
             Self::Ceiling => "Ceiling",
             Self::Roof => "Roof",
             Self::CurtainWall => "Curtain wall",
@@ -482,8 +484,8 @@ impl ArchitecturePanel {
             elevation: mm(0.)?,
             level_placement: None,
             height: mm(2750.)?,
-            paving: (kind == ArchitectureKind::Paving)
-                .then(|| paving::Fields::new(document))
+            paving: (matches!(kind, ArchitectureKind::Paving | ArchitectureKind::Ramp))
+                .then(|| paving::Fields::new(document, kind == ArchitectureKind::Ramp))
                 .transpose()?,
             ceiling: ceiling::Fields::new()?,
             roof_pitch: DimensionField::from_dimension(&model::angle(0.), "deg")?,
@@ -491,7 +493,7 @@ impl ArchitecturePanel {
             slab_thickness: mm(model::DEFAULT_LEVEL_SLAB_THICKNESS_MM)?,
             level,
             copy_exterior_from: None,
-            outline: if kind == ArchitectureKind::Paving {
+            outline: if matches!(kind, ArchitectureKind::Paving | ArchitectureKind::Ramp) {
                 let mut o = OutlineEditor::from_mm(OutlineKind::SitePath, &[], false);
                 o.start_drawing();
                 o
@@ -554,7 +556,15 @@ impl ArchitecturePanel {
             return Ok(panel);
         }
         if let Ok(source) = model::read_paving(document, feature) {
-            let mut panel = Self::new(document, name, ArchitectureKind::Paving)?;
+            let mut panel = Self::new(
+                document,
+                name,
+                if source.kind == model::PavingKind::Ramp {
+                    ArchitectureKind::Ramp
+                } else {
+                    ArchitectureKind::Paving
+                },
+            )?;
             panel.feature = Some(feature);
             panel.body = source.output.body;
             panel.outline = OutlineEditor::new(OutlineKind::SitePath, &source.route, false)?;
@@ -786,6 +796,7 @@ impl ArchitecturePanel {
                 | ArchitectureKind::Column
                 | ArchitectureKind::CurtainWall
                 | ArchitectureKind::Paving
+                | ArchitectureKind::Ramp
                 | ArchitectureKind::Ceiling
                 | ArchitectureKind::Roof
                 | ArchitectureKind::Slab
@@ -833,7 +844,10 @@ impl ArchitecturePanel {
     pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
         if !(matches!(
             self.kind,
-            ArchitectureKind::Paving | ArchitectureKind::Slab | ArchitectureKind::Roof
+            ArchitectureKind::Paving
+                | ArchitectureKind::Ramp
+                | ArchitectureKind::Slab
+                | ArchitectureKind::Roof
         ) || (self.kind == ArchitectureKind::Pedestal && self.pedestal.draws_outline()))
         {
             return Err("Choose a free plan outline before entering coordinates".into());
@@ -985,6 +999,10 @@ impl ArchitecturePanel {
             }
         }
         let changed = self.outline.viewport(document, &view, z, &targets);
+        if self.kind == ArchitectureKind::Ramp && self.outline.drawing() && self.outline.len() == 2
+        {
+            self.outline.finish();
+        }
         if changed {
             self.stamp.changed();
             self.error = None;
@@ -1197,12 +1215,16 @@ impl ArchitecturePanel {
                     },
                 }
             }
-            ArchitectureKind::Paving => {
+            ArchitectureKind::Paving | ArchitectureKind::Ramp => {
                 let fields = self.paving.as_ref().ok_or("Missing path settings")?;
+                let path = fields.definition(document, &self.outline, self.body)?;
+                if self.kind == ArchitectureKind::Ramp {
+                    paving::Fields::resolve(document, &path)?;
+                }
                 ArchitectureCommand::Paving {
                     edit: self.feature,
                     name,
-                    path: Box::new(fields.definition(document, &self.outline, self.body)?),
+                    path: Box::new(path),
                     material: fields.material,
                 }
             }
@@ -1408,13 +1430,18 @@ impl ArchitecturePanel {
                     changed |= fields.show(ui, document, &levels, &mut self.level);
                 }
             }
-            ArchitectureKind::Paving => {
+            ArchitectureKind::Paving | ArchitectureKind::Ramp => {
                 if let Some(fields) = &mut self.paving {
                     changed |= fields.show(ui, document);
                 }
                 changed |=
                     self.outline
                         .show(ui, document, crate::localization::text("the site plan"));
+                if self.kind == ArchitectureKind::Ramp
+                    && let Some(fields) = &self.paving
+                {
+                    fields.summary(ui, document, &mut self.outline, self.body);
+                }
             }
             ArchitectureKind::Ceiling => {
                 ui.label(crate::localization::text("Level"));

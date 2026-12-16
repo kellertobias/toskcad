@@ -277,6 +277,7 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
                     "level",
                     "wall",
                     "stairs",
+                    "ramp",
                     "door",
                     "window-tool",
                     "vertical-cutout",
@@ -428,6 +429,7 @@ mod tests {
                 "level",
                 "wall",
                 "stairs",
+                "ramp",
                 "door",
                 "window-tool",
                 "vertical-cutout"

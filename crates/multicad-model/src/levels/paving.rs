@@ -183,3 +183,84 @@ pub(crate) fn build_paving(
     }
     crate::compound_cutouts::union(&pieces, id, policy, interrupt)
 }
+
+/// Annotate only visible ramp bodies. In section the arrow sits above the
+/// actual sloping top edge, in plan it runs along the centreline.
+pub(crate) fn ramp_vectors(
+    doc: &Document,
+    view: &multicad_core::drawings::DrawingView,
+    parts: &std::collections::BTreeSet<EntityId>,
+    vectors: &mut Vec<DrawingVector>,
+    labels: &mut Vec<multicad_core::drawings::SourceLabel>,
+) -> Result<(), ModelError> {
+    use multicad_core::drawings::{SourceLabel, scale_factor, view_coordinates};
+    if matches!(view.kind, ViewKind::Detail { .. }) {
+        return Ok(());
+    }
+    let plan = view.frame.u[2].abs() < 1e-8 && view.frame.v[2].abs() < 1e-8;
+    let scale = scale_factor(view.scale);
+    for &part in parts {
+        let Some(id) = feature_of(doc, part, model::PAVING_TYPE) else {
+            continue;
+        };
+        if !vectors
+            .iter()
+            .any(|v| v.source == part && (plan || v.role == VectorRole::Section))
+        {
+            continue;
+        }
+        let path = model::read_paving(doc, id).map_err(|e| error(Some(id), e))?;
+        if path.kind != model::PavingKind::Ramp {
+            continue;
+        }
+        let params = multicad_core::parameters::evaluate(doc).map_err(|e| error(Some(id), e))?;
+        let ramp = path.resolve(doc, &params).map_err(|e| error(Some(id), e))?;
+        let at = |i: usize| {
+            view_coordinates(
+                view,
+                [ramp.route[i][0], ramp.route[i][1], ramp.elevations[i]],
+            )
+        };
+        let (a, b) = if ramp.grade_percent() > 0. {
+            (at(0), at(1))
+        } else {
+            (at(1), at(0))
+        };
+        let len = (b[0] - a[0]).portable_hypot(b[1] - a[1]);
+        if len < 1e-5 || (!plan && (b[0] - a[0]).abs() < ramp.run_mm * 0.999) {
+            continue;
+        }
+        let u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        let side = if u[0] < 0. { -1. } else { 1. };
+        let v = [-u[1] * side, u[0] * side];
+        let offset = if plan { 0. } else { 3. / scale };
+        let point = |s: f64, h: f64| -> Point {
+            std::array::from_fn(|i| a[i] + s * u[i] + (offset + h) * v[i])
+        };
+        let tip = point(0.85 * len, 0.);
+        let size = (3. / scale).min(len * 0.18);
+        for from in [
+            point(0.15 * len, 0.),
+            point(0.85 * len - size, size * 0.5),
+            point(0.85 * len - size, -size * 0.5),
+        ] {
+            vectors.push(DrawingVector {
+                color_rgb: None,
+                source: part,
+                material_part: part,
+                role: VectorRole::Visible,
+                curve: VectorCurve::Line { a: from, b: tip },
+                preview_mm: vec![from, tip],
+                line_width_mm: 0.18,
+            });
+        }
+        let mut position = point(len * 0.5, 4. / scale);
+        position[0] -= 5. / scale;
+        labels.push(SourceLabel {
+            source: part,
+            at_mm: position,
+            text: format!("{:.1}%", ramp.grade_percent().abs()),
+        });
+    }
+    Ok(())
+}

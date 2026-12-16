@@ -78,6 +78,7 @@ pub enum Icon {
     ArchitectureTower,
     Timber,
     MechanicalScrew,
+    Ramp,
     Stairs,
     Water,
     Electrical,
@@ -1305,6 +1306,11 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
         Icon::Close => {
             line([6., 6.], [18., 18.]);
             line([18., 6.], [6., 18.]);
+        }
+        Icon::Ramp => {
+            path(&[[3., 20.], [21., 6.], [21., 20.], [3., 20.]]);
+            path(&[[3., 14.], [15., 4.], [10., 4.]]);
+            line([15., 4.], [15., 9.]);
         }
         Icon::Stairs => {
             path(&[

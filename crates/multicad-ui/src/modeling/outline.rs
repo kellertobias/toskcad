@@ -482,7 +482,6 @@ impl OutlineEditor {
             self.source = Some(session.preparation_snapshot());
         }
     }
-    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.corners.len()
     }

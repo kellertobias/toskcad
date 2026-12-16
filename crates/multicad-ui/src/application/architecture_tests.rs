@@ -2472,7 +2472,9 @@ fn category_tabs_replace_the_peer_row_and_keep_the_model_viewport_in_place() {
         let row_y = architecture.center().y;
         let root = click(&mut app, &ctx, size, architecture.center());
         let viewport_y = app.current().sketch.viewport_rect.unwrap().min.y;
-        let root_tools = ["Wall", "Door", "Window", "Cutout", "Levels", "Stairs"];
+        let root_tools = [
+            "Wall", "Door", "Window", "Cutout", "Levels", "Stairs", "Ramp",
+        ];
         for label in root_tools {
             let tool = bounds(&root, label);
             assert!(tool.min.y >= architecture.max.y && tool.max.y <= viewport_y);
@@ -2555,6 +2557,7 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
         for (tool, group, field) in [
             (ModelingTool::Level, None, "Floor-to-floor height"),
             (ModelingTool::Stair, None, "From level"),
+            (ModelingTool::Ramp, None, "Start reference"),
             (ModelingTool::Slab, Some("Structure"), "Slab outline"),
             (
                 ModelingTool::Ceiling,

@@ -6033,3 +6033,13 @@ End elevation	Endhöhe
 Measured across the centreline	Quer zur Mittellinie gemessen
 Route	Verlauf
 Click route points in plan. Enter finishes the route. Backspace removes a point.	Punkte im Grundriss anklicken. Enter beendet den Weg. Rücktaste entfernt einen Punkt.
+Ramp	Rampe
+Start reference	Startbezug
+End reference	Endbezug
+Custom elevation	Eigene Höhe
+Landing	Podest
+Run	Lauflänge
+Missing reference	Fehlender Bezug
+Pick two points for the ramp	Zwei Punkte für die Rampe wählen
+Set different start and end elevations for the ramp	Unterschiedliche Start- und Endhöhen für die Rampe festlegen
+A ramp needs a start and an end point	Eine Rampe benötigt einen Start- und einen Endpunkt
