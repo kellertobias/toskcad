@@ -12,6 +12,7 @@ mod exchange_robustness;
 mod front_panel;
 mod hex_shank_step_command;
 mod incremental_rebuild;
+mod logo;
 mod makerspace;
 mod mcp;
 mod mcp_bevel;
