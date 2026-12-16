@@ -6004,3 +6004,22 @@ The generated body could not be verified.	Der erzeugte Körper konnte nicht gepr
 The project changed. Reopen the script generator.	Das Projekt wurde geändert. Den Skriptgenerator erneut öffnen.
 The script worker is busy. Try again.	Die Skriptausführung ist ausgelastet. Erneut versuchen.
 Use script defaults	Skriptvorgaben verwenden
+Ceiling	Abgehängte Decke
+Choose a room	Raum wählen
+Height above floor	Höhe über Boden
+Drop below slab	Abhängung unter Geschossplatte
+Drop	Abhängung
+Draw a closed room first.	Zuerst einen geschlossenen Raum zeichnen.
+Choose a closed room or click its wall	Geschlossenen Raum wählen oder eine Raumwand anklicken
+No structural slab covers this room.	Über diesem Raum liegt keine Geschossplatte.
+Distance down from the slab underside	Abstand ab Unterkante der Geschossplatte
+Distance up from the finished floor	Höhe ab Oberkante Fertigfußboden
+Tile grid	Plattenraster
+Tile width	Plattenbreite
+Tile length	Plattenlänge
+Grid X	Raster X
+Grid Y	Raster Y
+Offsets from the lower left. Tile sizes include a 2 mm joint.	Versatz von links unten. Plattenmaße enthalten 2 mm Fuge.
+Perimeter recess	Schattenfuge
+Gap width	Fugenbreite
+Recess depth	Rücksprung

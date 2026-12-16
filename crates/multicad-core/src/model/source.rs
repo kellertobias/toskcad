@@ -933,6 +933,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::SLAB_TYPE,
                     super::STAIR_TYPE,
                     super::CURTAIN_TYPE,
+                    super::CEILING_TYPE,
                     super::ROOF_TYPE,
                     super::STRUCTURAL_TYPE,
                     super::PANEL_TYPE,

@@ -617,6 +617,7 @@ fn service_envelope_workflow(backend: GeometryBackend) {
     assert_eq!(dashed.len(), 4);
     assert!(dashed.iter().any(|v| matches!(v.curve, VectorCurve::Line { a, b } if (a[1] - 1650.).abs() < 1e-6 && (b[1] - 1650.).abs() < 1e-6)));
 }
+mod ceiling;
 mod curtain;
 mod roof;
 mod soffit;

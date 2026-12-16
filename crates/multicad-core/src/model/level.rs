@@ -23,6 +23,8 @@ use std::collections::BTreeSet;
 
 mod curtain;
 pub use curtain::*;
+mod ceiling;
+pub use ceiling::*;
 mod roof;
 pub use roof::*;
 mod structural;
@@ -610,6 +612,9 @@ pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError
     }
     for e in features_of(document, CURTAIN_TYPE) {
         read_curtain_wall(document, e.id)?;
+    }
+    for e in features_of(document, CEILING_TYPE) {
+        read_ceiling(document, e.id)?;
     }
     for e in features_of(document, ROOF_TYPE) {
         read_roof(document, e.id)?;

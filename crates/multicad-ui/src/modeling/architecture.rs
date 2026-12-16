@@ -10,6 +10,7 @@ use super::{
     outline::{OutlineEditor, OutlineKind, plan_targets},
 };
 use crate::{controls, egui};
+mod ceiling;
 mod level_placement;
 mod linked;
 mod pedestal;
@@ -36,6 +37,7 @@ use pedestal::PedestalPanel;
 pub enum ArchitectureKind {
     Level,
     Slab,
+    Ceiling,
     Roof,
     CurtainWall,
     Pedestal,
@@ -52,6 +54,7 @@ impl ArchitectureKind {
         match self {
             Self::Level => "Level",
             Self::Slab => "Floor slab",
+            Self::Ceiling => "Ceiling",
             Self::Roof => "Roof",
             Self::CurtainWall => "Curtain wall",
             Self::Pedestal => "Pedestal",
@@ -139,6 +142,11 @@ pub enum ArchitectureCommand {
         name: String,
         wall: Box<model::CurtainWall>,
     },
+    Ceiling {
+        edit: Option<EntityId>,
+        name: String,
+        ceiling: Box<model::CeilingDefinition>,
+    },
     Roof {
         edit: Option<EntityId>,
         name: String,
@@ -192,6 +200,11 @@ impl ArchitectureCommand {
             Self::CurtainWall { edit, name, wall } => {
                 model::prepare_curtain_wall(session, revision, actor, *edit, name, wall)
             }
+            Self::Ceiling {
+                edit,
+                name,
+                ceiling,
+            } => model::prepare_ceiling(session, revision, actor, *edit, name, ceiling),
             Self::Roof { edit, name, roof } => {
                 model::prepare_roof(session, revision, actor, *edit, name, roof)
             }
@@ -289,6 +302,7 @@ impl ArchitectureCommand {
     pub fn edit_id(&self) -> Option<EntityId> {
         match self {
             Self::CurtainWall { edit, .. }
+            | Self::Ceiling { edit, .. }
             | Self::Roof { edit, .. }
             | Self::Structural { edit, .. }
             | Self::Slab { edit, .. }
@@ -317,6 +331,7 @@ pub(super) struct ArchitecturePanel {
     elevation: DimensionField,
     level_placement: Option<LevelPlacement>,
     height: DimensionField,
+    ceiling: ceiling::Fields,
     roof_pitch: DimensionField,
     roof_direction: DimensionField,
     slab_thickness: DimensionField,
@@ -450,6 +465,7 @@ impl ArchitecturePanel {
             elevation: mm(0.)?,
             level_placement: None,
             height: mm(2750.)?,
+            ceiling: ceiling::Fields::new()?,
             roof_pitch: DimensionField::from_dimension(&model::angle(0.), "deg")?,
             roof_direction: DimensionField::from_dimension(&model::angle(0.), "deg")?,
             slab_thickness: mm(model::DEFAULT_LEVEL_SLAB_THICKNESS_MM)?,
@@ -509,6 +525,14 @@ impl ArchitecturePanel {
             panel.body = wall.output.body;
             panel.level = wall.level;
             panel.member = Some(structural::Fields::existing_curtain(&wall)?);
+            return Ok(panel);
+        }
+        if let Ok(source) = model::read_ceiling(document, feature) {
+            let mut panel = Self::new(document, name, ArchitectureKind::Ceiling)?;
+            panel.feature = Some(feature);
+            panel.body = source.output.body;
+            panel.level = Some(source.level);
+            panel.ceiling = ceiling::Fields::existing(source)?;
             return Ok(panel);
         }
         if let Ok(roof) = model::read_roof(document, feature) {
@@ -721,6 +745,7 @@ impl ArchitecturePanel {
             ArchitectureKind::Beam
                 | ArchitectureKind::Column
                 | ArchitectureKind::CurtainWall
+                | ArchitectureKind::Ceiling
                 | ArchitectureKind::Roof
                 | ArchitectureKind::Slab
                 | ArchitectureKind::Pedestal
@@ -731,7 +756,7 @@ impl ArchitecturePanel {
     }
     /// Draw and edit the outline on the plan; returns whether inputs changed.
     pub(super) fn outline_key(&mut self, key: super::outline::OutlineKey) -> Option<bool> {
-        if !self.outlines() || self.member.is_some() {
+        if !self.outlines() || self.member.is_some() || self.kind == ArchitectureKind::Ceiling {
             return None;
         }
         let changed = if self.kind == ArchitectureKind::Pedestal && !self.pedestal.draws_outline() {
@@ -801,6 +826,17 @@ impl ArchitecturePanel {
         parameters: &multicad_core::parameters::EvaluatedParameters,
         view: TerminationViewport<'_>,
     ) -> bool {
+        if self.kind == ArchitectureKind::Ceiling {
+            if self
+                .ceiling
+                .pick(document, revision, parameters, self.level, view)
+            {
+                self.stamp.changed();
+                self.error = None;
+                return true;
+            }
+            return false;
+        }
         if let Some(placement) = &mut self.level_placement {
             return match placement.viewport(document, revision, parameters, view) {
                 Ok(Some(elevation)) => {
@@ -1118,6 +1154,11 @@ impl ArchitecturePanel {
                     },
                 }
             }
+            ArchitectureKind::Ceiling => ArchitectureCommand::Ceiling {
+                edit: self.feature,
+                name,
+                ceiling: Box::new(self.ceiling.definition(document, self.level, self.body)?),
+            },
             ArchitectureKind::Roof => ArchitectureCommand::Roof {
                 edit: self.feature,
                 name,
@@ -1314,6 +1355,14 @@ impl ArchitecturePanel {
                 if let Some(fields) = &mut self.member {
                     changed |= fields.show(ui, document, &levels, &mut self.level);
                 }
+            }
+            ArchitectureKind::Ceiling => {
+                ui.label(crate::localization::text("Level"));
+                if Self::level_combo(ui, "ceiling-level", &levels, &mut self.level, None) {
+                    self.ceiling.reset_room();
+                    changed = true;
+                }
+                changed |= self.ceiling.show(ui, document, self.level);
             }
             ArchitectureKind::Roof => {
                 use crate::localization::text;
@@ -1821,6 +1870,37 @@ mod tests {
             session.commit(prepared.prepared).unwrap();
         }
         walls
+    }
+
+    #[test]
+    fn ceiling_selects_one_of_two_rooms_and_reopens_without_copying_the_boundary() {
+        let (mut session, levels, _, _) = crate::architecture_view::tests::building();
+        let [first, second] = two_rooms(&mut session, levels[0]);
+        let mut panel = ArchitecturePanel::new(
+            session.document(),
+            "Ceiling".into(),
+            ArchitectureKind::Ceiling,
+        )
+        .unwrap();
+        panel.level = Some(levels[0]);
+        assert!(panel.request(session.document(), true).is_err());
+        panel.ceiling.walls = vec![second];
+        let prepared = apply(&mut session, &panel);
+        let id = prepared.outputs[0].feature;
+        let body = prepared.outputs[0].body;
+        session.commit(prepared.prepared).unwrap();
+        let mut edit =
+            ArchitecturePanel::existing(session.document(), id, "Ceiling".into()).unwrap();
+        assert_eq!(edit.ceiling.walls, vec![second]);
+        edit.ceiling.walls = vec![first];
+        let changed = apply(&mut session, &edit);
+        assert_eq!(changed.outputs[0].body, body);
+        assert_eq!(
+            model::read_ceiling(changed.prepared.document(), id)
+                .unwrap()
+                .walls,
+            vec![first]
+        );
     }
 
     #[test]

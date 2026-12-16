@@ -398,3 +398,57 @@ pub(super) fn cut_profile(
     };
     Ok(Some((profile, origins)))
 }
+
+/// Intersect two straight outlines, retaining distinct islands at reentrant corners.
+pub(super) fn clip_tile(
+    field: &[Point],
+    tile: &[Point],
+    id: EntityId,
+    tolerance: f64,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<Vec<Vec<Point>>, ModelError> {
+    let mut inputs = BoundaryInput {
+        names: BTreeMap::new(),
+    };
+    let mut ring = |points: &[Point], role: &str| {
+        points
+            .iter()
+            .zip(points.iter().cycle().skip(1))
+            .enumerate()
+            .map(|(i, (&a, &b))| {
+                inputs.edge(
+                    a,
+                    b,
+                    Origin {
+                        source: id,
+                        role: format!("{role}.{i}"),
+                    },
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let stock = [ring(field, "room")];
+    let cutters = [ring(tile, "tile")];
+    let edges: Vec<_> = stock.iter().chain(&cutters).flatten().cloned().collect();
+    let fail = |cause: QueryError| {
+        error(
+            Some(id),
+            format!("Ceiling tile intersection failed: {}", cause.message),
+        )
+    };
+    let arrangement = extract_overlapping_line_cells(&edges, tolerance, interrupt).map_err(fail)?;
+    let membership = Membership {
+        tolerance,
+        control: QueryControl::new(interrupt),
+    };
+    let mut pieces = vec![];
+    for region in &arrangement.regions {
+        if membership.cell(region, &stock, &cutters).map_err(fail)? == [true, true] {
+            pieces.push(region.outer.edges.iter().map(|e| ends(e).0).collect());
+        }
+    }
+    if let Some(cause) = membership.control.failure() {
+        return Err(error(Some(id), cause));
+    }
+    Ok(pieces)
+}

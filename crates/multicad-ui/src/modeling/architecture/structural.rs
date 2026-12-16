@@ -25,13 +25,13 @@ pub(super) struct Fields {
     pub material: Option<EntityId>,
     pick: Option<usize>,
 }
-fn pair(d: &[Dimension; 2]) -> Result<Pair, String> {
+pub(super) fn pair(d: &[Dimension; 2]) -> Result<Pair, String> {
     Ok([
         DimensionField::from_dimension(&d[0], "mm")?,
         DimensionField::from_dimension(&d[1], "mm")?,
     ])
 }
-fn fields(ui: &mut egui::Ui, p: &mut Pair, labels: [&str; 2]) -> bool {
+pub(super) fn fields(ui: &mut egui::Ui, p: &mut Pair, labels: [&str; 2]) -> bool {
     let mut changed = false;
     ui.columns(2, |cols| {
         for i in 0..2 {

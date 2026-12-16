@@ -58,6 +58,7 @@ pub(crate) fn validate_document(
                     | (model::SLAB_TYPE, 1)
                     | (model::STAIR_TYPE, 1)
                     | (model::CURTAIN_TYPE, 1)
+                    | (model::CEILING_TYPE, 1)
                     | (model::ROOF_TYPE, 1)
                     | (model::STRUCTURAL_TYPE, 1)
                     | (model::FENCE_MEMBER_TYPE, model::FENCE_SCHEMA)

@@ -14,6 +14,8 @@ use multicad_kernel::{
 };
 use multicad_precision::PortableMath as _;
 
+mod ceiling;
+pub(crate) use ceiling::build_ceiling;
 mod pedestal;
 mod stairwell;
 

@@ -2556,6 +2556,11 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
             (ModelingTool::Level, None, "Floor-to-floor height"),
             (ModelingTool::Stair, None, "From level"),
             (ModelingTool::Slab, Some("Structure"), "Slab outline"),
+            (
+                ModelingTool::Ceiling,
+                Some("Structure"),
+                "Height above floor",
+            ),
             (ModelingTool::Roof, Some("Structure"), "Roof pitch"),
             (
                 ModelingTool::CurtainWall,

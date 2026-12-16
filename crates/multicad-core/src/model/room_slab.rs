@@ -347,6 +347,7 @@ fn rooms(
     parameters: &EvaluatedParameters,
     level: EntityId,
     sources: impl IntoIterator<Item = EntityId>,
+    interior: bool,
 ) -> BTreeMap<Boundary, Vec<Point>> {
     let mut rooms = BTreeMap::new();
     let mut edges = Vec::new();
@@ -364,20 +365,30 @@ fn rooms(
             continue;
         };
         if wall.closed {
-            if wall.automatic_slab && !plan.holes.is_empty() {
+            if (interior || wall.automatic_slab)
+                && let Some(hole) = plan.holes.first()
+            {
                 rooms.insert(
                     Boundary {
                         level,
                         walls: vec![id],
                     },
-                    plan.outer.points,
+                    if interior {
+                        let mut points = hole.points.clone();
+                        if area(&points) < 0. {
+                            points.reverse();
+                        }
+                        points
+                    } else {
+                        plan.outer.points
+                    },
                 );
             }
         } else {
             for (i, segment) in plan.segments.iter().enumerate() {
                 edges.push(WallEdge {
                     wall: id,
-                    enabled: wall.automatic_slab,
+                    enabled: interior || wall.automatic_slab,
                     ends: [resolved.points[i], resolved.points[i + 1]],
                     direction: segment.direction,
                     normal: segment.normal,
@@ -398,8 +409,12 @@ fn rooms(
             level,
             walls: ids.into_iter().collect(),
         };
-        if face_outline(&edges, &walk, false).is_some()
-            && let Some(outline) = face_outline(&edges, &walk, true)
+        if let Some(inner) = face_outline(&edges, &walk, false)
+            && let Some(outline) = (if interior {
+                Some(inner)
+            } else {
+                face_outline(&edges, &walk, true)
+            })
             && rooms.insert(boundary.clone(), outline).is_some()
         {
             ambiguous.insert(boundary);
@@ -409,13 +424,62 @@ fn rooms(
     rooms
 }
 
+/// Closed rooms keyed by their wall features, including rooms without an automatic floor.
+pub fn ceiling_rooms(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    level: EntityId,
+) -> BTreeMap<Vec<EntityId>, Vec<Point>> {
+    let ids = walls(document)
+        .filter(|e| {
+            matches!(
+                e.data,
+                EntityData::Feature {
+                    suppressed: false,
+                    ..
+                }
+            )
+        })
+        .map(|e| e.id);
+    rooms(document, parameters, level, ids, true)
+        .into_iter()
+        .map(|(key, outline)| (key.walls, outline))
+        .collect()
+}
+
+pub(super) fn inset(points: &[Point], width: f64) -> Option<Vec<Point>> {
+    let edges: Vec<_> = points
+        .iter()
+        .zip(points.iter().cycle().skip(1))
+        .map(|(&a, &b)| {
+            let d = subtract(b, a);
+            let len = d[0].portable_hypot(d[1]);
+            let direction = d.map(|v| v / len);
+            WallEdge {
+                wall: EntityId::nil(),
+                enabled: true,
+                ends: [a, b],
+                direction,
+                normal: [-direction[1], direction[0]],
+                left: width,
+                right: 0.,
+            }
+        })
+        .collect();
+    face_outline(
+        &edges,
+        &(0..edges.len()).map(|i| i * 2).collect::<Vec<_>>(),
+        false,
+    )
+}
+
 pub(super) fn room_outline(
     document: &Document,
     parameters: &EvaluatedParameters,
     level: EntityId,
     wall_ids: &[EntityId],
 ) -> Result<Vec<Point>, DocumentError> {
-    rooms(document, parameters, level, wall_ids.iter().copied())
+    rooms(document, parameters, level, wall_ids.iter().copied(), false)
         .remove(&Boundary {
             level,
             walls: wall_ids.to_vec(),
@@ -473,7 +537,7 @@ pub(crate) fn reconcile_room_slabs(
     let wanted: BTreeMap<_, _> = groups
         .into_iter()
         .flat_map(|((owner, level), ids)| {
-            rooms(stage, after, level, ids)
+            rooms(stage, after, level, ids, false)
                 .into_keys()
                 .map(move |boundary| (boundary, owner))
         })

@@ -293,6 +293,7 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
                             "pedestal",
                             "beam",
                             "column",
+                            "ceiling",
                             "roof",
                             "curtain-wall",
                         ],
@@ -434,7 +435,7 @@ mod tests {
         );
         assert!(matches!(&root[1].entries[..],
             [Entry::Menu { tools: members, .. }, Entry::Menu { tools: planning, .. }]
-            if members == &["floor-slab", "pedestal","beam","column","roof","curtain-wall"] && planning == &["drawing-guide", "service-envelope"]
+            if members == &["floor-slab", "pedestal","beam","column","ceiling","roof","curtain-wall"] && planning == &["drawing-guide", "service-envelope"]
         ));
         let placement: Vec<_> = root[2]
             .entries
@@ -534,6 +535,7 @@ mod tests {
             ("pedestal", ModelingTool::Pedestal),
             ("beam", ModelingTool::Beam),
             ("column", ModelingTool::Column),
+            ("ceiling", ModelingTool::Ceiling),
             ("roof", ModelingTool::Roof),
             ("curtain-wall", ModelingTool::CurtainWall),
             ("envelope", ModelingTool::ServiceEnvelope),
