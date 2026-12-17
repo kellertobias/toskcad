@@ -2539,6 +2539,27 @@ fn category_tabs_replace_the_peer_row_and_keep_the_model_viewport_in_place() {
 }
 
 #[test]
+fn ramp_grade_is_visible_before_scrolling_the_inspector() {
+    let mut h = super::ui_harness::Harness::new(Document::new("Garage").unwrap());
+    h.click_label("Architecture");
+    h.click_label("Ramp");
+    h.click_at(egui::pos2(535., 450.));
+    h.click_at(egui::pos2(855., 450.));
+    let mut out = h.render(vec![]);
+    out.textures_delta.clear();
+    assert!(
+        out.shapes.iter().any(|entry| {
+            matches!(&entry.shape, egui::Shape::Text(t)
+            if t.galley.text().starts_with("Run ")
+                && t.galley.text().contains("Grade +")
+                && entry.clip_rect.contains_rect(t.visual_bounding_rect()))
+        }),
+        "{:?}",
+        h.texts()
+    );
+}
+
+#[test]
 fn architecture_ribbon_opens_only_the_chosen_inspector() {
     let (session, _, _, _) = crate::architecture_view::tests::building();
     let source = session.document().clone();

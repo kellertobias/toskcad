@@ -1434,14 +1434,14 @@ impl ArchitecturePanel {
                 if let Some(fields) = &mut self.paving {
                     changed |= fields.show(ui, document);
                 }
-                changed |=
-                    self.outline
-                        .show(ui, document, crate::localization::text("the site plan"));
                 if self.kind == ArchitectureKind::Ramp
                     && let Some(fields) = &self.paving
                 {
                     fields.summary(ui, document, &mut self.outline, self.body);
                 }
+                changed |=
+                    self.outline
+                        .show(ui, document, crate::localization::text("the site plan"));
             }
             ArchitectureKind::Ceiling => {
                 ui.label(crate::localization::text("Level"));

@@ -1828,8 +1828,14 @@ impl OutlineEditor {
             Mode::Idle => None,
         };
         if let Some(hint) = hint {
+            // Reserve the first line for the active tool's preview caption.
+            let y = if self.kind == OutlineKind::SitePath {
+                34.
+            } else {
+                12.
+            };
             view.painter.text(
-                view.rect.left_top() + egui::vec2(12., 12.),
+                view.rect.left_top() + egui::vec2(12., y),
                 egui::Align2::LEFT_TOP,
                 hint,
                 egui::FontId::proportional(12.),
