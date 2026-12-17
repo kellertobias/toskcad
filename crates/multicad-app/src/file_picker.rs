@@ -27,6 +27,7 @@ impl FilePicker for NativePicker {
             Kind::ImportPreferences => "Import settings",
             Kind::ExportPreferences => "Export settings",
             Kind::OpenProject => "Open ToskCAD project",
+            Kind::ScriptEditor => "Choose editor",
             Kind::SaveProject => "Save ToskCAD project",
             Kind::ImportSource => "Import source snapshot",
             Kind::ImportArtwork => "Import DXF or SVG artwork",
@@ -63,7 +64,7 @@ impl FilePicker for NativePicker {
             Kind::SaveCsv => dialog.add_filter(text("CSV schedule"), &["csv"]),
             Kind::SaveViewportPng => dialog.add_filter(text("PNG image"), &["png"]),
             Kind::SaveExportArchive => dialog.add_filter(text("ZIP archive"), &["zip"]),
-            Kind::ChooseFolder => dialog,
+            Kind::ChooseFolder | Kind::ScriptEditor => dialog,
             _ => dialog.add_filter(
                 text("ToskCAD project"),
                 &multicad_core::project_path::OPEN_EXTENSIONS,

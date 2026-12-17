@@ -949,7 +949,7 @@ impl Default for Registry {
                             })
                             .map(ModelingTool::id)
                             .chain(BOOLEAN_OPERATIONS.map(|(id, ..)| id))
-                            .chain(["duplicate", "symbol", "sketch-3d", "script-generator"])
+                            .chain(["duplicate", "symbol", "sketch-3d"])
                             .collect(),
                         requires_active_sketch: false,
                     },
@@ -1252,7 +1252,7 @@ impl Registry {
             | Command::Export(_)
             | Command::Print(_)
             | Command::Extension("print-plate") => return Some((Mode::Parameters, "Export")),
-            Command::Extension("appearance" | "render-view" | "blender") => {
+            Command::Extension("appearance" | "render-view" | "blender" | "script-generator") => {
                 return Some((Mode::Parameters, "General"));
             }
             _ => {}

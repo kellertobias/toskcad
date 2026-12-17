@@ -96,6 +96,8 @@ use std::{
     path::PathBuf,
 };
 pub struct Project {
+    scripts_view: bool,
+    selected_script: Option<EntityId>,
     model_guide_dismissed: bool,
     model_guide_remember_dismissal: bool,
     architecture_category: Option<crate::architecture_navigation::Category>,
@@ -158,6 +160,8 @@ impl Project {
             recovery_due: None,
             session,
             editor,
+            scripts_view: false,
+            selected_script: None,
             sketch: SketchEditor::default(),
             drawings: Default::default(),
             exchange: Default::default(),
@@ -215,6 +219,7 @@ impl Project {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FileAction {
+    ScriptEditor,
     ImportPreferences,
     ExportPreferences,
     Save,
@@ -306,6 +311,7 @@ pub struct Application {
     text_input_was_focused: bool,
     model_clipboard: Option<model_clipboard::ModelClipboard>,
     scene_backends: Option<crate::viewport::BackendFactory>,
+    script_root: Option<PathBuf>,
     model_backends: Option<crate::viewport::BackendFactory>,
     external_queries: Option<crate::external_references::ExternalQueryBackendFactory>,
     drawing_backends: Option<crate::drawings::DrawingBackendFactory>,
@@ -396,6 +402,7 @@ impl Application {
             text_input_was_focused: false,
             model_clipboard: None,
             scene_backends: None,
+            script_root: None,
             model_backends: None,
             external_queries: None,
             drawing_backends: None,
@@ -892,7 +899,7 @@ impl Application {
                 Command::Mode(_)
                     | Command::Save
                     | Command::SaveAs
-                    | Command::Extension("materials")
+                    | Command::Extension("materials" | "script-generator")
             )
         {
             let project = self.current_mut();
@@ -1326,15 +1333,28 @@ impl Application {
             }
             Command::Apply if self.current().sketch.generator.is_some() => {
                 let p = self.current_mut();
-                p.sketch
+                let (id, back) = p
+                    .sketch
                     .apply_generator(&mut p.session, &p.resources, channel)?;
+                p.selected_script = Some(id);
                 p.editor.reload(&p.session);
+                if back {
+                    self.mode = Mode::Parameters;
+                    self.tab = 0;
+                }
                 self.message = crate::localization::text("Generated plate saved.").into();
             }
             Command::Apply if self.current().sketch.image_active() => {
                 let p = self.current_mut();
                 p.sketch.apply_image(&mut p.session, false)?;
                 p.editor.reload(&p.session);
+            }
+            Command::Discard if self.current().sketch.generator.is_some() => {
+                let editor = self.current_mut().sketch.generator.take().unwrap();
+                if editor.from_project {
+                    self.mode = Mode::Parameters;
+                    self.tab = 0;
+                }
             }
             Command::Discard if self.current().sketch.image_active() => {
                 self.current_mut().sketch.cancel_model()
@@ -1723,8 +1743,16 @@ impl Application {
                     .model_backends
                     .as_ref()
                     .ok_or("Native model preview is unavailable")?();
+                let root = self.script_root.clone();
+                let scripts =
+                    self.mode == Mode::Parameters && self.tab == 0 && self.current().scripts_view;
                 let p = self.current_mut();
-                p.sketch.begin_generator(&p.session, backend)?;
+                p.sketch.begin_generator(
+                    &p.session,
+                    backend,
+                    root,
+                    scripts.then_some(p.selected_script),
+                )?;
                 self.mode = Mode::Model;
                 self.tab = 0;
             }
@@ -4259,6 +4287,20 @@ impl Application {
                 && let Some(command) = editor.window(&ctx, &p.session, &p.resources)
             {
                 self.execute(command, &[], Channel::Ui);
+                ctx.request_repaint();
+            }
+            if self.file_action.is_none()
+                && self
+                    .current_mut()
+                    .sketch
+                    .generator
+                    .as_mut()
+                    .is_some_and(|e| e.take_browse())
+            {
+                self.file_action = Some(FileAction::ScriptEditor);
+                self.file_document = Some(self.current().local_id);
+                self.file_path.clear();
+                self.picker_started = false;
                 ctx.request_repaint();
             }
         }

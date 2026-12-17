@@ -274,6 +274,16 @@ impl Application {
                 self.message_error = false;
                 Ok(())
             }
+            FileAction::ScriptEditor => {
+                self.file_action = None;
+                self.file_document = None;
+                self.current_mut()
+                    .sketch
+                    .generator
+                    .as_mut()
+                    .ok_or("Script editor is closed")?
+                    .set_editor(&path)
+            }
             FileAction::Open => self.load_path(path),
             FileAction::Import => self.submit_picker_import(path),
             FileAction::Save => self.save_to(path),

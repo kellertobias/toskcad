@@ -37,4 +37,4 @@ impl Default for Script {
 }
 mod model;
 mod runtime;
-pub use model::{Generator, Preview, generators, prepare};
+pub use model::{Generator, Preview, generators, prepare, prepare_named};

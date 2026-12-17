@@ -20,7 +20,9 @@ use std::{
     time::Duration,
 };
 
+mod external;
 struct Job {
+    name: String,
     snapshot: PreparationSnapshot,
     channel: Channel,
     target: Option<EntityId>,
@@ -37,12 +39,13 @@ fn worker() -> Result<SyncSender<Job>, String> {
         .spawn(move || {
             while let Ok(job) = jobs.recv() {
                 if !job.cancel.load(Ordering::Acquire) {
-                    let result = multicad_script::prepare(
+                    let result = multicad_script::prepare_named(
                         job.snapshot.session(),
                         Actor::local(job.channel),
                         job.target,
                         job.script,
                         job.cancel,
+                        Some(&job.name),
                     );
                     // Each run owns a fresh receiver. A cancelled run cannot
                     // publish into its successor, even if it finishes late.
@@ -70,6 +73,9 @@ struct Candidate {
 }
 
 pub(crate) struct Editor {
+    pub(crate) from_project: bool,
+    name: String,
+    external: Option<external::External>,
     guard: SessionStamp,
     saved: Vec<Generator>,
     target: Option<EntityId>,
@@ -98,6 +104,8 @@ impl SketchEditor {
         &mut self,
         session: &Session,
         backend: Box<dyn SceneBackend>,
+        root: Option<std::path::PathBuf>,
+        selected: Option<Option<EntityId>>,
     ) -> Result<(), String> {
         if self.has_pending_edits()
             || self.picking
@@ -119,7 +127,11 @@ impl SketchEditor {
                     .any(|id| self.tree_selection.contains(id) || selection.contains(id))
             })
             .map(|g| g.id);
+        let target = selected.unwrap_or(target);
         let mut editor = Editor {
+            from_project: selected.is_some(),
+            name: String::new(),
+            external: root.map(|p| external::External::new(p, session.document().id())),
             guard: session.stamp(),
             saved,
             target,
@@ -136,7 +148,7 @@ impl SketchEditor {
             error: None,
             notice: None,
         };
-        editor.load(target);
+        editor.load(session, target);
         self.generator = Some(editor);
         self.architecture.set_plan(false, &mut self.camera);
         self.solid.clear();
@@ -149,13 +161,27 @@ impl SketchEditor {
         session: &mut Session,
         resources: &ProjectResources,
         channel: Channel,
-    ) -> Result<(), String> {
+    ) -> Result<(EntityId, bool), String> {
         let editor = self
             .generator
             .as_mut()
             .ok_or("Open the script generator first")?;
         if !editor.can_apply(session, resources) || editor.channel != channel {
             return Err(text("Run the current script successfully before applying it.").into());
+        }
+        let back = editor.from_project;
+        if let Some(ext) = &editor.external {
+            let current = ext.read(editor.language, &editor.code)?;
+            if current != editor.code {
+                editor.invalidate();
+                return Err(
+                    text("The editor file changed. Run the script again before applying.").into(),
+                );
+            }
+            ext.save_link(
+                editor.candidate.as_ref().unwrap().preview.generator.id,
+                &current,
+            )?;
         }
         let preview = editor.candidate.take().expect("checked preview").preview;
         session
@@ -164,12 +190,12 @@ impl SketchEditor {
         self.tree_selection = std::collections::BTreeSet::from([preview.generator.body]);
         self.generator = None;
         self.fit_requested = true;
-        Ok(())
+        Ok((preview.generator.id, back))
     }
 }
 
 impl Editor {
-    fn load(&mut self, id: Option<EntityId>) {
+    fn load(&mut self, session: &Session, id: Option<EntityId>) {
         self.invalidate();
         self.target = id;
         let script = self
@@ -181,6 +207,13 @@ impl Editor {
         self.language = script.language;
         self.code = script.source;
         self.inputs = fields(&script.inputs);
+        self.name = id
+            .and_then(|id| session.document().get(id))
+            .map(|e| e.name.clone())
+            .unwrap_or_else(|| format!("{} {}", text("Script"), self.saved.len() + 1));
+        if let Some(ext) = &mut self.external {
+            ext.attach(id, &self.code);
+        }
     }
 
     fn invalidate(&mut self) {
@@ -254,10 +287,14 @@ impl Editor {
         session
             .validate_stamp(&self.guard)
             .map_err(|e| e.to_string())?;
+        if let Some(ext) = &mut self.external {
+            self.code = ext.read_for_run(self.language, &self.code)?;
+        }
         let (reply, result) = mpsc::sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
         self.worker
             .try_send(Job {
+                name: self.name.clone(),
                 snapshot: session.preparation_snapshot(),
                 channel,
                 target: self.target,
@@ -364,7 +401,7 @@ impl Editor {
             .iter()
             .enumerate()
             .find(|(_, g)| Some(g.id) == id)
-            && let Some(part) = session.document().get(generator.body)
+            && let Some(part) = session.document().get(generator.id)
         {
             format!("{} · {}", index + 1, part.name)
         } else {
@@ -386,51 +423,64 @@ impl Editor {
                     }
                 });
             if selected != self.target {
-                self.load(selected);
+                self.load(session, selected);
             }
         }
-        let mut edited = false;
-        ui.horizontal_wrapped(|ui| {
-            let previous = self.language;
-            ui.selectable_value(&mut self.language, Language::TypeScript, "TypeScript");
-            ui.selectable_value(&mut self.language, Language::JavaScript, "JavaScript");
-            if previous != self.language {
-                let js = multicad_script::EXAMPLE.replace(": number", "");
-                if self.code == multicad_script::EXAMPLE || self.code == js {
-                    self.code = if self.language == Language::JavaScript {
-                        js
-                    } else {
-                        multicad_script::EXAMPLE.into()
-                    };
+        let label = ui.label(text("Script name"));
+        let mut edited = ui
+            .add(crate::controls::inspector_text_edit(&mut self.name).desired_width(f32::INFINITY))
+            .labelled_by(label.id)
+            .changed();
+        if let Some(ext) = &mut self.external {
+            match ext.show(ui, self.target, self.language, &self.code) {
+                Ok(change) => edited |= change,
+                Err(message) => self.fail(message),
+            }
+        }
+        let linked = self.external.as_ref().is_some_and(|ext| ext.linked());
+        ui.add_enabled_ui(!linked, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let previous = self.language;
+                ui.selectable_value(&mut self.language, Language::TypeScript, "TypeScript");
+                ui.selectable_value(&mut self.language, Language::JavaScript, "JavaScript");
+                if previous != self.language {
+                    let js = multicad_script::EXAMPLE.replace(": number", "");
+                    if self.code == multicad_script::EXAMPLE || self.code == js {
+                        self.code = if self.language == Language::JavaScript {
+                            js
+                        } else {
+                            multicad_script::EXAMPLE.into()
+                        };
+                    }
+                    edited = true;
                 }
-                edited = true;
-            }
-            if ui
-                .button(text("Copy declarations"))
-                .on_hover_text("toskcad.d.ts")
-                .clicked()
-            {
-                ui.ctx().copy_text(multicad_script::DECLARATIONS.to_owned());
-                self.notice = Some("Copied toskcad.d.ts");
-            }
-        });
-        let caption = ui.label(text("Source code"));
-        egui::ScrollArea::both()
-            .id_salt("script-source")
-            .max_height((ui.available_height() * 0.55).clamp(125., 248.))
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                edited |= ui
-                    .add(
-                        egui::TextEdit::multiline(&mut self.code)
-                            .id_salt(("script", self.target))
-                            .code_editor()
-                            .desired_rows(9)
-                            .desired_width(ui.available_width()),
-                    )
-                    .labelled_by(caption.id)
-                    .changed();
+                if ui
+                    .button(text("Copy declarations"))
+                    .on_hover_text("toskcad.d.ts")
+                    .clicked()
+                {
+                    ui.ctx().copy_text(multicad_script::DECLARATIONS.to_owned());
+                    self.notice = Some("Copied toskcad.d.ts");
+                }
             });
+            let caption = ui.label(text("Source code"));
+            egui::ScrollArea::both()
+                .id_salt("script-source")
+                .max_height((ui.available_height() * 0.55).clamp(125., 248.))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    edited |= ui
+                        .add(
+                            egui::TextEdit::multiline(&mut self.code)
+                                .id_salt(("script", self.target))
+                                .code_editor()
+                                .desired_rows(9)
+                                .desired_width(ui.available_width()),
+                        )
+                        .labelled_by(caption.id)
+                        .changed();
+                });
+        });
         if self.inputs.is_empty() {
             ui.small(text("Run the script to preview the plate and show its named inputs. Dimensions are in mm."));
         } else {
@@ -461,6 +511,17 @@ impl Editor {
         }
     }
 
+    pub(crate) fn take_browse(&mut self) -> bool {
+        self.external
+            .as_mut()
+            .is_some_and(|e| std::mem::take(&mut e.browse))
+    }
+    pub(crate) fn set_editor(&mut self, path: &std::path::Path) -> Result<(), String> {
+        self.external
+            .as_mut()
+            .ok_or("No script workspace")?
+            .select_editor(path)
+    }
     pub(crate) fn window(
         &mut self,
         ctx: &egui::Context,

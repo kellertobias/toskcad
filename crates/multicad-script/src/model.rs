@@ -220,9 +220,25 @@ pub fn prepare(
     session: &Session,
     actor: Actor,
     id: Option<EntityId>,
-    mut script: Script,
+    script: Script,
     cancel: Arc<AtomicBool>,
 ) -> Result<Preview, String> {
+    prepare_named(session, actor, id, script, cancel, None)
+}
+
+/// The extension entity owns the name. Its stable ID still owns every generated reference.
+pub fn prepare_named(
+    session: &Session,
+    actor: Actor,
+    id: Option<EntityId>,
+    mut script: Script,
+    cancel: Arc<AtomicBool>,
+    name: Option<&str>,
+) -> Result<Preview, String> {
+    let name = name.map(str::trim);
+    if name.is_some_and(|n| n.is_empty() || n.len() > 128 || n.chars().any(char::is_control)) {
+        return Err("Enter a script name of up to 128 bytes".into());
+    }
     let document = session.document();
     if let Some(id) = id {
         let (old, hash) = document
@@ -306,17 +322,27 @@ pub fn prepare(
         edits.push(insert(plane_id, "Plate datum", plane));
         edits.push(insert(generator.body, "Generated plate", body));
     }
-    for (target, name, data) in [
+    for (target, default_name, data) in [
         (generator.sketch, "Plate profile", sketch),
         (generator.feature, "Plate extrusion", feature),
         (generator.id, "Plate generator", extension),
     ] {
         edits.push(if id.is_some() {
             let mut existing = document.get(target).ok_or(EDITED)?.clone();
+            if target == generator.id
+                && let Some(n) = name
+            {
+                existing.name = n.to_owned();
+            }
             existing.data = data;
             Mutation::Replace(existing)
         } else {
-            insert(target, name, data)
+            let label = if target == generator.id {
+                name.unwrap_or(default_name)
+            } else {
+                default_name
+            };
+            insert(target, label, data)
         });
     }
     let prepared = session

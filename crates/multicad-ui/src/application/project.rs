@@ -354,6 +354,55 @@ impl Application {
         }
     }
 
+    pub fn set_script_root(&mut self, root: PathBuf) {
+        self.script_root = Some(root);
+    }
+
+    fn scripts(&mut self, ui: &mut egui::Ui) {
+        use crate::localization::text;
+        let p = self.current_mut();
+        let doc = p.session.document();
+        let scripts = multicad_script::generators(doc);
+        if !scripts.iter().any(|g| Some(g.id) == p.selected_script) {
+            p.selected_script = scripts.first().map(|g| g.id);
+        }
+        ui.label(text("Run a script to preview its geometry. Apply saves the source and inputs with the project."));
+        ui.add_space(12.);
+        for g in &scripts {
+            let Some(entity) = doc.get(g.id) else {
+                continue;
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut p.selected_script, Some(g.id), &entity.name);
+                ui.weak(format!("{:?}", g.script.language));
+                for (key, value) in &g.script.inputs {
+                    ui.small(format!("{key} = {value}"));
+                }
+            });
+        }
+        let selected = p.selected_script;
+        ui.add_space(12.);
+        let mut open = false;
+        let mut run = false;
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(text("Add script")).clicked() {
+                p.selected_script = None;
+                open = true;
+            }
+            if selected.is_some() {
+                open |= ui.button(text("Edit script")).clicked();
+                run = ui.button(text("Run script")).clicked();
+            }
+        });
+        if open || run {
+            self.execute(Command::Extension("script-generator"), &[], Channel::Ui);
+            if run && self.current().sketch.generator.is_some() {
+                self.execute(Command::Preview, &[], Channel::Ui);
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn project_overview(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
         crate::controls::sidebar(ui, egui::Panel::left("project-details"))
@@ -373,7 +422,13 @@ impl Application {
             egui::ScrollArea::vertical()
                 .id_salt("project-contents")
                 .show(ui, |ui| {
-                    crate::controls::panel_heading(ui, "Project Contents");
+                    ui.horizontal(|ui|{
+                        let selected=&mut self.current_mut().scripts_view;
+                        ui.selectable_value(selected,false,crate::localization::text("Project Contents"));
+                        ui.selectable_value(selected,true,crate::localization::text("Scripts"));
+                    });
+                    ui.separator();
+                    if self.current().scripts_view { self.scripts(ui);return; }
                     let doc = self.current().session.document();
                     let (mut parts, mut assemblies, mut instances, mut sketches) = (0, 0, 0, 0);
                     for entity in doc.entities() {

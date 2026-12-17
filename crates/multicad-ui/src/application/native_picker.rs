@@ -51,6 +51,7 @@ impl Application {
         let request = PickerRequest {
             id: self.picker_generation,
             kind: match action {
+                FileAction::ScriptEditor => Kind::ScriptEditor,
                 FileAction::ImportPreferences => Kind::ImportPreferences,
                 FileAction::ExportPreferences => Kind::ExportPreferences,
                 FileAction::Open | FileAction::SymbolOpen | FileAction::PlaceProject(_) => {
@@ -201,6 +202,7 @@ impl Application {
             return;
         }
         let title = match self.file_action {
+            Some(FileAction::ScriptEditor) => "Choose editor",
             Some(FileAction::ImportPreferences) => "Import settings",
             Some(FileAction::ExportPreferences) => "Export settings",
             Some(FileAction::ReferenceImage) => "Reference image",

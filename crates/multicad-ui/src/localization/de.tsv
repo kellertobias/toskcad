@@ -6043,3 +6043,18 @@ Missing reference	Fehlender Bezug
 Pick two points for the ramp	Zwei Punkte für die Rampe wählen
 Set different start and end elevations for the ramp	Unterschiedliche Start- und Endhöhen für die Rampe festlegen
 A ramp needs a start and an end point	Eine Rampe benötigt einen Start- und einen Endpunkt
+Scripts	Skripte
+Script name	Skriptname
+Add script	Skript hinzufügen
+Edit script	Skript bearbeiten
+Open in editor	Im Editor öffnen
+Choose editor	Editor auswählen
+Full editor path	Vollständiger Pfad zum Editor
+Browse…	Durchsuchen…
+Copy path	Pfad kopieren
+Disconnect editor and keep current source	Editor trennen und aktuellen Quelltext behalten
+Save in the editor before running. Run script reads the saved file.	Vor dem Ausführen im Editor speichern. Skript ausführen liest die gespeicherte Datei.
+Run a script to preview its geometry. Apply saves the source and inputs with the project.	Skript für die Vorschau ausführen. Anwenden speichert Quelltext und Eingaben im Projekt.
+Choose an installed editor or enter its full path.	Einen installierten Editor auswählen oder den vollständigen Pfad eingeben.
+Project and editor sources differ. Reconcile them or disconnect to keep the project copy.	Die Quelltexte in Projekt und Editor unterscheiden sich. Änderungen abgleichen oder den Editor trennen.
+The editor file changed. Run the script again before applying.	Die Datei im Editor wurde geändert. Das Skript vor dem Anwenden erneut ausführen.

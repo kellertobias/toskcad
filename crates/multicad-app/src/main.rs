@@ -206,6 +206,9 @@ fn run_application(project: Option<PathBuf>, model_backend: GeometryBackend) -> 
     app.set_library_store(Box::new(library::LibraryFileStore::default()));
     app.set_example_library(bundled_examples::library());
     app.set_preference_store(Box::new(preferences::PreferenceFileStore::default()));
+    if let Some(home) = files::ProjectStore::default().recovery_directory.parent() {
+        app.set_script_root(home.join("Script Workspaces"));
+    }
     let pair_proofs = install_backends(&mut app, model_backend)?;
     let update = desktop_update::startup(BuildInfo::current());
     let restart = update.map(|(controller, restart)| {

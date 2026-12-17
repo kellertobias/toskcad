@@ -200,3 +200,65 @@ fn no_automatic_execution_or_partial_writes_on_failure() {
         assert!(!s.can_undo());
     }
 }
+
+#[test]
+fn two_named_generators_reopen_and_regenerate_independently() {
+    let mut s = session();
+    let mut ids = vec![];
+    for (name, language, width) in [
+        ("Cover", Language::TypeScript, 120),
+        ("Base", Language::JavaScript, 160),
+    ] {
+        let script = Script {
+            language,
+            source: format!(
+                "const w=cad.input('Width',{width}); cad.rectangle(w,80);cad.extrude(6);"
+            ),
+            inputs: Default::default(),
+        };
+        let result =
+            multicad_script::prepare_named(&s, actor(), None, script, Arc::default(), Some(name))
+                .unwrap();
+        ids.push(result.generator.id);
+        s.commit(result.prepared).unwrap();
+    }
+    let mut s = save_reopen(&s);
+    let list = generators(s.document());
+    assert_eq!(list.len(), 2);
+    let cover = list.iter().find(|g| g.id == ids[0]).unwrap();
+    let base = list.iter().find(|g| g.id == ids[1]).unwrap();
+    assert_eq!(s.document().get(cover.id).unwrap().name, "Cover");
+    assert_eq!(s.document().get(base.id).unwrap().name, "Base");
+    assert_eq!(cover.script.inputs["Width"], 120.);
+    assert_eq!(base.script.inputs["Width"], 160.);
+    let mut script = cover.script.clone();
+    script.inputs.insert("Width".into(), 170.);
+    let changed = multicad_script::prepare_named(
+        &s,
+        actor(),
+        Some(cover.id),
+        script,
+        Arc::default(),
+        Some("Top"),
+    )
+    .unwrap();
+    assert_eq!(changed.generator.body, cover.body);
+    assert_eq!(changed.generator.sketch, cover.sketch);
+    assert_eq!(changed.generator.feature, cover.feature);
+    s.commit(changed.prepared).unwrap();
+    let s = save_reopen(&s);
+    let list = generators(s.document());
+    assert_eq!(s.document().get(cover.id).unwrap().name, "Top");
+    assert_eq!(
+        list.iter()
+            .find(|g| g.id == cover.id)
+            .unwrap()
+            .script
+            .inputs["Width"],
+        170.
+    );
+    assert_eq!(
+        list.iter().find(|g| g.id == base.id).unwrap().script,
+        base.script
+    );
+}
