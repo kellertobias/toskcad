@@ -303,6 +303,30 @@ fn application(file: &project_file::ProjectFile, source: &Path) -> Result<Applic
     Ok(app)
 }
 
+// There is no NSWindow in the offscreen renderer. Match the 40-point
+// header and the 20-point button pitch in native_window.mm::position_buttons.
+// Paint in logical points so egui handles the display scale.
+#[cfg(target_os = "macos")]
+fn window_controls(ui: &egui::Ui) {
+    use egui::{Color32, Stroke, pos2};
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("capture-window-controls"),
+    ));
+    for (x, [r, g, b]) in [
+        (20., [255, 95, 87]),
+        (40., [255, 189, 46]),
+        (60., [40, 200, 64]),
+    ] {
+        painter.circle(
+            pos2(x, 20.),
+            6.,
+            Color32::from_rgb(r, g, b),
+            Stroke::new(0.5, Color32::from_black_alpha(42)),
+        );
+    }
+}
+
 fn render(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -341,7 +365,13 @@ fn render(
             start.elapsed().as_secs_f64(),
             std::mem::take(&mut events),
         );
-        let output = ctx.run_ui(raw, |ui| app.show(ui));
+        let output = ctx.run_ui(raw, |ui| {
+            app.show(ui);
+            #[cfg(target_os = "macos")]
+            if !recipe.command_audit {
+                window_controls(ui);
+            }
+        });
         let p = app.current();
         let current = p
             .scene

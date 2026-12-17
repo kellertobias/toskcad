@@ -1,6 +1,6 @@
 # Capture the native application
 
-Use a **trusted** timeline and project in an isolated output location. These commands drive real application controls, including exports. Review the inputs before running them. The offscreen window has its own pointer and keyboard focus. It requires a working GPU adapter. It does not show operating system window decorations.
+Use a **trusted** timeline and project in an isolated output location. These commands drive real application controls, including exports. Review the inputs before running them. The offscreen window has its own pointer and keyboard focus. It requires a working GPU adapter. On macOS, the still capture renderer draws the three window buttons in the space reserved for AppKit. Film frames omit operating system window decorations.
 
 Run the published executable from the matching repository checkout. Record its version, Git commit, release archive checksum and executable checksum before starting. Use the same executable for the stills and the film. The output directory must be new and its parent must exist.
 
