@@ -44,3 +44,22 @@ test('homepage screenshots and cache keys match the capture index', () => {
   }
   for (const [,name,key] of links) assert.equal(key, images[name].slice(0,12), name);
 });
+
+test('hero and finished render link to the original editable projects', () => {
+  const home = read('website/index.html').toString();
+  const {homepage} = JSON.parse(read('tools/website-capture.json'));
+  assert.match(home, /class="hero-shot native-capture" href="assets\/logo-construction\.webp/);
+  assert.deepEqual(read('website/assets/toskcad-logo.tcd'), read('assets/branding/toskcad-logo.tcd'));
+  const png = read('website/assets/drill-guide-render.png');
+  assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1920,1080]);
+  for (const file of ['toskcad-logo.tcd','drill-guide-studio.tcd','drill-guide-render.png']) {
+    const hash = sha(read('website/assets/' + file));
+    assert.equal(homepage.downloads[file], hash);
+    assert.ok(home.includes('href="assets/' + file + '?v=' + hash.slice(0,12) + '" download'));
+  }
+  assert.ok(home.includes('src="assets/drill-guide-render.png?v=' + sha(png).slice(0,12) + '"'));
+  for (const name of ['prepare-render','export-render']) {
+    assert.equal(homepage.timelines[name], sha(read('tools/fixtures/website-screenshots/' + name + '.json')));
+  }
+});

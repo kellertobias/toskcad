@@ -15,7 +15,7 @@ if (motion) {
 }
 
 const preview = document.querySelector('.image-preview');
-const imageLinks = [...document.querySelectorAll('.application a[href], .hero-shot, .feature-grid a[href]')].filter(link => link.querySelector('img'));
+const imageLinks = [...document.querySelectorAll('.application a[href], .hero-shot, .feature-grid a[href], .render-example figure a[href]')].filter(link => link.querySelector('img'));
 const gallery = [...new Map(imageLinks.map(link => [link.href, link])).values()];
 const previewImage = preview.querySelector('img');
 const caption = preview.querySelector('#preview-caption');

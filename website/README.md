@@ -8,7 +8,7 @@ The palette uses `#4599D2`, sampled from the approved logo background, with pale
 
 ## Assets and evidence
 
-The current screenshot and film sources are listed in [the capture record](../tools/website-capture.json). The [homepage recipes](../tools/website-recipes.json) specify the workshop cutaway, bundled examples, Move demonstrations, viewport modes, drawings, render and simulation studies. The [homepage image index](../tools/website-screenshots.json) records the source PNG and UI receipt checksums as well as the published WebP hashes. The four Move thumbnails crop only the viewport. Open any thumbnail to inspect the whole application window.
+The current screenshot and film sources are listed in [the capture record](../tools/website-capture.json). The [homepage recipes](../tools/website-recipes.json) specify the editable logo drawing, bundled examples, Move demonstrations, viewport modes, drawings, render and simulation studies. The [homepage image index](../tools/website-screenshots.json) records the source PNG and UI receipt checksums as well as the published WebP hashes. The four Move thumbnails crop only the viewport. Open any thumbnail to inspect the whole application window.
 
 The approved logo, icon and monochrome logo come from `assets/branding`. Older gallery images kept for historical links are excluded from the capture pipeline.
 
@@ -61,6 +61,19 @@ node --test tools/website-manual.test.mjs tools/website-capture.test.mjs
 The [offscreen runner](../docs/native-captures.md) sends input to the native application. The stills show the application at 2× density without a cursor. On macOS, the native still renderer draws the three window buttons at their usual positions in the reserved header space before hashing the PNG. The four Move detail crops omit the header. Review the images before committing the WebPs, the two image indexes, the versioned links and the capture record. Keep the original PNGs and JSON receipts outside the deployed site. Record the homepage executable and index checksum under `homepage` in the capture record. The `manual` and `film` entries record their own source releases. Update only the entries you regenerate. The film uses `--record`, separate trusted input timelines and visible pointer feedback.
 
 The landscape WB-102 presentation keeps the native isometric and its 22 weld callouts at drawing scale on the left. The unchanged order table is on the right, with the original title block below. The viewport paper in the apartment capture reflects the running app. The plan next to it opens as a blueprint.
+
+### Finished render
+
+Open the [saved drill guide](assets/drill-guide-studio.tcd) in Render. The scene keeps a 40° perspective camera, sun and point light. The project includes PETG parts and steel hardware. Save PNG exports the full image without UI overlays.
+
+To reproduce the published image, run the matching release from the repository root with a fresh output directory.
+
+```sh
+"$TOSKCAD" --record tools/fixtures/website-screenshots/export-render.json /tmp/guide-export
+cmp /tmp/guide-export/render.png website/assets/drill-guide-render.png
+```
+
+The [preparation timeline](../tools/fixtures/website-screenshots/prepare-render.json) starts from the bundled drill guide and saves the camera. To rebuild the scene, run it with `--record`, copy its `result.tcd` to `website/assets/drill-guide-studio.tcd`, then repeat the export. Copy `render.png` unchanged into the site and refresh its provenance and link hashes. The logo download is a byte-for-byte copy of `assets/branding/toskcad-logo.tcd`.
 
 ## Feature manual
 

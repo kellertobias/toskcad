@@ -8,10 +8,10 @@
 <meta name="theme-color" content="#4599d2">
 <meta property="og:title" content="ToskCAD · Open-source CAD for people who build">
 <meta property="og:description" content="Open-source CAD for people who build. Design wooden, metal and printed parts together.">
-<meta property="og:image" content="https://kellertobias.github.io/toskcad/assets/workshop-in-app.webp?v=aa1d6cffd5e2">
+<meta property="og:image" content="https://kellertobias.github.io/toskcad/assets/logo-construction.webp?v=a7912d2c1df7">
 <link rel="icon" href="assets/icon.png">
-<link rel="stylesheet" href="style.css?v=20261217-features">
-<script src="site.js?v=20261217-features" defer></script>
+<link rel="stylesheet" href="style.css?v=20261217-render">
+<script src="site.js?v=20261217-render" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -25,8 +25,8 @@
 <div class="hero-actions"><a class="action" href="releases.html">Download ToskCAD</a><a class="hero-secondary" href="manual.html">Read the manual</a></div>
 </div>
 <div class="hero-visual">
-<a class="hero-shot native-capture" href="assets/workshop-in-app.webp?v=aa1d6cffd5e2" aria-label="Preview the completed workshop in ToskCAD"><img src="assets/workshop-in-app.webp?v=aa1d6cffd5e2" width="1360" height="860" fetchpriority="high" alt="A cutaway of the workshop in ToskCAD shows a gearbox on a steel-framed bench beneath the window."></a>
-<p class="hero-caption">The finished workshop in ToskCAD. <a href="#workshop-video">Watch it come together</a></p>
+<a class="hero-shot native-capture" href="assets/logo-construction.webp?v=a7912d2c1df7" aria-label="Preview the ToskCAD logo drawing"><img src="assets/logo-construction.webp?v=a7912d2c1df7" width="1360" height="860" fetchpriority="high" alt="The ToskCAD logo on drawing TC-01, with dimensions above and below the lettering."></a>
+<p class="hero-caption">We drew our logo in ToskCAD. <a href="assets/toskcad-logo.tcd?v=2a4627e2fdc7" download>Download the project (.tcd)</a></p>
 </div>
 </div>
 </section>
@@ -138,7 +138,7 @@
 </article>
 <article>
 <h3>Section view</h3>
-<a class="native-capture" href="assets/view-cutaway.webp?v=4e7d32037d6f" aria-label="Preview Section view"><img src="assets/view-cutaway.webp?v=4e7d32037d6f" width="1360" height="860" loading="lazy" decoding="async" alt="A vertical cutaway through the apartment exposes the workshop."></a>
+<a class="native-capture" href="assets/view-cutaway.webp?v=9b41b68f3c3d" aria-label="Preview Section view"><img src="assets/view-cutaway.webp?v=9b41b68f3c3d" width="1360" height="860" loading="lazy" decoding="async" alt="A vertical cutaway through the apartment exposes the workshop."></a>
 <p>Cut through the display to see behind a wall. The wall stays in the model.</p>
 </article>
 <article>
@@ -162,6 +162,18 @@
 <p>Fix the supports and vary the load. Hide the books but keep their weight to see where each shelf bends most.</p>
 </article>
 </div>
+</section>
+<section class="render-example" id="finished-render" aria-labelledby="render-title">
+<div>
+<h2 id="render-title">Light the drill guide</h2>
+<p>A sun lights the teal PETG body. A point light in front picks out the orange knobs and steel sleeves.</p>
+<p>Open the saved project in <strong>Render</strong>. The perspective camera has a 40° field of view. Move the point light under <strong>Lights</strong>, then choose <strong>Save PNG</strong> to compare your result with this one.</p>
+<div class="resource-links"><a href="assets/drill-guide-studio.tcd?v=7af6bb8edf25" download>Download the scene (.tcd)</a><a href="assets/drill-guide-render.png?v=59f3b29e7ef9" download>Save the PNG</a></div>
+</div>
+<figure>
+<a href="assets/drill-guide-render.png?v=59f3b29e7ef9" aria-label="Preview the drill guide render"><img src="assets/drill-guide-render.png?v=59f3b29e7ef9" width="1920" height="1080" loading="lazy" decoding="async" alt="Teal drill guide with three steel sleeves, a dark fence and two orange thumb knobs."></a>
+<figcaption>Adjustable drill guide · Render export · 1920 × 1080</figcaption>
+</figure>
 </section>
 <section class="workshop-video" id="workshop-video" aria-labelledby="workshop-video-title">
 <div class="workshop-video-heading"><h2 id="workshop-video-title">From a workshop plan to a printable gearbox</h2><p>Take a two-minute tour of ToskCAD. Draw the walls, drill a plywood worktop, weld the steel frame and export a gearbox housing for 3D printing.</p></div>

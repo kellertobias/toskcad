@@ -1,5 +1,5 @@
 {
-  "recipes": "fbff3d746dfb386bfea8af9340c23380a9f7df3baf811d3c1f2d0fd8f8f938ea",
+  "recipes": "4f67562e3f3943f6f252537e901d87b69b1f4fefd7f09ddaa17f24fa7ff74ddc",
   "images": {
     "apartment-drawings": "e87b654ecd50b4930620105dba318231d4f36ccb9b93a2fb3d41945b180db126",
     "apartment-reference": "2a7c17c97cb051f720680e95fefae903b77de7151648bb84dd0e474016241dfb",
@@ -7,6 +7,7 @@
     "drill-guide-plate": "765ef9ea7e37b34c0bb0109a4462c304dc6bdcb163fd59c03226c5bc691ea861",
     "drill-guide-sketch": "0065e6fa22a7299cac1e3bc48941196a89cbd8abe598672d3a16dcb7de2a362c",
     "front-panel-inspector": "2ba5868830ab8089b4faf6f888302d492bb4274a7bbf16b01b82e7ea97f7d0d5",
+    "logo-construction": "a7912d2c1df76d615d9104721524479b2ef02ee56571767a93bc317734445e92",
     "move-corner": "2fba0110623dd5979b3bac3d767d924b07bda77419b9db9d52368e307aec5e6b",
     "move-corner-detail": "b505f78cf2a4991ae42ee5cbbb1e46e97da5d7bd2cb42f571933e4a9578968de",
     "move-edge": "49607eecca94f625ac44c01cc69dafbd0f3770b16af549f32e29245f83f3be0b",
@@ -21,17 +22,16 @@
     "toolcase-plywood": "53ac117d5e3c88e97a1d664ec6bb52994470d22920db409eed05cc8b759ea3e2",
     "view-2d": "af4ad42e3d0463ee7699132ff4f857b1e49c0c0566ffff510405810445321e4a",
     "view-3d": "65f146371fb6132abc41331e56ac8d6b601a759e0f0b5900eed82eb1b2ff248e",
-    "view-cutaway": "4e7d32037d6f600ea9fedc8a92abcea5798e31600aef8e08d631bb76c637481f",
+    "view-cutaway": "9b41b68f3c3d3de019260cb760c16c9e485f235c77e0c7e454f009dfd409cf12",
     "view-drawings": "7fc15a16ec1295a277a9a9430f712b2ee1b4cc8c9fc31aaa46f9874ef7285890",
     "view-multi": "50d72a98370ab1671b937a147ef5c4a96b6f15e8e82daa44bcd9e10cbf47810c",
     "view-render": "b028e20043b26857a48babe5f97d537da3e020c5eadba431079b3faa06767dc8",
-    "workbench-weld-inspector": "d8ef70688d8cc3b505b43f830d57255baac3d2015bb4884dbac223e77be1e0a5",
-    "workshop-in-app": "aa1d6cffd5e256fd7d02801d0b4bbd05bc1346c84e3f5c9134166af4d5dd415a"
+    "workbench-weld-inspector": "d8ef70688d8cc3b505b43f830d57255baac3d2015bb4884dbac223e77be1e0a5"
   },
   "captures": {
-    "workshop-in-app": {
-      "png": "84fbba56eb3edfef3f1e0a0c1021f9ae7036ad628d2da8239e3ff4516acaa810",
-      "state": "554bd5f7bdde351feaeea89706f801daa9a9c0a2f2fa6cd6ab669022161721dd"
+    "logo-construction": {
+      "png": "9fbeb780aca9adce7558133c4c47d384ba3f20798015812c02099621cc5b7b1e",
+      "state": "4db54725af02ba8655f1e8a826e8dd3b094dbf0d9af8a4af9219463d86dc1f68"
     },
     "workbench-weld-inspector": {
       "png": "562a0501745b97dbb0375013c483b1de59ed88f9597bd3542b8b87506ae9e6ef",
@@ -98,8 +98,8 @@
       "state": "777fe70f60ad83f316b46a29646c14acaf3a011b2565aed57714b845307f09b8"
     },
     "view-cutaway": {
-      "png": "362692c393d4c5971aebf115ab5367390bd880ef74124349ce5522a4e5ea9f10",
-      "state": "aa3039a21009bcf24586d42799b1b985437ee693281d046a020444e77606a2c8"
+      "png": "077178eccd7dfa2980347a53da71aaeb5f376737af6cf34bfbe2862ea4b49c4a",
+      "state": "c4bb1716612acc8d481fecd5f1010c05526e1a0844c6db4744bce3e800a09d4a"
     },
     "view-render": {
       "png": "0bbb8aa12b64e1ac81d2053535569ada3a97efd99c2572ae26f2a26e5bbdd75e",

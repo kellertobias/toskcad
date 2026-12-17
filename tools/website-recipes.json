@@ -1,11 +1,5 @@
 [
-  {
-    "id": "workshop-in-app",
-    "mode": "Model",
-    "fixture": "workshop",
-    "steps": ["view:cutaway new 720 -1540 250 -0.42 1 -0.9 Workshop", "view:cutaway only Workshop enclosure", "view:camera orbit -13 8", "view:camera zoom 3.28", "view:camera pan 85 48"],
-    "expected": ["Workshop gearbox", "Workshop table"]
-  },
+  {"id": "logo-construction", "mode": "Drawings", "fixture": "toskcad-logo", "steps": ["click:Drawings"], "expected": ["Sheet settings", "TC-01"]},
   {
     "id": "workbench-weld-inspector",
     "mode": "Model",

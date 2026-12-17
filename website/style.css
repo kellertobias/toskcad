@@ -200,7 +200,15 @@ footer p { margin:0; }
   *,*::before,*::after { animation:none !important; transition:none !important; }
 }
 
-/* The cutaway leads the homepage. The mode colours carry into the guide strip. */
+.render-example { display:grid; grid-template-columns:minmax(0, .8fr) minmax(0, 1.3fr); align-items:center; gap:clamp(28px,5vw,86px); padding-block:var(--section-space); }
+.render-example figure { display:block; padding:0; background:none; }
+.render-example figure > a { position:static; }
+.render-example figcaption { margin-top:12px; line-height:1.55; }
+.render-example h2 { margin-bottom:22px; }
+.render-example p { font-size:18px; line-height:1.55; max-width:48ch; }
+@media (max-width:880px) { .render-example { grid-template-columns:1fr; } }
+
+/* The mode colours carry into the guide strip. */
 .workshop-hero { padding-block:clamp(38px,6vw,92px) 28px; }
 .workshop-hero .intro { grid-template-columns:minmax(0,.84fr) minmax(0,1.3fr); gap:clamp(28px,5vw,86px); }
 .workshop-hero h1 { font-size:clamp(44px,6vw,96px); max-width:9ch; letter-spacing:-.06em; }
