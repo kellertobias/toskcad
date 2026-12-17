@@ -18,6 +18,8 @@ pub(crate) fn workspace_tab_icon(mode: Mode, title: &str) -> Option<Icon> {
         (Mode::Model, "Other") => Icon::Grid,
         (Mode::Model, "Relations") => Icon::Link,
         (Mode::Model, _) => Icon::Box,
+        (Mode::Drawings, "Common") => Icon::Page,
+        (Mode::Drawings, "Drafting") => Icon::Sketch,
         (Mode::Render, "Scene") => Icon::Perspective,
         (Mode::Motion, "Motion") => Icon::Motion,
         (Mode::Motion, crate::registry::FORCES_TAB) => Icon::Forces,
@@ -1102,6 +1104,13 @@ mod tests {
             Some(Icon::Forces)
         );
         let registry = Registry::default();
+        let drawing_icons: Vec<_> = registry
+            .workspace(Mode::Drawings)
+            .tabs
+            .iter()
+            .map(|tab| workspace_tab_icon(Mode::Drawings, tab.title))
+            .collect();
+        assert_eq!(drawing_icons, [Some(Icon::Page), Some(Icon::Sketch)]);
         let fastener = registry.tool("fastener").unwrap();
         assert!(matches!(
             tool_glyph(Mode::Model, fastener.id, fastener.icon),
