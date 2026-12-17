@@ -6058,3 +6058,7 @@ Run a script to preview its geometry. Apply saves the source and inputs with the
 Choose an installed editor or enter its full path.	Einen installierten Editor auswählen oder den vollständigen Pfad eingeben.
 Project and editor sources differ. Reconcile them or disconnect to keep the project copy.	Die Quelltexte in Projekt und Editor unterscheiden sich. Änderungen abgleichen oder den Editor trennen.
 The editor file changed. Run the script again before applying.	Die Datei im Editor wurde geändert. Das Skript vor dem Anwenden erneut ausführen.
+Planar	Planar
+Depth offset (mm)	Tiefenversatz (mm)
+Enter a visible depth in mm	Eine sichtbare Tiefe in mm eingeben
+Click at the last point’s depth or enter XYZ. Positive offsets move toward you. Hold Shift to skip snaps.	Auf der Tiefe des letzten Punkts klicken oder XYZ eingeben. Positive Werte verschieben zum Betrachter. Umschalt unterdrückt das Einrasten.

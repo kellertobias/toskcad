@@ -5107,6 +5107,15 @@ impl SketchEditor {
                         if self.picking && sketch_mode {
                             let scene = self.display_scene.clone();
                             let context = PlaneContext { document: session.document(), revision: session.revision(), scene: scene.as_deref().filter(|s| s.stamp().revision == session.revision()), report: self.evaluated.as_ref(), occurrence: self.occurrence, section: self.modeling_section() };
+                            let spatial = ui.horizontal(|ui|{
+                                let _=ui.selectable_label(true,crate::localization::text("Planar"));
+                                ui.selectable_label(false,crate::localization::text("3D Sketch")).clicked()
+                            }).inner;
+                            if spatial {
+                                self.cancel();
+                                if let Err(message)=self.begin_spatial(session,None,Channel::Ui){self.message=message;}
+                                return;
+                            }
                             let chosen = self.plane_picker.show_inspector(ui,context);
                             if self.plane_picker.take_cancel_requested() { self.cancel(); }
                             if let Some(preview) = chosen && let Err(error) = self.create_on_plane(session,preview,Channel::Ui) {self.message=error;}

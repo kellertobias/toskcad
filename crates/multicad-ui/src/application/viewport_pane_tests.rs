@@ -907,14 +907,16 @@ fn spatial_sketch_draws_with_xyz_and_a_vertex_snap_then_reopens_without_losing_i
     let mut h = Harness::new(document);
     let views = choose_layout(&mut h, "Multi-view", 4);
     let top = orthographic_index(&views, 2);
+    assert!(!h.texts().iter().any(|label| label == "3D Sketch"));
+    h.click_label("Sketch");
     h.click_label("3D Sketch");
     assert!(h.app.current().sketch.spatial_active());
     h.type_into_field("X", "12");
     h.type_into_field("Y", "8");
     h.type_into_field("Z", "4");
     h.click_label("Set start point");
+    h.type_into_field("Depth offset (mm)", "99");
     h.click_at(in_pane(views[top], [30., 20., 10.]) + egui::vec2(1., 1.));
-    h.click_label("XZ");
     h.click_label("Arc");
     for (x, z, button) in [
         ("36", "12", "Set point on arc"),

@@ -1,4 +1,4 @@
-//! Staged, world-space drawing. The temporary plane changes pointer depth only.
+//! World-space drawing with a camera-relative depth for unsnapped clicks.
 use super::*;
 use crate::{
     inspector_actions::{self, Button, Owner},
@@ -32,7 +32,7 @@ pub(super) struct Draft {
     name: String,
     channel: Channel,
     pub(super) sketch: Option<spatial::Sketch>,
-    plane: Datum,
+    depth: String,
     arc: bool,
     through: Option<Point>,
     grip: Option<Grip>,
@@ -55,6 +55,7 @@ impl Draft {
                 if p == s.end() {
                     return Err("Choose a point away from the arc start".into());
                 }
+                self.depth = "0".into();
                 self.through = Some(p);
                 self.xyz = p.map(|x| x.to_string());
                 return Ok(());
@@ -68,6 +69,7 @@ impl Draft {
                 segments: vec![],
             });
         }
+        self.depth = "0".into();
         self.sketch = next;
         self.grip = None;
         self.through = None;
@@ -75,6 +77,15 @@ impl Draft {
         self.xyz = self.origin().map(|x| x.to_string());
         Ok(())
     }
+    fn anchor(&self) -> Point {
+        match (&self.sketch, self.grip) {
+            (Some(s), Some(Grip::Start)) => s.start,
+            (Some(s), Some(Grip::Through(i))) => s.segments[i].through.expect("arc grip"),
+            (Some(s), Some(Grip::End(i))) => s.segments[i].end,
+            _ => self.through.unwrap_or_else(|| self.origin()),
+        }
+    }
+
     fn typed(&mut self) -> Result<(), String> {
         let mut point = [0.; 3];
         for (v, input) in point.iter_mut().zip(&self.xyz) {
@@ -109,13 +120,10 @@ impl Draft {
         let label = ui.label(text("Name"));
         ui.add(crate::controls::inspector_text_edit(&mut self.name).desired_width(f32::INFINITY))
             .labelled_by(label.id);
-        ui.strong(text("Temporary plane"));
-        ui.horizontal(|ui| {
-            for plane in Datum::ALL {
-                ui.selectable_value(&mut self.plane, plane, plane.label());
-            }
-        });
-        ui.small(text("Click in the view or enter XYZ in mm. The plane follows the last endpoint. Hold Shift to skip snaps."));
+        let caption = ui.label(text("Depth offset (mm)"));
+        ui.add(crate::controls::inspector_text_edit(&mut self.depth).desired_width(f32::INFINITY))
+            .labelled_by(caption.id);
+        ui.small(text("Click at the last point’s depth or enter XYZ. Positive offsets move toward you. Hold Shift to skip snaps."));
         if self.sketch.is_some() && self.grip.is_none() {
             ui.horizontal(|ui| {
                 if ui
@@ -149,6 +157,7 @@ impl Draft {
                     self.through = None;
                     self.grip = None;
                     self.error = None;
+                    self.depth = "0".into();
                     self.xyz = s.end().map(|x| x.to_string());
                 }
             } else {
@@ -156,6 +165,7 @@ impl Draft {
                     && inspector_action(ui, text("Remove last segment"), true).clicked()
                 {
                     s.segments.pop();
+                    self.depth = "0".into();
                     self.xyz = s.end().map(|x| x.to_string());
                     self.error = None;
                 }
@@ -189,6 +199,7 @@ impl Draft {
                     );
                 }
                 if let Some(grip) = pick {
+                    self.depth = "0".into();
                     self.grip = Some(grip);
                     self.xyz = grip.point(s).map(|x| x.to_string());
                 }
@@ -250,7 +261,7 @@ impl SketchEditor {
             name,
             sketch,
             channel,
-            plane: Datum::Xy,
+            depth: "0".into(),
             arc: false,
             through: None,
             grip: None,
@@ -327,7 +338,11 @@ impl SketchEditor {
                 if let Ok(path) = spatial::read(session.document(), e.id) {
                     candidates.extend(
                         std::iter::once(path.start)
-                            .chain(path.segments.iter().map(|s| s.end))
+                            .chain(
+                                path.segments
+                                    .iter()
+                                    .flat_map(|s| s.through.into_iter().chain([s.end])),
+                            )
                             .map(|p| SnapPoint {
                                 owner: Some(e.id),
                                 canonical: p,
@@ -343,8 +358,6 @@ impl SketchEditor {
         } else {
             None
         };
-        let mut plane = draft.plane.frame();
-        plane.origin = draft.origin();
         let point = if let Some((
             SnapPoint {
                 canonical, label, ..
@@ -361,14 +374,28 @@ impl SketchEditor {
                 Color32::LIGHT_GREEN,
             );
             canonical
-        } else if let Some(uv) = self.camera.on_plane(pointer, rect, plane) {
-            plane.point(uv)
         } else {
-            if response.clicked() {
-                self.spatial.as_mut().unwrap().error =
-                    Some("The plane is edge-on. Change plane or enter XYZ.".into())
-            }
-            return;
+            let offset = draft
+                .depth
+                .trim()
+                .replace(',', ".")
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite() && n.abs() <= 1e9);
+            let Some(point) =
+                offset.and_then(|d| at_depth(self.camera, rect, pointer, draft.anchor(), d))
+            else {
+                painter.text(
+                    pointer + Vec2::new(12., 10.),
+                    Align2::LEFT_TOP,
+                    text("Enter a visible depth in mm"),
+                    FontId::proportional(12.),
+                    Color32::LIGHT_RED,
+                );
+                return;
+            };
+            painter.circle_stroke(pointer, 4., Stroke::new(1.5, Color32::LIGHT_GREEN));
+            point
         };
         let [x, y, z] = point;
         painter.text(
@@ -396,6 +423,27 @@ impl SketchEditor {
             );
         }
     }
+}
+
+/// Intersect the pointer ray at the anchor’s view depth. In perspective
+/// an offset must change the distance along the ray to keep the cursor aligned.
+fn at_depth(
+    camera: Camera,
+    rect: Rect,
+    pointer: egui::Pos2,
+    anchor: Point,
+    offset: f64,
+) -> Option<Point> {
+    let [u, v, n] = camera.basis().map(|a| a.map(f64::from));
+    let frame = multicad_core::sketch::Frame {
+        origin: std::array::from_fn(|i| anchor[i] + offset * n[i]),
+        u,
+        v,
+        n,
+    };
+    camera
+        .on_plane(pointer, rect, frame)
+        .map(|uv| frame.point(uv))
 }
 
 fn draw_leg(
@@ -449,5 +497,33 @@ pub(super) fn paint(
         }
         point(leg.end);
         from = leg.end;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn spatial_pointer_stays_at_the_cursor_when_depth_changes_in_any_projection() {
+        let rect = Rect::from_min_size(egui::pos2(45., 85.), egui::vec2(740., 550.));
+        let cursor = rect.center() + Vec2::new(73., -48.);
+        let last = [12., 8., 5.];
+        for perspective in [true, false] {
+            for pitch in [0., 0.6, std::f32::consts::FRAC_PI_2] {
+                let camera = Camera {
+                    perspective,
+                    pitch,
+                    ..Default::default()
+                };
+                let n = camera.basis()[2].map(f64::from);
+                for depth in [-25., 0., 25.] {
+                    let p = at_depth(camera, rect, cursor, last, depth).unwrap();
+                    let delta = std::array::from_fn(|i| p[i] - last[i]);
+                    assert!((multicad_core::sketch::dot(delta, n) - depth).abs() < 0.001);
+                    let [x, y, _] = camera.project(p.map(|v| v as f32), rect);
+                    assert!(egui::pos2(x, y).distance(cursor) < 0.001);
+                }
+            }
+        }
     }
 }

@@ -400,3 +400,28 @@ fn trim_click_commits_once_and_the_undo_shortcut_restores_the_line() {
         app.current().session.document() == &before
     });
 }
+
+#[test]
+fn spatial_pointer_uses_the_offset_once_then_follows_the_previous_point() {
+    use multicad_core::model::spatial;
+    let mut h = Harness::new(Document::new("Free placement").unwrap());
+    h.click_label("Sketch");
+    h.click_label("3D Sketch");
+    h.type_into_field("Depth offset (mm)", "25");
+    let view = &h.app.current().sketch;
+    let normal = view.camera.basis()[2].map(f64::from);
+    let center = view.viewport_rect.unwrap().center();
+    h.click_at(center + egui::vec2(40., 35.));
+    h.click_at(center + egui::vec2(110., -40.));
+    h.click_label("Apply");
+    let doc = h.app.current().session.document();
+    let entity = doc
+        .entities()
+        .find(|e| spatial::is_sketch(&e.data))
+        .unwrap();
+    let path = spatial::read(doc, entity.id).unwrap();
+    for p in [path.start, path.end()] {
+        let depth: f64 = p.into_iter().zip(normal).map(|(x, n)| x * n).sum();
+        assert!((depth - 25.).abs() < 1e-4, "{depth}");
+    }
+}

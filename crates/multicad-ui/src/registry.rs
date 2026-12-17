@@ -949,7 +949,7 @@ impl Default for Registry {
                             })
                             .map(ModelingTool::id)
                             .chain(BOOLEAN_OPERATIONS.map(|(id, ..)| id))
-                            .chain(["duplicate", "symbol", "sketch-3d"])
+                            .chain(["duplicate", "symbol"])
                             .collect(),
                         requires_active_sketch: false,
                     },
