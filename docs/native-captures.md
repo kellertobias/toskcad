@@ -40,4 +40,6 @@ set -o pipefail
 - Use `at`, `hover`, `extend` and `drag` with comma-separated logical coordinates in the 1360 × 765 window. Use `world`, `hover-world` and `extend-world` to project model coordinates to the current camera before sending pointer input. The pointer and click halo are drawn in the film.
 - Use `ready` with visible text, `revision` with a session revision and `scene:ready` for native rebuilds. `wait` takes a frame count. Check frame counts again after a new capture since rebuilds are asynchronous.
 
+In Render, click Save PNG and use `png:saved` to wait for the full-resolution image in `render.png`. The final UI frame and the exported image are separate files.
+
 The recording file picker directs a 3MF save to `part.3mf` inside the take directory. Validate the package separately. A successful replay alone does not establish that the result is printable.

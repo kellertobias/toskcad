@@ -33,6 +33,7 @@ enum Step {
     Wheel(f32, egui::MouseWheelUnit),
     Wait(usize),
     Scene,
+    PngSaved,
     Revision(u64),
 }
 
@@ -100,6 +101,7 @@ impl Step {
                 Self::Wait(count)
             }
             "scene" if arg == "ready" => Self::Scene,
+            "png" if arg == "saved" => Self::PngSaved,
             "revision" => Self::Revision(arg.parse()?),
             _ => return Err(format!("Unsupported action or oversized argument: {op}").into()),
         })
@@ -336,6 +338,18 @@ impl Replay {
                 }
                 self.input.pause(5);
             }
+            Step::PngSaved => {
+                let (message, failed) = app.status();
+                if failed {
+                    return Err(message.to_owned().into());
+                }
+                if !message.starts_with("Exported viewport PNG to ") {
+                    if self.attempts < 1800 {
+                        return Ok(Some(vec![]));
+                    }
+                    return Err(format!("Timed out waiting for the PNG export. {message}").into());
+                }
+            }
             Step::Revision(expected) => {
                 let actual = app.current().session.revision();
                 if actual != *expected {
@@ -361,6 +375,7 @@ mod tests {
             "world:NaN,0,1",
             "drag:5,6,7",
             "wait:50000",
+            "png:../file.png",
             "key:UnknownKey",
             "click:",
         ] {
@@ -378,6 +393,7 @@ mod tests {
             "world:10,20,0",
             "wheel:-75",
             "revision:1",
+            "png:saved",
         ]
         .map(String::from);
         assert!(Replay::new(&steps).is_ok());

@@ -207,7 +207,10 @@ pub fn run(
         if !ids.insert(recipe.id.clone()) {
             return Err("Repeated recipe".into());
         }
-        let source = PathBuf::from(format!("examples/{}.tcd", recipe.fixture));
+        let source = match recipe.fixture.as_str() {
+            "toskcad-logo" => PathBuf::from("assets/branding/toskcad-logo.tcd"),
+            _ => PathBuf::from(format!("examples/{}.tcd", recipe.fixture)),
+        };
         let project = match recipe.fixture.as_str() {
             "block" => block_project("Practice block", false)?,
             "roll" => fixtures::roll()?,

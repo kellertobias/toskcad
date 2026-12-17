@@ -40,6 +40,7 @@ struct Destination {
 impl FilePicker for Destination {
     fn start(&mut self, request: Request) -> Result<(), String> {
         let result = match request.kind {
+            Kind::SaveViewportPng => Some(self.output.join("render.png")),
             Kind::SavePrintPackage => Some(self.output.join("part.3mf")),
             Kind::ChooseFolder => Some(self.output.clone()),
             _ => None,
