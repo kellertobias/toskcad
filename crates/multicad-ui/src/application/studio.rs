@@ -13,6 +13,7 @@ use multicad_core::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, mpsc};
 mod canvas;
+mod finishes;
 mod panels;
 mod raster;
 #[cfg(test)]
@@ -20,11 +21,13 @@ mod tests;
 mod tools;
 
 const PREVIEW: [usize; 2] = [800, 450];
+const INTERACTIVE: [usize; 2] = [384, 216];
 const STILL: [usize; 2] = [1920, 1080];
 type Looks = BTreeMap<EntityId, Appearance>;
 
 #[derive(Clone, PartialEq)]
 struct Frame {
+    interactive: bool,
     stamp: SceneStamp,
     config: RenderScene,
     draft: Option<(EntityId, Appearance)>,
@@ -43,7 +46,8 @@ enum Pick {
     Eye,
 }
 #[derive(Default, PartialEq, Clone, Copy)]
-enum Panel {
+pub(super) enum Panel {
+    Background,
     #[default]
     Camera,
     Lights,
@@ -57,12 +61,15 @@ pub(super) struct Studio {
     initial: Option<(String, RenderScene)>,
     light: usize,
     pick: Pick,
-    panel: Panel,
+    pub(super) panel: Panel,
+    preset_name: String,
+    face: Option<(EntityId, multicad_core::references::GeometryIntent)>,
     draft: Option<(EntityId, Appearance)>,
     part: Option<EntityId>,
     view: VisibilityFilter,
     work: Option<Work>,
     shown: Option<Frame>,
+    settling: Option<std::time::Instant>,
     texture: Option<egui::TextureHandle>,
     error: Option<String>,
     size: f64,
@@ -81,7 +88,22 @@ fn part_id(document: &Document, id: EntityId) -> Option<EntityId> {
         _ => None,
     }
 }
+impl Panel {
+    pub(super) fn from_action(id: &str) -> Option<Self> {
+        Some(match id {
+            "render-background" => Self::Background,
+            "render-cameras" => Self::Camera,
+            "render-lights" => Self::Lights,
+            "render-surface" => Self::Surface,
+            _ => return None,
+        })
+    }
+}
 impl Studio {
+    pub(super) fn select_panel(&mut self, panel: Panel) {
+        self.panel = panel;
+        self.pick = Pick::Part;
+    }
     fn scene(&mut self, p: &Project) -> Result<Option<Arc<Scene>>, String> {
         let Some(scene) = super::render::current_source(p) else {
             return Ok(None);
@@ -138,7 +160,28 @@ impl Studio {
         scene: &Arc<Scene>,
         doc: &Document,
     ) -> Result<Option<egui::ColorImage>, String> {
+        let now = std::time::Instant::now();
+        let moving = self
+            .work
+            .as_ref()
+            .map(|w| &w.key)
+            .or(self.shown.as_ref())
+            .is_some_and(|f| {
+                f.config != self.config || f.draft != self.draft || f.stamp != scene.stamp()
+            });
+        if moving
+            && ctx.input(|i| i.pointer.any_down() || i.smooth_scroll_delta != egui::Vec2::ZERO)
+        {
+            self.settling = Some(now + std::time::Duration::from_millis(125));
+        }
+        let interactive = self.settling.is_some_and(|t| t > now)
+            && !self.request_png
+            && !self.work.as_ref().is_some_and(|w| w.export);
+        if interactive {
+            ctx.request_repaint_after(std::time::Duration::from_millis(45));
+        }
         let key = Frame {
+            interactive,
             stamp: scene.stamp(),
             config: self.config.clone(),
             draft: self.draft.clone(),
@@ -152,7 +195,10 @@ impl Studio {
                         }
                         return image.map(Some);
                     }
-                    if job.key == key {
+                    if job.key == key
+                        || (interactive && job.key.interactive && job.key.stamp == key.stamp)
+                    {
+                        ctx.request_repaint();
                         let image = image?;
                         self.shown = Some(job.key);
                         self.texture = Some(ctx.load_texture(
@@ -188,14 +234,13 @@ impl Studio {
             .into_iter()
             .flat_map(|info| &info.leaves)
             .filter_map(|leaf| part_id(doc, leaf.component).map(|p| (p, p)));
+        let draft = self.draft.as_ref().filter(|_| self.face.is_none());
         for (id, part) in occurrences.chain(leaves) {
             if let std::collections::btree_map::Entry::Vacant(slot) = looks.entry(id) {
-                if self.draft.as_ref().is_some_and(|(p, _)| *p == part)
-                    || resolver.has_part_appearance(part)
-                {
+                if draft.is_some_and(|(p, _)| *p == part) || resolver.has_part_appearance(part) {
                     overrides.insert(id);
                 }
-                let a = match &self.draft {
+                let a = match draft {
                     Some((id, draft)) if *id == part => draft.clone(),
                     _ => {
                         resolver
@@ -210,7 +255,10 @@ impl Studio {
         let (sender, receiver) = mpsc::sync_channel(1);
         let source = scene.clone();
         let repaint = ctx.clone();
-        let config = self.scope(doc, scene)?;
+        let mut config = self.scope(doc, scene)?;
+        if let (Some((owner, intent)), Some((_, a))) = (&self.face, &self.draft) {
+            finishes::set_face(&mut config, *owner, intent, a.clone());
+        }
         std::thread::Builder::new()
             .name("Render frame".into())
             .spawn(move || {
@@ -219,7 +267,13 @@ impl Studio {
                     &config,
                     &looks,
                     &overrides,
-                    if export { STILL } else { PREVIEW },
+                    if export {
+                        STILL
+                    } else if interactive {
+                        INTERACTIVE
+                    } else {
+                        PREVIEW
+                    },
                 );
                 let _ = sender.send(result);
                 repaint.request_repaint();
@@ -300,32 +354,13 @@ impl Studio {
     ) -> Result<(), String> {
         self.saved_views(ui, session)?;
         ui.separator();
-        let before = self.panel;
-        ui.columns(3, |columns| {
-            for (ui, (tab, label)) in columns.iter_mut().zip([
-                (Panel::Camera, "Camera"),
-                (Panel::Lights, "Lights"),
-                (Panel::Surface, "Surface"),
-            ]) {
-                if ui
-                    .add_sized(
-                        [ui.available_width(), 28.],
-                        egui::Button::selectable(tab == self.panel, text(label)),
-                    )
-                    .clicked()
-                {
-                    self.panel = tab;
-                }
-            }
-        });
-        if before != self.panel {
-            self.pick = Pick::Part;
-        }
-        ui.add_space(6.);
         match self.panel {
             Panel::Camera => self.camera(ui, scene),
             Panel::Lights => self.lights(ui),
-            Panel::Surface => self.surface(ui, session)?,
+            Panel::Surface => {
+                ui.small(text("Select a surface on the left."));
+            }
+            Panel::Background => self.background(ui),
         }
         if self.draft.is_some() && self.panel != Panel::Surface {
             ui.small(text("Apply or revert the pending Surface edit."));
@@ -356,6 +391,22 @@ impl Studio {
         }
         if self.initial.is_some() {
             let revision = project.session.revision();
+            egui::Panel::left("render-surfaces")
+                .exact_size(242.)
+                .resizable(false)
+                .show(ui, |ui| {
+                    crate::theme::sidebar_buttons(ui);
+                    controls::inspector_layout(ui);
+                    controls::sidebar_heading(ui, text("Surface"), |_| {});
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .id_salt("surface-tools")
+                        .show(ui, |ui| {
+                            self.surface(ui, &mut project.session, scene.as_deref())
+                        })
+                        .inner
+                })
+                .inner?;
             egui::Panel::right("presentation-tools")
                 .exact_size(312.)
                 .resizable(false)
@@ -421,7 +472,8 @@ impl Application {
         self.mode == Mode::Render
             && s.work.is_none()
             && s.shown.as_ref().is_some_and(|f| {
-                f.stamp.revision == p.session.revision()
+                !f.interactive
+                    && f.stamp.revision == p.session.revision()
                     && f.config == s.config
                     && f.draft == s.draft
             })

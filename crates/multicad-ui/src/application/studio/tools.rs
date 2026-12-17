@@ -39,19 +39,29 @@ impl Studio {
         {
             self.select(doc, id)?;
         }
+        let label = ui.label(text("Scene name"));
         ui.add(
             egui::TextEdit::singleline(&mut self.name)
-                .hint_text(text("Camera name"))
+                .hint_text(text("Scene name"))
                 .desired_width(f32::INFINITY),
-        );
+        )
+        .labelled_by(label.id);
         let mut save = false;
         let mut new = false;
         ui.columns(2, |cols| {
             save = cols[0]
                 .add_enabled(
                     (self.selected.is_none() || dirty) && self.draft.is_none(),
-                    egui::Button::new(text("Save camera"))
-                        .min_size(egui::vec2(cols[0].available_width(), 28.)),
+                    egui::Button::new(text(
+                        if self.config.studio.other_cameras.is_empty()
+                            && self.config.studio.finishes.is_empty()
+                        {
+                            "Save camera"
+                        } else {
+                            "Save scene"
+                        },
+                    ))
+                    .min_size(egui::vec2(cols[0].available_width(), 28.)),
                 )
                 .clicked();
             new = cols[1]
@@ -93,6 +103,7 @@ impl Studio {
     }
 
     pub(super) fn camera(&mut self, ui: &mut egui::Ui, scene: Option<&Scene>) {
+        self.camera_list(ui);
         ui.horizontal(|ui| {
             if ui.button(text("Place camera")).clicked() {
                 self.pick = Pick::Eye;
@@ -142,11 +153,42 @@ impl Studio {
                 );
             }
         });
+        if matches!(camera.projection, Projection::Perspective { .. }) {
+            let focus = &mut self.config.studio.focus;
+            let mut enabled = focus.is_some();
+            if ui.checkbox(&mut enabled, text("Depth of field")).changed() {
+                let distance_mm = (0..3)
+                    .map(|i| (camera.eye_mm[i] - camera.target_mm[i]).powi(2))
+                    .sum::<f64>()
+                    .sqrt()
+                    .clamp(0.001, 1e9);
+                *focus = enabled.then_some(model::RenderFocus {
+                    distance_mm,
+                    aperture_mm: (distance_mm / 30.).clamp(0.001, 1e6),
+                });
+            }
+            if let Some(f) = focus {
+                for (name, value, max) in [
+                    ("Focus distance", &mut f.distance_mm, 1e9),
+                    ("Aperture", &mut f.aperture_mm, 1e6),
+                ] {
+                    ui.horizontal(|ui| {
+                        let label = ui.label(text(name));
+                        ui.add(
+                            egui::DragValue::new(value)
+                                .range(0.001..=max)
+                                .speed(0.1)
+                                .suffix(" mm"),
+                        )
+                        .labelled_by(label.id);
+                    });
+                }
+            }
+        }
         panels::xyz(ui, "Camera position (mm)", &mut camera.eye_mm, 1.);
         panels::xyz(ui, "Aim point (mm)", &mut camera.target_mm, 1.);
         ui.separator();
-        ui.label(text("Background"));
-        crate::materials::edit_color(ui, &mut self.config.background_rgb);
+
         ui.checkbox(&mut self.config.exclude_aids, text("Hide print aids"));
         if !self.config.parts.is_empty() && ui.button(text("Include all visible parts")).clicked() {
             self.config.parts.clear();
@@ -181,4 +223,117 @@ pub(super) fn orbit(camera: &mut RenderCamera, delta: egui::Vec2, scroll: f32) {
         .portable_sin_cos();
     camera.eye_mm =
         std::array::from_fn(|i| camera.target_mm[i] + radius_new * [c * h, s * h, v][i]);
+}
+
+impl Studio {
+    fn camera_list(&mut self, ui: &mut egui::Ui) {
+        let options = &mut self.config.studio;
+        let mut switch = None;
+        ui.horizontal(|ui| {
+            ui.strong(text("Cameras"));
+            if ui
+                .add_enabled(
+                    options.other_cameras.len() < 63,
+                    egui::Button::new(text("Add camera")),
+                )
+                .clicked()
+            {
+                if options.camera_name.is_empty() {
+                    options.camera_name = text("Main camera").to_owned();
+                }
+                let name = (1..)
+                    .map(|i| format!("{} {i}", text("View")))
+                    .find(|n| {
+                        n != &options.camera_name
+                            && !options.other_cameras.iter().any(|c| &c.name == n)
+                    })
+                    .unwrap();
+                switch = Some(options.other_cameras.len());
+                options.other_cameras.push(model::NamedCamera {
+                    name,
+                    camera: self.config.camera,
+                    focus: options.focus,
+                });
+            }
+        });
+        if options.other_cameras.is_empty() {
+            return;
+        }
+        let mut order: Vec<_> = options
+            .other_cameras
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.name.as_str(), Some(i)))
+            .collect();
+        order.push((&options.camera_name, None));
+        order.sort_by_key(|row| row.0);
+        egui::ScrollArea::vertical()
+            .id_salt("camera-list")
+            .max_height(90.)
+            .show(ui, |ui| {
+                for (name, i) in order {
+                    if ui.selectable_label(i.is_none(), name).clicked() {
+                        switch = i
+                    }
+                }
+            });
+        if let Some(i) = switch {
+            let other = &mut options.other_cameras[i];
+            std::mem::swap(&mut other.camera, &mut self.config.camera);
+            std::mem::swap(&mut other.name, &mut options.camera_name);
+            std::mem::swap(&mut other.focus, &mut options.focus);
+            self.pick = Pick::Part;
+        }
+        let label = ui.label(text("Camera name"));
+        ui.add(controls::inspector_text_edit(&mut options.camera_name))
+            .labelled_by(label.id);
+    }
+
+    pub(super) fn background(&mut self, ui: &mut egui::Ui) {
+        use model::RenderBackground::*;
+        let background = &mut self.config.studio.background;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .selectable_label(matches!(background, Solid), text("Solid"))
+                .clicked()
+            {
+                *background = Solid;
+            }
+            if ui
+                .selectable_label(matches!(background, Gradient { .. }), text("Gradient"))
+                .clicked()
+                && !matches!(background, Gradient { .. })
+            {
+                *background = Gradient {
+                    bottom_rgb: [92, 110, 134],
+                };
+            }
+            if ui
+                .selectable_label(matches!(background, Studio { .. }), text("Studio"))
+                .clicked()
+                && !matches!(background, Studio { .. })
+            {
+                *background = Studio {
+                    floor_rgb: [155, 161, 170],
+                };
+            }
+        });
+        ui.label(text(match background {
+            Solid => "Color",
+            Gradient { .. } => "Top color",
+            Studio { .. } => "Wall color",
+        }));
+        crate::materials::edit_color(ui, &mut self.config.background_rgb);
+        match background {
+            Gradient { bottom_rgb } => {
+                ui.label(text("Bottom color"));
+                ui.push_id("bottom", |ui| crate::materials::edit_color(ui, bottom_rgb));
+            }
+            Studio { floor_rgb } => {
+                ui.label(text("Floor color"));
+                ui.push_id("floor", |ui| crate::materials::edit_color(ui, floor_rgb));
+            }
+            Solid => {}
+        }
+    }
 }

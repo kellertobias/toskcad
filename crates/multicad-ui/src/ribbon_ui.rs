@@ -18,6 +18,7 @@ pub(crate) fn workspace_tab_icon(mode: Mode, title: &str) -> Option<Icon> {
         (Mode::Model, "Other") => Icon::Grid,
         (Mode::Model, "Relations") => Icon::Link,
         (Mode::Model, _) => Icon::Box,
+        (Mode::Render, "Scene") => Icon::Perspective,
         (Mode::Motion, "Motion") => Icon::Motion,
         (Mode::Motion, crate::registry::FORCES_TAB) => Icon::Forces,
         _ => return None,
@@ -374,6 +375,10 @@ fn implemented(command: Command) -> bool {
             | "print-plate"
             | "appearance"
             | "render-view"
+            | "render-background"
+            | "render-cameras"
+            | "render-lights"
+            | "render-surface"
             | "import-step"
             | "import-kicad"
             | "import-update"

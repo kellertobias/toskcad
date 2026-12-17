@@ -27,6 +27,10 @@ impl Studio {
                     return Err(text("Apply or revert the pending Surface edit.").into());
                 }
                 self.part = part_id(doc, owner);
+                self.face = scene
+                    .pick_face(ray)
+                    .filter(|h| h.instance == owner)
+                    .and_then(|h| h.intent.map(|intent| (owner, intent)));
                 self.panel = Panel::Surface;
             }
         }

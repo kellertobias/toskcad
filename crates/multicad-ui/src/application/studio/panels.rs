@@ -38,6 +38,7 @@ impl Studio {
         let lights = &mut self.config.lights;
         let room = lights.len() < model::MAX_RENDER_LIGHTS;
         let size = self.size.max(1.);
+        ui.strong(text("Add light"));
         ui.columns(2, |cols| {
             if controls::inspector_action(&mut cols[0], text("Add sun"), room).clicked() {
                 self.light = lights.len();
@@ -70,22 +71,33 @@ impl Studio {
             return;
         }
         self.light = self.light.min(lights.len() - 1);
-        let label = ui.label(text("Light"));
         let before = self.light;
-        controls::inspector_combo(ui, "studio-light")
-            .selected_text(lights[self.light].name())
-            .show_ui(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("lights-list")
+            .max_height(110.)
+            .show(ui, |ui| {
                 for (i, light) in lights.iter().enumerate() {
-                    ui.selectable_value(&mut self.light, i, light.name());
+                    let kind = match light {
+                        RenderLight::Sun { .. } => text("Sun"),
+                        RenderLight::Point { .. } => text("Point light"),
+                    };
+                    let row = if light.name() == kind {
+                        kind.to_owned()
+                    } else {
+                        format!("{} · {kind}", light.name())
+                    };
+                    ui.selectable_value(&mut self.light, i, row);
                 }
-            })
-            .response
-            .labelled_by(label.id);
+            });
         if before != self.light {
             self.pick = Pick::Part;
         }
         ui.push_id(("studio-light", self.light), |ui| {
             let light = &mut lights[self.light];
+            ui.strong(text(match light {
+                RenderLight::Sun { .. } => "Sun",
+                RenderLight::Point { .. } => "Point light",
+            }));
             let (name, color) = match light {
                 RenderLight::Sun {
                     name, color_rgb, ..
@@ -149,6 +161,7 @@ impl Studio {
         &mut self,
         ui: &mut egui::Ui,
         session: &mut Session,
+        scene: Option<&Scene>,
     ) -> Result<(), String> {
         let doc = session.document();
         if let Some((id, _)) = self.draft {
@@ -179,6 +192,7 @@ impl Studio {
                             .selectable_value(&mut self.part, Some(part.id), &part.name)
                             .clicked()
                         {
+                            self.face = None;
                             self.pick = Pick::Part;
                         }
                     }
@@ -205,10 +219,25 @@ impl Studio {
                 a
             }
         };
+        if let Some(scene) = scene {
+            self.face_list(ui, doc, scene, part);
+        }
+        let saved = self
+            .face
+            .as_ref()
+            .and_then(|(owner, face)| {
+                self.config
+                    .studio
+                    .finishes
+                    .iter()
+                    .find(|f| f.matches(*owner, face))
+            })
+            .map_or(saved, |f| f.appearance.clone());
         let mut current = self
             .draft
             .as_ref()
             .map_or_else(|| saved.clone(), |(_, a)| a.clone());
+        self.library(ui, doc, &mut current);
         ui.push_id(("studio-surface", part), |ui| {
             ui.label(text("Color"));
             let [r, g, b, alpha] = current.color_rgba;
@@ -228,7 +257,11 @@ impl Studio {
             current.color_rgba = [rgb[0], rgb[1], rgb[2], (opacity * 255.).round() as u8];
         });
         self.draft = (current != saved).then(|| (part, current.clone()));
-        ui.small(text("Changes apply to every occurrence of this part."));
+        ui.small(text(if self.face.is_some() {
+            "Save scene to keep face finishes."
+        } else {
+            "Changes apply to every occurrence of this part."
+        }));
         let dirty = self.draft.is_some();
         let apply = ui.columns(2, |cols| {
             let apply = controls::inspector_action(&mut cols[0], text("Apply"), dirty).clicked();
@@ -237,7 +270,13 @@ impl Studio {
             }
             apply
         });
+        self.save_finish(ui, session, &current)?;
         if apply {
+            if let Some((owner, intent)) = &self.face {
+                finishes::set_face(&mut self.config, *owner, intent, current);
+                self.draft = None;
+                return Ok(());
+            }
             let edit = materials::prepare_render_appearance(
                 session,
                 session.revision(),

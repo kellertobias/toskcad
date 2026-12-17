@@ -89,9 +89,6 @@ fn frame(app: &mut Application, ctx: &egui::Context, size: egui::Vec2) -> Frame 
     );
     output.textures_delta.clear();
     let panel = match (app.mode, app.tab) {
-        // The studio has only the global header. Reading "ribbon" here
-        // would return the panel left by the preceding workspace.
-        (Mode::Render, _) => "header",
         (Mode::Export, _) => "project-export-ribbon",
         (Mode::Parameters, project::PARAMETERS_TAB) => "project-parameter-ribbon",
         (Mode::Parameters, project::MATERIALS_TAB) => "project-material-ribbon",
@@ -164,7 +161,7 @@ fn check(size: egui::Vec2, pixels_per_point: f32) {
             app.registry.workspace(mode).tabs[tab].title
         );
         if mode == Mode::Render {
-            assert!(!tab_spec.uses_tool_strip(mode));
+            assert!(tab_spec.uses_tool_strip(mode));
             let guidance = painted
                 .texts
                 .iter()
@@ -172,17 +169,12 @@ fn check(size: egui::Vec2, pixels_per_point: f32) {
                 .unwrap_or_else(|| panic!("{place}: missing empty studio guidance"));
             assert!(
                 (guidance.clip.min.y - ribbon.max.y).abs() <= 0.5,
-                "{place}: studio content must start directly below the header"
+                "{place}: studio content must start directly below the ribbon"
             );
             assert!(
                 guidance.clip.contains_rect(guidance.rect),
                 "{place}: clipped guidance"
             );
-            assert!(
-                !painted.texts.iter().any(|t| t.text == tab_spec.title),
-                "{place}: unexpected Scene ribbon"
-            );
-            continue;
         }
         // Tool tile labels: painted inside the ribbon's clip, below the tab strip.
         let tiles: Vec<&Painted> = painted

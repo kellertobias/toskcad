@@ -141,6 +141,14 @@ pub(crate) fn control(output: &egui::FullOutput, label: &str) -> Result<egui::Po
             _ => None,
         })
     })
+    // Earlier trusted website timelines used the singular Camera tab.
+    .or_else(|| {
+        if label == "Camera" {
+            control(output, "Cameras").ok()
+        } else {
+            None
+        }
+    })
     .ok_or_else(|| format!("Missing painted control: {label}").into())
 }
 pub(crate) fn block_project(name: &str, pair: bool) -> Result<project_file::ProjectFile, Error> {

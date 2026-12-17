@@ -154,6 +154,7 @@ fn fixture() -> Fixture {
 }
 fn scene() -> RenderScene {
     RenderScene {
+        studio: Default::default(),
         camera: RenderCamera {
             eye_mm: [300., -400., 200.],
             target_mm: [0., 0., 0.],

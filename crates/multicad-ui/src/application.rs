@@ -606,6 +606,11 @@ impl Application {
     }
     /// Ribbon highlight for the specialized tool whose form is open.
     fn tool_active(&self, command: Command) -> bool {
+        if let Command::Extension(id) = command
+            && let Some(panel) = studio::Panel::from_action(id)
+        {
+            return self.current().studio.panel == panel;
+        }
         if let Command::WoodPreset(preset) = command
             && preset != crate::wood_navigation::Preset::Hardware
         {
@@ -1767,7 +1772,13 @@ impl Application {
                 self.message = "3D Sketch · click a start point or enter XYZ".into();
             }
             Command::Extension(id) => {
-                return Err(format!("The '{id}' module is not installed yet"));
+                if let Some(panel) = studio::Panel::from_action(id)
+                    && self.mode == Mode::Render
+                {
+                    self.current_mut().studio.select_panel(panel);
+                } else {
+                    return Err(format!("The '{id}' module is not installed yet"));
+                }
             }
             Command::NewSketch => {
                 if self.current().pending_edits() {
@@ -2497,6 +2508,9 @@ impl Application {
             ) => self.mechanical_import_enabled(id),
             Command::Extension("ground") => self.mode == Mode::Model && !pending(),
             Command::Extension("settings") => true,
+            Command::Extension(id) if studio::Panel::from_action(id).is_some() => {
+                self.mode == Mode::Render
+            }
             Command::Extension(_) => false,
             _ => true,
         }
@@ -4045,7 +4059,7 @@ impl Application {
         // labels never extend under the content panels (CAD-154).
         if self.mode.top_level() == Mode::Parameters {
             self.project_tabs(ui);
-        } else if self.mode != Mode::Render {
+        } else {
             let category = self.active_architecture_category();
             let tab = &self.registry.workspace(self.mode).tabs[self.effective_ribbon_tab()];
             let tool_height = crate::ribbon_ui::tools_height(

@@ -117,7 +117,8 @@ pub(super) fn set_render_scene(
     args: RenderSceneArgs,
 ) -> ToolResult {
     let white = [255, 255, 255];
-    let scene = RenderScene {
+    let mut scene = RenderScene {
+        studio: Default::default(),
         camera: RenderCamera {
             eye_mm: args.camera_eye_mm,
             target_mm: args.camera_target_mm,
@@ -172,6 +173,9 @@ pub(super) fn set_render_scene(
     let call = call.clone();
     with(host, move |target| {
         revision_guard(target, args.expected_revision)?;
+        if let Some(id) = edit {
+            scene.studio = model::read_render_scene(target.session().document(), id)?.studio;
+        }
         let (scene_id, prepared) = model::prepare_render_scene(
             target.session(),
             args.expected_revision,

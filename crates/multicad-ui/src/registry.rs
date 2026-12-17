@@ -165,9 +165,7 @@ impl RibbonTab {
     pub(crate) fn uses_tool_strip(&self, mode: Mode) -> bool {
         !matches!(
             (mode, self.title),
-            (Mode::Parameters, "General" | "Export")
-                | (Mode::Motion, FORCES_TAB)
-                | (Mode::Render, _)
+            (Mode::Parameters, "General" | "Export") | (Mode::Motion, FORCES_TAB)
         )
     }
 }
@@ -818,6 +816,10 @@ impl Default for Registry {
             ("cut-list", "Cut list", Icon::Page),
             ("materials", "Materials", Icon::Library),
             ("drawing-pdf", "Export as PDF", Icon::Export),
+            ("render-background", "Background", Icon::Filled),
+            ("render-cameras", "Cameras", Icon::Perspective),
+            ("render-lights", "Lights", Icon::Light),
+            ("render-surface", "Finishes", Icon::Materials),
             ("appearance", "Capture render view", Icon::Box),
             ("render-view", "Show render view", Icon::Box),
             ("blender", "Blender handoff", Icon::Export),
@@ -1038,7 +1040,15 @@ impl Default for Registry {
             },
             Workspace {
                 mode: Mode::Render,
-                tabs: vec![tab("Scene", &[])],
+                tabs: vec![tab(
+                    "Scene",
+                    &[
+                        "render-background",
+                        "render-cameras",
+                        "render-lights",
+                        "render-surface",
+                    ],
+                )],
             },
             Workspace {
                 mode: Mode::Export,

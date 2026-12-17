@@ -13,6 +13,7 @@ use multicad_core::{
 use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod environment;
 const NEAR: f64 = 1e-5;
 fn unit(v: Point) -> Option<Point> {
     let n = dot(v, v).sqrt();
@@ -98,6 +99,7 @@ struct Light {
     source: Point,
     radiance: Point,
     point: bool,
+    maps: Vec<environment::Shadow>,
 }
 impl Light {
     fn new(light: &RenderLight, view: &View) -> Self {
@@ -112,6 +114,7 @@ impl Light {
                 source: mul(unit(view.vector(direction)).unwrap_or_default(), -1.),
                 radiance: mul(linear(color_rgb), strength_w_m2),
                 point: false,
+                maps: vec![],
             },
             RenderLight::Point {
                 position_mm,
@@ -126,6 +129,7 @@ impl Light {
                     1e6 * power_w / (4. * std::f64::consts::PI),
                 ),
                 point: true,
+                maps: vec![],
             },
         }
     }
@@ -174,6 +178,7 @@ fn shade(f: Finish, p: Point, mut n: Point, view: &View, lights: &[Light]) -> Po
     let mut color = mul(f.base, fill);
     let a2 = f.rough.powi(4);
     let k = (1. + f.rough).powi(2) / 8.;
+    let world = add(view.eye, view.world_vector(p));
     for light in lights {
         let (l, power) = if light.point {
             let delta = sub(light.source, p);
@@ -191,7 +196,7 @@ fn shade(f: Finish, p: Point, mut n: Point, view: &View, lights: &[Light]) -> Po
         let fresnel = (1. - dot(eye, h).clamp(0., 1.)).powi(5);
         let distribution = a2 / (nh * nh * (a2 - 1.) + 1.).powi(2);
         let specular = distribution / (4. * (nv * (1. - k) + k) * (nl * (1. - k) + k));
-        let intensity = nl * power / std::f64::consts::PI;
+        let intensity = nl * power * light.visibility(world, nl) / std::f64::consts::PI;
         for (i, c) in color.iter_mut().enumerate() {
             let f0 = 0.04 * (1. - f.metal) + f.base[i] * f.metal;
             let reflection = f0 + (1. - f0) * fresnel;
@@ -331,6 +336,7 @@ struct Canvas {
     size: [usize; 2],
     view: View,
     lights: Vec<Light>,
+    finishes: BTreeMap<(EntityId, u32), Appearance>,
     mode: RenderDisplay,
     depth: Vec<f32>,
     colors: Vec<[f32; 3]>,
@@ -360,7 +366,10 @@ impl Canvas {
                 .iter()
                 .zip(geometry.triangle_faces())
             {
-                let rgba = if overrides.contains(&mesh.owner) {
+                let custom = self.finishes.get(&(mesh.owner, face));
+                let rgba = if let Some(a) = custom {
+                    a.color_rgba
+                } else if overrides.contains(&mesh.owner) {
                     mesh.look.color_rgba
                 } else {
                     geometry.face_color(face).unwrap_or(mesh.look.color_rgba)
@@ -381,7 +390,7 @@ impl Canvas {
                 let Some(normal) = unit(cross(sub(b, a), sub(c, a))) else {
                     continue;
                 };
-                let finish = Finish::new(&mesh.look, rgba, self.mode);
+                let finish = Finish::new(custom.unwrap_or(&mesh.look), rgba, self.mode);
                 let key = ((index as u64 + 1) << 32) | u64::from(face);
                 if positions.iter().all(|p| p[2] >= NEAR) {
                     self.triangle(positions, normal, finish, key);
@@ -466,6 +475,10 @@ impl Canvas {
                 if z as f32 >= self.depth[i] {
                     continue;
                 }
+                if self.colors.is_empty() {
+                    self.depth[i] = z as f32;
+                    continue;
+                }
                 let [px, py] = self.view.offset(center);
                 let k = if self.view.perspective { z } else { 1. };
                 let rgb = shade(
@@ -538,13 +551,29 @@ pub(super) fn render(
         .ok_or("Choose a nonempty preview up to 4096 × 2160 pixels")?;
     let meshes = visible(scene, config, looks)?;
     let background = linear(config.background_rgb).map(|c| c as f32);
-    // Four coverage samples for the small interactive preview. Large output
+    // Four coverage samples for the settled preview. Large output
     // stays at native resolution to bound the depth and transparency buffers.
-    let samples = if pixels <= 360_000 { 2 } else { 1 };
+    let interactive = size == super::INTERACTIVE;
+    let samples = if !interactive && pixels <= 360_000 {
+        2
+    } else {
+        1
+    };
     let extent = size.map(|n| n * samples);
     let count = extent[0] * extent[1];
     let view = View::new(&config.camera, extent).ok_or("Invalid studio camera")?;
+    let mut finishes = BTreeMap::new();
+    for f in &config.studio.finishes {
+        use multicad_core::references::{self, Resolution};
+        if let Some(snapshot) = scene.topology_snapshot(f.owner)
+            && let Resolution::Resolved { key, .. } =
+                references::resolve(&f.intent, &snapshot, snapshot.revision)
+        {
+            finishes.insert((f.owner, key.ordinal), f.appearance.clone());
+        }
+    }
     let mut canvas = Canvas {
+        finishes,
         size: extent,
         lights: config
             .lights
@@ -558,7 +587,17 @@ pub(super) fn render(
         faces: vec![0; count],
         glass: Vec::new(),
     };
-    if canvas.draw(&meshes, overrides) {
+    let bounds = scene.world_bounds();
+    if let Some(bounds) = bounds
+        && !interactive
+    {
+        canvas.shadows(&meshes, overrides, bounds);
+    }
+    let transparent = canvas.draw(&meshes, overrides);
+    if let Some(bounds) = bounds {
+        canvas.environment(config, bounds, &meshes, overrides, interactive);
+    }
+    if transparent {
         canvas.glass.resize(count, Glass::default());
         canvas.draw(&meshes, overrides);
     }
@@ -579,6 +618,12 @@ pub(super) fn render(
             let [r, g, b] = rgb.map(|c| (c.sqrt() * 255.).round() as u8);
             image.push(Color32::from_rgb(r, g, b));
         }
+    }
+    if let Some(focus) = config.studio.focus
+        && canvas.view.perspective
+        && !interactive
+    {
+        canvas.defocus(&mut image, focus, samples);
     }
     Ok(ColorImage::new(size, image))
 }

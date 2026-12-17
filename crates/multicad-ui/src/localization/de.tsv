@@ -6062,3 +6062,42 @@ Planar	Planar
 Depth offset (mm)	Tiefenversatz (mm)
 Enter a visible depth in mm	Eine sichtbare Tiefe in mm eingeben
 Click at the last point’s depth or enter XYZ. Positive offsets move toward you. Hold Shift to skip snaps.	Auf der Tiefe des letzten Punkts klicken oder XYZ eingeben. Positive Werte verschieben zum Betrachter. Umschalt unterdrückt das Einrasten.
+Background	Hintergrund
+Cameras	Kameras
+Add camera	Kamera hinzufügen
+Main camera	Hauptkamera
+Add light	Licht hinzufügen
+Surfaces	Oberflächen
+Depth of field	Tiefenschärfe
+Focus distance	Fokusabstand
+Aperture	Blendenöffnung
+Studio	Studio
+Gradient	Farbverlauf
+Solid	Einfarbig
+Floor color	Bodenfarbe
+Wall color	Wandfarbe
+Top color	Obere Farbe
+Bottom color	Untere Farbe
+Select a surface on the left.	Links eine Oberfläche auswählen.
+View	Ansicht
+Finishes	Oberflächen
+Render materials	Rendermaterialien
+Matte white	Mattweiß
+Glossy black	Glanzschwarz
+Satin blue	Seidenblau
+Brick red	Ziegelrot
+Steel	Stahl
+Polished brass	Poliertes Messing
+Aluminium	Aluminium
+Copper	Kupfer
+Clear glass	Klarglas
+Frosted glass	Milchglas
+Warm oak	Eichenbraun
+Rubber	Gummi
+Save finish	Oberfläche speichern
+Finish name	Name der Oberfläche
+Whole part	Ganzes Bauteil
+Face	Oberfläche
+Save scene to keep face finishes.	Szene zum Speichern der Flächenmaterialien sichern.
+Scene name	Szenenname
+Save scene	Szene speichern

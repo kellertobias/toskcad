@@ -44,6 +44,68 @@ pub struct RenderCamera {
     pub target_mm: [f64; 3],
     pub projection: Projection,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RenderBackground {
+    #[default]
+    Solid,
+    Gradient {
+        bottom_rgb: [u8; 3],
+    },
+    Studio {
+        floor_rgb: [u8; 3],
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderFocus {
+    pub distance_mm: f64,
+    pub aperture_mm: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedCamera {
+    pub name: String,
+    pub camera: RenderCamera,
+    pub focus: Option<RenderFocus>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FaceFinish {
+    pub owner: EntityId,
+    pub intent: crate::references::GeometryIntent,
+    pub appearance: crate::materials::Appearance,
+}
+
+impl FaceFinish {
+    pub fn matches(&self, owner: EntityId, face: &crate::references::GeometryIntent) -> bool {
+        self.owner == owner
+            && self.intent.origins == face.origins
+            && self.intent.boundary == face.boundary
+    }
+}
+
+/// Scene-wide environment and additional viewpoints. The active pose stays
+/// in RenderScene::camera for existing consumers and Blender handoff.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StudioSettings {
+    pub background: RenderBackground,
+    pub camera_name: String,
+    pub focus: Option<RenderFocus>,
+    pub other_cameras: Vec<NamedCamera>,
+    pub finishes: Vec<FaceFinish>,
+}
+
+impl StudioSettings {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 /// Lights in Blender's units: a sun's strength in W/m² along a direction,
 /// a point light's power in W at a position.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -73,6 +135,8 @@ impl RenderLight {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenderScene {
+    #[serde(default, skip_serializing_if = "StudioSettings::is_default")]
+    pub studio: StudioSettings,
     pub camera: RenderCamera,
     pub background_rgb: [u8; 3],
     #[serde(default)]
@@ -93,6 +157,7 @@ fn yes() -> bool {
 impl Default for RenderScene {
     fn default() -> Self {
         Self {
+            studio: StudioSettings::default(),
             camera: RenderCamera {
                 eye_mm: [400., -600., 350.],
                 target_mm: [0., 0., 0.],
@@ -119,28 +184,68 @@ fn length(v: [f64; 3]) -> f64 {
 }
 impl RenderScene {
     pub fn validate(&self) -> Result<(), DocumentError> {
-        let c = &self.camera;
-        if !finite(&c.eye_mm) || !finite(&c.target_mm) {
-            return Err(invalid("Camera positions must be finite"));
-        }
-        let view = std::array::from_fn(|i| c.target_mm[i] - c.eye_mm[i]);
-        let distance = length(view);
-        if distance < 1e-3 {
-            return Err(invalid("The camera eye and target must differ"));
-        }
-        if (view[0] * view[0] + view[1] * view[1]).sqrt() < 1e-9 * distance {
-            return Err(invalid(
-                "The camera cannot look straight up or down; +Z stays up",
-            ));
-        }
-        match c.projection {
-            Projection::Perspective { fov_deg } if !(1.0..=170.).contains(&fov_deg) => {
-                return Err(invalid("Field of view must be 1–170°"));
+        fn validate_camera(
+            c: &RenderCamera,
+            focus: Option<RenderFocus>,
+        ) -> Result<(), DocumentError> {
+            if !finite(&c.eye_mm) || !finite(&c.target_mm) {
+                return Err(invalid("Camera positions must be finite"));
             }
-            Projection::Orthographic { height_mm } if !(height_mm > 0. && height_mm <= 1e9) => {
-                return Err(invalid("Orthographic height must be positive"));
+            let view = std::array::from_fn(|i| c.target_mm[i] - c.eye_mm[i]);
+            let distance = length(view);
+            if distance < 1e-3 {
+                return Err(invalid("The camera eye and target must differ"));
             }
-            _ => {}
+            if (view[0] * view[0] + view[1] * view[1]).sqrt() < 1e-9 * distance {
+                return Err(invalid(
+                    "The camera cannot look straight up or down; +Z stays up",
+                ));
+            }
+            match c.projection {
+                Projection::Perspective { fov_deg } if !(1.0..=170.).contains(&fov_deg) => {
+                    return Err(invalid("Field of view must be 1–170°"));
+                }
+                Projection::Orthographic { height_mm } if !(height_mm > 0. && height_mm <= 1e9) => {
+                    return Err(invalid("Orthographic height must be positive"));
+                }
+                _ => {}
+            }
+            if let Some(f) = focus
+                && (!(0.001..=1e9).contains(&f.distance_mm)
+                    || !(0.001..=1e6).contains(&f.aperture_mm))
+            {
+                return Err(invalid("Invalid camera focus distance or aperture"));
+            }
+            Ok(())
+        }
+        validate_camera(&self.camera, self.studio.focus)?;
+        if self.studio.finishes.len() > MAX_RENDER_PARTS {
+            return Err(invalid("Too many face finishes"));
+        }
+        for finish in &self.studio.finishes {
+            if finish.owner.is_nil() || finish.intent.kind != crate::references::TopologyKind::Face
+            {
+                return Err(invalid("A finish needs a valid face"));
+            }
+            finish.intent.validate().map_err(invalid)?;
+            crate::materials::LibraryDefinition::Appearance(finish.appearance.clone())
+                .validate()?;
+        }
+        if self.studio.other_cameras.len() >= 64 {
+            return Err(invalid("A render scene holds at most 64 cameras"));
+        }
+        let mut names = BTreeSet::new();
+        if !self.studio.camera_name.is_empty() || !self.studio.other_cameras.is_empty() {
+            for name in std::iter::once(&self.studio.camera_name)
+                .chain(self.studio.other_cameras.iter().map(|c| &c.name))
+            {
+                if name.trim().is_empty() || name.len() > 256 || !names.insert(name.trim()) {
+                    return Err(invalid("Choose distinct camera names of 1–256 bytes"));
+                }
+            }
+        }
+        for camera in &self.studio.other_cameras {
+            validate_camera(&camera.camera, camera.focus)?;
         }
         if self.lights.len() > MAX_RENDER_LIGHTS {
             return Err(invalid(format!(
@@ -195,6 +300,15 @@ impl RenderScene {
         self.parts
             .iter()
             .map(|p| Link::new(*p, format!("part/{p}")))
+            .chain(
+                self.studio
+                    .finishes
+                    .iter()
+                    .map(|f| f.owner)
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .map(|p| Link::new(p, format!("finish/{p}"))),
+            )
             .collect()
     }
     fn entity_data(&self) -> Result<EntityData, DocumentError> {
