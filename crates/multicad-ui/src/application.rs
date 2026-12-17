@@ -607,6 +607,11 @@ impl Application {
     /// Ribbon highlight for the specialized tool whose form is open.
     fn tool_active(&self, command: Command) -> bool {
         if let Command::Extension(id) = command
+            && crate::registry::force_tool(id)
+        {
+            return self.force_workspace_active() && self.current().simulation.active(id);
+        }
+        if let Command::Extension(id) = command
             && let Some(panel) = studio::Panel::from_action(id)
         {
             return self.current().studio.panel == panel;
@@ -1771,6 +1776,12 @@ impl Application {
                 self.tab = 0;
                 self.message = "3D Sketch · click a start point or enter XYZ".into();
             }
+            Command::Extension(id) if crate::registry::force_tool(id) => {
+                if !args.is_empty() || !self.enabled(command) {
+                    return Err(self.current().simulation.hint(id).into());
+                }
+                self.current_mut().simulation.invoke(id);
+            }
             Command::Extension(id) => {
                 if let Some(panel) = studio::Panel::from_action(id)
                     && self.mode == Mode::Render
@@ -2511,6 +2522,9 @@ impl Application {
             Command::Extension(id) if studio::Panel::from_action(id).is_some() => {
                 self.mode == Mode::Render
             }
+            Command::Extension(id) if crate::registry::force_tool(id) => {
+                self.force_workspace_active() && self.current().simulation.enabled(id)
+            }
             Command::Extension(_) => false,
             _ => true,
         }
@@ -2990,9 +3004,12 @@ impl Application {
                     let context = ui.ctx().clone();
                     let sketch = &self.current().sketch;
                     let tool_active = |command| self.tool_active(command);
+                    let forces = self
+                        .force_workspace_active()
+                        .then(|| self.current().simulation.ribbon(&self.registry));
                     let chosen = crate::ribbon_ui::show_selectable_with_category(
                         ui,
-                        &self.registry,
+                        forces.as_ref().unwrap_or(&self.registry),
                         self.mode,
                         &workspace.tabs[self.tab],
                         sketch.editing,
@@ -3274,6 +3291,11 @@ impl Application {
         }
     }
     fn command_help(&self, command: Command, label: &str, ctx: &egui::Context) -> String {
+        if let Command::Extension(id) = command
+            && crate::registry::force_tool(id)
+        {
+            return self.current().simulation.hint(id).into();
+        }
         if command == Command::Drawing(crate::drawings::DrawingTool::Detail) {
             if self.current().editor.dirty() || self.current().sketch.has_pending_edits() {
                 return crate::localization::text(

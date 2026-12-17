@@ -6,6 +6,19 @@ use crate::{
 use eframe::egui::Color32;
 pub(crate) const PROJECT_ACTIONS: [&str; 5] = ["apply", "discard", "preview", "undo", "redo"];
 pub(crate) const FORCES_TAB: &str = "Forces";
+pub(crate) const FORCE_TOOLS: [(&str, &str, Icon); 8] = [
+    ("force-fix", "Fix part", Icon::SketchConstraint),
+    ("force-link", "Connect rigidly", Icon::Link),
+    ("force-adjustable", "Mark adjustable", Icon::Materials),
+    ("force-adjust", "Adjust forces", Icon::Forces),
+    ("force-balance", "Balance", Icon::Measure),
+    ("force-connections", "Connections", Icon::Joint),
+    ("force-deformation", "Deformation", Icon::Filled),
+    ("force-table", "Load table", Icon::Grid),
+];
+pub(crate) fn force_tool(id: &str) -> bool {
+    FORCE_TOOLS.iter().any(|entry| entry.0 == id)
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mode {
     Parameters,
@@ -163,10 +176,7 @@ impl RibbonTab {
         crate::localization::text(self.title)
     }
     pub(crate) fn uses_tool_strip(&self, mode: Mode) -> bool {
-        !matches!(
-            (mode, self.title),
-            (Mode::Parameters, "General" | "Export") | (Mode::Motion, FORCES_TAB)
-        )
+        !matches!((mode, self.title), (Mode::Parameters, "General" | "Export"))
     }
 }
 #[derive(Clone)]
@@ -826,7 +836,10 @@ impl Default for Registry {
             ("import-step", "Import STEP", Icon::Page),
             ("import-kicad", "Import KiCad board", Icon::Page),
             ("import-update", "Update import", Icon::Page),
-        ] {
+        ]
+        .into_iter()
+        .chain(FORCE_TOOLS)
+        {
             registry.tools.push(Tool {
                 id,
                 label,
@@ -1000,7 +1013,7 @@ impl Default for Registry {
                             .collect(),
                         requires_active_sketch: false,
                     },
-                    tab(FORCES_TAB, &[]),
+                    tab(FORCES_TAB, &FORCE_TOOLS.map(|tool| tool.0)),
                 ],
             },
             Workspace {

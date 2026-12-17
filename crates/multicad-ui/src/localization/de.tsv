@@ -6101,3 +6101,10 @@ Face	Oberfläche
 Save scene to keep face finishes.	Szene zum Speichern der Flächenmaterialien sichern.
 Scene name	Szenenname
 Save scene	Szene speichern
+Choose Body loads to use the Forces ribbon.	Für die Kraftwerkzeuge Körperkräfte auswählen.
+Toggle the selected part’s fixed support.	Fixierung für das ausgewählte Bauteil umschalten.
+Change acceleration, loads and mass.	Beschleunigung, Lasten und Masse ändern.
+Inspect the center of mass and tipping moment.	Schwerpunkt und Kippmoment prüfen.
+Inspect loads on connections.	Belastung der Verbindungen prüfen.
+Show displacement as a color scale.	Verschiebung als Farbskala anzeigen.
+Compare loads in a table.	Lasten in einer Tabelle vergleichen.

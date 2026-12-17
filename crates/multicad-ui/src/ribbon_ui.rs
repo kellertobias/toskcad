@@ -106,6 +106,16 @@ fn sketch_entries(tab: &RibbonTab) -> Vec<Entry> {
     entries
 }
 pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
+    if mode == Mode::Motion && tab.title == crate::registry::FORCES_TAB {
+        let (parts, views) = tab.tools.split_at(3);
+        return [("Parts", parts), ("Views", views)]
+            .into_iter()
+            .map(|(label, tools)| Group {
+                label,
+                entries: tools.iter().copied().map(Entry::Tool).collect(),
+            })
+            .collect();
+    }
     if mode == Mode::Model && tab.title == "Wood" {
         return crate::wood_navigation::groups();
     }
@@ -383,6 +393,7 @@ fn implemented(command: Command) -> bool {
             | "import-kicad"
             | "import-update"
     ) || crate::materials::is_new_definition(id)
+        || crate::registry::force_tool(id)
 }
 /// Session actions pinned at the right end of the ribbon while a sketch is
 /// open, on every Sketch tab and outside the horizontal scroll.
@@ -578,6 +589,7 @@ fn tool_button(
         .inner;
     crate::application::context_help::tool(&response, tool.id);
     let disabled_reason = match tool.action {
+        Command::Extension(key) if crate::registry::force_tool(key) => hint(tool.action, label),
         Command::Modeling(tool) => crate::localization::text(tool.requirements()).to_string(),
         Command::SheetFlange
         | Command::SheetFasteners

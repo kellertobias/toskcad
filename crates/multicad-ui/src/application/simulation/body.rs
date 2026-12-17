@@ -192,7 +192,6 @@ impl Workspace {
         if let Some(scene) = scene {
             self.update(session, scene);
         }
-        self.strip(ui);
         if self.view != View::Table {
             self.tree(ui, session, scene, tree, can_edit);
         }
@@ -847,7 +846,14 @@ mod tests {
         assert!((gravity.total_mass_kg.unwrap() - 1.5).abs() < 1e-8);
         h.click_label("Floor");
         h.click_label("Connect rigidly");
+        assert!(h.app.current().simulation.active("force-link"));
+        h.click_label("Cancel link");
+        assert!(!h.app.current().simulation.active("force-link"));
+        h.click_label("Connect rigidly");
         h.click_label("Side");
+        h.click_label("Disconnect");
+        assert!(h.app.current().simulation.body.study.rigid_links.is_empty());
+        h.click_label("Connect rigidly");
         assert_eq!(h.app.current().simulation.body.study.rigid_links.len(), 1);
         h.click_label("Load table");
         let output = h.render(vec![]);
@@ -896,6 +902,10 @@ mod tests {
 
         h.click_label("Adjust forces");
         h.click_label("Floor");
+        h.click_label("Fix part");
+        assert!(h.app.current().simulation.active("force-fix"));
+        h.click_label("Unfix part");
+        assert!(!h.app.current().simulation.active("force-fix"));
         h.click_label("Fix part");
         h.click_label("Side");
         h.click_label("Mark adjustable");

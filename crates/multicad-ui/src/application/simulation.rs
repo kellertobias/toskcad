@@ -960,9 +960,21 @@ mod tests {
         assert!(harness.texts().iter().any(|label| label == "Joint motion"));
         harness.click_label("Forces");
         assert!(harness.app.force_workspace_active());
+        let fix = Command::Extension("force-fix");
+        let table = Command::Extension("force-table");
+        assert!(!harness.app.enabled(fix));
+        assert!(harness.app.enabled(table));
+        assert!(harness.app.tool_active(Command::Extension("force-adjust")));
         assert!(harness.texts().iter().any(|label| label == "Force study"));
         harness.click_label("Body loads");
         harness.click_label("Tipping");
+        assert!(!harness.app.enabled(table));
+        assert!(
+            harness
+                .app
+                .invoke(table, &[], Channel::CommandLine)
+                .is_err()
+        );
         assert!(
             harness
                 .texts()

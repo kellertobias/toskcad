@@ -1,5 +1,4 @@
 use super::*;
-use crate::icons::{self, Icon};
 
 impl Workspace {
     fn pair(&self) -> Option<[OccurrencePath; 2]> {
@@ -52,96 +51,6 @@ impl Workspace {
             self.connecting = false;
         }
     }
-    pub(super) fn strip(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::top("force-tools").show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| self.actions(ui));
-        });
-    }
-
-    fn actions(&mut self, ui: &mut egui::Ui) {
-        ui.spacing_mut().item_spacing.x = 4.;
-        let part = self.single().cloned();
-        let fixed = part.as_ref().is_some_and(|p| self.study.fixed.contains(p));
-        let adjustable = part
-            .as_ref()
-            .is_some_and(|p| self.study.inputs.contains_key(p));
-        let action = |ui: &mut egui::Ui, icon, label: &str, enabled: bool| {
-            ui.add_enabled_ui(enabled, |ui| icons::labeled_button(ui, icon, text(label)))
-                .inner
-        };
-        if action(
-            ui,
-            Icon::SketchConstraint,
-            if fixed { "Unfix part" } else { "Fix part" },
-            part.is_some(),
-        )
-        .on_disabled_hover_text(text("Select one part."))
-        .clicked()
-            && let Some(p) = part.clone()
-        {
-            if fixed {
-                self.study.fixed.remove(&p);
-            } else {
-                self.study.fixed.insert(p);
-            }
-        }
-        let link = self.link();
-        if action(
-            ui,
-            Icon::Link,
-            if self.connecting {
-                "Cancel link"
-            } else if link.is_some() {
-                "Disconnect"
-            } else {
-                "Connect rigidly"
-            },
-            !self.selected.is_empty(),
-        )
-        .on_hover_text(text("Select a second part to create a rigid connection."))
-        .on_disabled_hover_text(text("Select a part to connect."))
-        .clicked()
-        {
-            if let Some(i) = link {
-                self.disconnect(i);
-            } else if let Some(pair) = self.pair() {
-                self.study.rigid_links.push(pair);
-            } else {
-                self.connecting = !self.connecting;
-            }
-        }
-        let label = if adjustable {
-            "Reset adjustable"
-        } else {
-            "Mark adjustable"
-        };
-        let adjust = action(ui, Icon::Materials, label, part.is_some())
-            .on_hover_text(text(
-                "Adjust this part’s mass, density and applied force in the study. Reset removes these overrides.",
-            ))
-            .on_disabled_hover_text(text("Select one part."));
-        if adjust.clicked()
-            && let Some(p) = part
-        {
-            if adjustable {
-                self.study.inputs.remove(&p);
-            } else {
-                self.study.inputs.entry(p).or_default();
-                self.view = View::Adjust;
-            }
-        }
-        ui.separator();
-        for (view, name) in [
-            (View::Adjust, "Adjust forces"),
-            (View::Balance, "Balance"),
-            (View::Connections, "Connections"),
-            (View::Deformation, "Deformation"),
-            (View::Table, "Load table"),
-        ] {
-            ui.selectable_value(&mut self.view, view, text(name));
-        }
-    }
-
     pub(super) fn tree(
         &mut self,
         ui: &mut egui::Ui,
@@ -207,4 +116,115 @@ impl Workspace {
 }
 pub(super) fn multiple(ui: &egui::Ui) -> bool {
     ui.input(|i| i.modifiers.shift || i.modifiers.command)
+}
+
+fn view(id: &str) -> Option<View> {
+    Some(match id {
+        "force-adjust" => View::Adjust,
+        "force-balance" => View::Balance,
+        "force-connections" => View::Connections,
+        "force-deformation" => View::Deformation,
+        "force-table" => View::Table,
+        _ => return None,
+    })
+}
+
+impl super::super::Workspace {
+    pub(in crate::application) fn enabled(&self, id: &str) -> bool {
+        self.analysis == super::super::Analysis::Body
+            && match id {
+                "force-fix" | "force-adjustable" => self.body.single().is_some(),
+                "force-link" => !self.body.selected.is_empty(),
+                _ => view(id).is_some(),
+            }
+    }
+
+    pub(in crate::application) fn active(&self, id: &str) -> bool {
+        let body = &self.body;
+        self.enabled(id)
+            && match id {
+                "force-fix" => body.single().is_some_and(|p| body.study.fixed.contains(p)),
+                "force-adjustable" => body
+                    .single()
+                    .is_some_and(|p| body.study.inputs.contains_key(p)),
+                "force-link" => body.connecting || body.link().is_some(),
+                _ => view(id) == Some(body.view),
+            }
+    }
+
+    pub(in crate::application) fn hint(&self, id: &str) -> &'static str {
+        text(match id {
+            _ if self.analysis != super::super::Analysis::Body => {
+                "Choose Body loads to use the Forces ribbon."
+            }
+            "force-link" if !self.enabled(id) => "Select a part to connect.",
+            _ if !self.enabled(id) => "Select one part.",
+            "force-fix" => "Toggle the selected part’s fixed support.",
+            "force-link" if self.body.connecting => "Cancel link",
+            "force-link" if self.body.link().is_some() => "Disconnect",
+            "force-link" if self.body.selected.len() == 2 => "Connect rigidly",
+            "force-link" => "Select a second part to create a rigid connection.",
+            "force-adjustable" => {
+                "Adjust this part’s mass, density and applied force in the study. Reset removes these overrides."
+            }
+            "force-adjust" => "Change acceleration, loads and mass.",
+            "force-balance" => "Inspect the center of mass and tipping moment.",
+            "force-connections" => "Inspect loads on connections.",
+            "force-deformation" => "Show displacement as a color scale.",
+            _ => "Compare loads in a table.",
+        })
+    }
+
+    pub(in crate::application) fn ribbon(
+        &self,
+        registry: &crate::registry::Registry,
+    ) -> crate::registry::Registry {
+        // Keep command names stable when a selected part changes a toggle's caption.
+        let tools = crate::registry::FORCE_TOOLS
+            .iter()
+            .map(|(id, _, _)| {
+                let mut tool = *registry.tool(id).expect("registered Forces tool");
+                if self.active(id) {
+                    tool.label = match *id {
+                        "force-fix" => "Unfix part",
+                        "force-link" if self.body.connecting => "Cancel link",
+                        "force-link" => "Disconnect",
+                        "force-adjustable" => "Reset adjustable",
+                        _ => tool.label,
+                    };
+                }
+                tool
+            })
+            .collect();
+        crate::registry::Registry {
+            tools,
+            workspaces: vec![],
+        }
+    }
+
+    pub(in crate::application) fn invoke(&mut self, id: &str) {
+        let body = &mut self.body;
+        if let Some(view) = view(id) {
+            body.view = view;
+            return;
+        }
+        if id == "force-link" {
+            if let Some(i) = body.link() {
+                body.disconnect(i);
+            } else if let Some(pair) = body.pair() {
+                body.study.rigid_links.push(pair);
+            } else {
+                body.connecting = !body.connecting;
+            }
+        } else if let Some(p) = body.single().cloned() {
+            if id == "force-fix" {
+                if !body.study.fixed.remove(&p) {
+                    body.study.fixed.insert(p);
+                }
+            } else if id == "force-adjustable" && body.study.inputs.remove(&p).is_none() {
+                body.study.inputs.entry(p).or_default();
+                body.view = View::Adjust;
+            }
+        }
+    }
 }
