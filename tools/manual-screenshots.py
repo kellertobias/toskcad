@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate the manual from the offscreen native application (requires Pillow and a GPU)."""
 import argparse
+import platform
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from html import escape, unescape
@@ -10,6 +11,7 @@ import re
 from PIL import Image
 import shutil
 import subprocess
+from check_window_controls import check_window_controls
 import sys
 import tempfile
 
@@ -52,6 +54,8 @@ def encode(folder, stage, row):
     with Image.open(raw) as source:
         if source.size != (2720, 1720):
             raise ValueError(f"{name}: wrong capture size")
+        if platform.system() == "Darwin":
+            check_window_controls(source, name)
         image = source.convert("RGB")
     target = stage / f"{name}.webp"
     # Preserve the 2x UI text and the full viewport. Do not patch the tool or its geometry.

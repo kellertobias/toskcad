@@ -16,11 +16,12 @@ function checkRelease(record) {
 }
 
 test('homepage and manual screenshots and film retain their release provenance', () => {
-  const {homepage, manualAndFilm: record} = JSON.parse(read('tools/website-capture.json'));
+  const {homepage, manual, film: record} = JSON.parse(read('tools/website-capture.json'));
   checkRelease(homepage);
+  checkRelease(manual);
   checkRelease(record);
   assert.equal(homepage.website, sha(read('tools/website-screenshots.json')));
-  assert.equal(record.manual, sha(read('tools/manual-screenshots.json')));
+  assert.equal(manual.manual, sha(read('tools/manual-screenshots.json')));
   const home = read('website/index.html').toString();
   for (const suffix of ['.mp4', '-poster.webp', '.en.vtt']) {
     const path = 'media/workshop-build' + suffix;

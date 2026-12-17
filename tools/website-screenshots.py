@@ -7,12 +7,14 @@ complete native batch. Combining them retains the raw captures in a new DIR.
 DIR to also verify their original PNGs and native UI evidence.
 """
 import argparse
+import platform
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
+from check_window_controls import check_window_controls
 from tempfile import TemporaryDirectory
 
 TOOLS = Path(__file__).resolve().parent
@@ -94,6 +96,8 @@ def encode(folder, stage, rows):
         name = row["id"]
         with Image.open(folder / f"{name}.png", formats=["PNG"]) as image:
             check(image.size == (2720, 1720), f"{name}: wrong capture size {image.size}")
+            if platform.system() == "Darwin":
+                check_window_controls(image, name)
             image.save(stage / f"{name}.webp", quality=92, method=4)
             if name in DETAILS:
                 # The four move demonstrations share a camera and viewport.
