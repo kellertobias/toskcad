@@ -57,7 +57,8 @@ fn panels(
                     interrupt,
                 )?);
             }
-            if pieces.len() > 1023 {
+            // Reserve one leaf for the optional perimeter recess.
+            if pieces.len() >= Solid::MAX_COMPOUND_SOLIDS as usize {
                 return Err(error(
                     Some(id),
                     "Choose larger tiles to keep the ceiling below 1024 pieces",
@@ -113,7 +114,7 @@ pub(crate) fn build_ceiling(
         )?;
         solids.push(
             solid
-                .with_member_origin(id, solids.len() as u32)
+                .with_compound_member_origin(id, solids.len() as u32)
                 .map_err(|e| error(Some(id), e))?,
         );
         Ok(())

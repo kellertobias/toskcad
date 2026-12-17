@@ -14,6 +14,9 @@ fn failure(kind: GeometryErrorKind, message: impl Into<String>) -> GeometryError
     }
 }
 impl Solid {
+    /// Total number of leaf solids, including the contents of nested compounds.
+    pub const MAX_COMPOUND_SOLIDS: u32 = 1024;
+
     /// Copy exact constituent solids without merging touching or overlapping
     /// members. Semantic identity comes from source provenance, never ordering.
     pub fn solid_components(&self, policy: GeometryPolicy) -> Result<Vec<Solid>, GeometryError> {
@@ -321,7 +324,7 @@ impl Solid {
         let count = solids.iter().try_fold(0u64, |n, solid| {
             solid.solid_count().map(|count| n + u64::from(count))
         })?;
-        if count > 1024 {
+        if count > u64::from(Self::MAX_COMPOUND_SOLIDS) {
             return Err(failure(
                 GeometryErrorKind::Limit,
                 "Compound solid budget exceeded",

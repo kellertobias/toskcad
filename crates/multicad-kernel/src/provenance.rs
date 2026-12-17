@@ -302,6 +302,19 @@ impl Solid {
                 "Pattern member identity exceeds the feature/member budget",
             ));
         }
+        self.with_compound_member_origin(feature, index)
+    }
+
+    /// Keep a distinct identity for each leaf across all batches of a compound.
+    /// Pattern features retain the smaller limit enforced by `with_member_origin`.
+    pub fn with_compound_member_origin(
+        self,
+        feature: EntityId,
+        index: u32,
+    ) -> Result<Self, GeometryError> {
+        if feature.is_nil() || index >= Self::MAX_COMPOUND_SOLIDS {
+            return Err(failure("Invalid compound member identity"));
+        }
         let origin = Origin {
             source: feature,
             role: format!("member/{index}"),

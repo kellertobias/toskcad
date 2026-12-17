@@ -106,6 +106,29 @@ fn ceiling_tracks_room_floor_and_slab_and_sections_cut_tiles_and_recess() {
         3300.,
         1e-5,
     );
+    // The two arms contain 16 × 6 and 9 × 6 full modules. A second
+    // compound batch must preserve every tile's distinct source identity.
+    c.grid = Some(CeilingGrid {
+        size: pt(200., 200.),
+        offset: pt(0., 0.),
+    });
+    commit(&mut s, |s| {
+        model::prepare_ceiling(s, s.revision(), actor(), Some(id), "Dense grid", &c).unwrap()
+    });
+    let tiled = compile(&s);
+    let shape = &tiled.snapshot().shapes[&id];
+    assert_eq!(shape.solid_count, 150);
+    near(shape.volume_mm3, 150. * 198. * 198. * 12., 1e-3);
+    let topology = tiled.solid(id).unwrap().topology_snapshot(id, 0).unwrap();
+    let members = topology
+        .elements
+        .iter()
+        .flat_map(|e| &e.origins)
+        .filter(|o| o.source == id)
+        .filter_map(|o| o.role.strip_prefix("member/"))
+        .map(|s| s.parse::<usize>().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(members, (0..150).collect());
     let upper = level(&mut s, "Upper", 3150.);
     let slab_body = EntityId::new();
     let slab = commit(&mut s, |s| {
