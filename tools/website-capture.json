@@ -1,15 +1,25 @@
 {
-  "version": "ToskCAD 0.43.0",
-  "commit": "e05252de4601d2ae7ed3e2d39009a796214303fc",
-  "binary": "dc5f7753df21346c9e50c3744c48b24c887035597068ead0c10dea3240975c65",
-  "archive": "3a5eeec1c971295c47f444f1c97bff41b3b93a23f51035c671bc9efa78a2e111",
-  "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.43.0",
-  "run": "https://github.com/kellertobias/toskcad/actions/runs/49723343335",
-  "website": "ca7f049ae8d60415c7624e64ced744aa5de6e3f3c58949cd0388254690defb79",
-  "manual": "6c1ff326fcabcf900b3dd0a0f41099cc53bb36efd5afb5a8056c2017315b9cef",
-  "media": {
-    "media/workshop-build.mp4": "999faf4b51956282818b4f5c885d786235ef19c6619a70c5de7a7751bd019294",
-    "media/workshop-build-poster.webp": "73b8c500f59f32be384b7eda0ccaa1bd3689fbf0b5c7181010b35aa78435a463",
-    "media/workshop-build.en.vtt": "3fc2618b5a8a2d82f2a49c4e0d31709629c258c6e2761b6513dc2538439f633e"
+  "homepage": {
+    "version": "ToskCAD 0.46.0",
+    "commit": "ff5002245a8fb54781270e66b4522b9aff10012d",
+    "binary": "50f1271afe68dcfd88440ee9e54979722c75c500885ae36480168c45bf6a807f",
+    "archive": "6f8285d23c2d717a99b6c1ef9da4d8a2e86b8ec31bd68820fdea8586e1d96c95",
+    "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.46.0",
+    "run": "https://github.com/kellertobias/toskcad/actions/runs/49934590965",
+    "website": "6a053dbcf39f0c7cddd0383a66d97d08de86c6325fef4a1016a5b21e0810778f"
+  },
+  "manualAndFilm": {
+    "version": "ToskCAD 0.43.0",
+    "commit": "e05252de4601d2ae7ed3e2d39009a796214303fc",
+    "binary": "dc5f7753df21346c9e50c3744c48b24c887035597068ead0c10dea3240975c65",
+    "archive": "3a5eeec1c971295c47f444f1c97bff41b3b93a23f51035c671bc9efa78a2e111",
+    "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.43.0",
+    "run": "https://github.com/kellertobias/toskcad/actions/runs/49723343335",
+    "manual": "6c1ff326fcabcf900b3dd0a0f41099cc53bb36efd5afb5a8056c2017315b9cef",
+    "media": {
+      "media/workshop-build.mp4": "999faf4b51956282818b4f5c885d786235ef19c6619a70c5de7a7751bd019294",
+      "media/workshop-build-poster.webp": "73b8c500f59f32be384b7eda0ccaa1bd3689fbf0b5c7181010b35aa78435a463",
+      "media/workshop-build.en.vtt": "3fc2618b5a8a2d82f2a49c4e0d31709629c258c6e2761b6513dc2538439f633e"
+    }
   }
 }

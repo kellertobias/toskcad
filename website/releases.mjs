@@ -57,14 +57,26 @@ function link(text, href, className) {
 function downloadSize(asset) {
   return (asset.size / 1024 / 1024).toLocaleString('en', { maximumFractionDigits: 1 });
 }
+export function formatPublishedAt(iso, timeZone) {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset', timeZone,
+  }).format(new Date(iso));
+}
+
+function publicationTime(release) {
+  const date = element('time', formatPublishedAt(release.published_at));
+  date.dateTime = release.published_at;
+  return date;
+}
+
 function renderRelease(release) {
   const section = element('section', null, 'release-entry');
   const heading = element('div', null, 'release-heading');
   const title = element('h2', 'Latest release');
   title.id = 'latest-release-title';
   section.setAttribute('aria-labelledby', title.id);
-  const date = element('time', new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date(release.published_at)));
-  date.dateTime = release.published_at;
+  const date = publicationTime(release);
   heading.append(title, element('p', release.tag_name, 'release-version'), date, element('p', release.prerelease ? 'Pre-release development build' : 'Development build'), link('Release notes on GitHub ↗', release.html_url));
   section.append(heading, renderDownloads(release));
   return section;
@@ -128,8 +140,7 @@ export async function loadReleases() {
     earlier.replaceChildren(...older.map(release => {
       const row = element('details', null, 'archive-row');
       const summary = element('summary', null, 'archive-summary');
-      const date = element('time', new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(release.published_at)));
-      date.dateTime = release.published_at;
+      const date = publicationTime(release);
       summary.append(element('strong', release.tag_name), date);
       const content = element('div', null, 'archive-downloads');
       content.append(renderDownloads(release), link('Release notes on GitHub ↗', release.html_url));

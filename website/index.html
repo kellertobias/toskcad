@@ -10,8 +10,8 @@
 <meta property="og:description" content="Open-source CAD for people who build. Design wooden, metal and printed parts together.">
 <meta property="og:image" content="https://kellertobias.github.io/toskcad/assets/workshop-in-app.webp?v=1cb438532f7b">
 <link rel="icon" href="assets/icon.png">
-<link rel="stylesheet" href="style.css?v=20261212-categories">
-<script src="site.js?v=20261212-move-examples" defer></script>
+<link rel="stylesheet" href="style.css?v=20261217-features">
+<script src="site.js?v=20261217-features" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -31,98 +31,137 @@
 </div>
 </section>
 <nav class="workflow-strip" aria-label="ToskCAD workflows">
-<a class="mode-project" href="manual.html#project">Setup project</a>
+<a class="mode-project" href="manual.html#project">Project</a>
 <a class="mode-model" href="manual.html#model">Model</a>
-<a class="mode-motion" href="manual.html#motion">Simulate</a>
-<a class="mode-drawings" href="manual.html#drawings">Drawing</a>
+<a class="mode-motion" href="manual.html#motion">Simulation</a>
+<a class="mode-drawings" href="manual.html#drawings">Drawings</a>
 <a class="mode-export" href="manual.html#export">Export</a>
 </nav>
 <section class="application" id="application" aria-labelledby="application-title">
-<div class="section-head"><h2 id="application-title">Pick a project.</h2><p>The projects below come with the app. Open one from Examples for an editable copy, and try a different size or construction.</p><nav class="project-links" aria-label="Example projects"><a href="#workbench">Workbench</a><a href="#cabinet">Cabinet</a><a href="#front-panel">Front panel</a><a href="#drill-guide">Drill guide</a><a href="#apartment">Apartment</a><a href="#toolcase">Toolcase</a><a href="#move-geometry">Direct editing</a></nav></div>
+<div class="section-head"><h2 id="application-title">From model to workshop</h2><p>Open any of these six projects in Examples. Change a dimension in your copy and see how it affects the parts and drawings.</p><nav class="project-links" aria-label="Example projects"><a href="#workbench">Workbench</a><a href="#cabinet">Cabinet</a><a href="#front-panel">Front panel</a><a href="#drill-guide">Drill guide</a><a href="#apartment">Apartment</a><a href="#toolcase">Toolcase</a><a href="#further-features">Further features</a></nav></div>
 
 <figure id="workbench">
 <a class="native-capture" href="assets/workbench-weld-inspector.webp?v=5b7b67fe38df" aria-label="Preview the weld definition"><img src="assets/workbench-weld-inspector.webp?v=5b7b67fe38df" width="1360" height="860" loading="lazy" alt="A welded steel workbench in Metal with the weld size and joint settings open."></a>
 <figcaption>
-<h3>Woodworking + metalworking</h3>
-<p class="project-name">Workbench with a welded frame</p>
-<p>In Wood, define the beech stock and drive the hole grid with diameter, pitch and edge offsets. In Metal, use Tube / profile for the frame and add weld marks to the connections. Common tools make the vise screw, guide rods and handle.</p><p>The assembly drawing shows how the bench fits together. The weld sheet pairs the numbered joints with the order of all 22 welds.</p>
-<div class="export-gallery"><a class="supporting-shot drawing-sheet" href="assets/workbench-assembly-plan.svg?v=20261212-clean-captures"><img src="assets/workbench-assembly-plan.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Front, side and top views with overall bench dimensions."><span>Assembly plan ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/workbench-weld-landscape.svg?v=20261212-clean-captures"><img src="assets/workbench-weld-landscape.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Landscape blueprint with frame weld callouts and their 22-step sequence."><span>Weld plan and sequence ↗</span></a></div>
+<h3>Plan the cuts and welds</h3>
+<p class="project-name">A welded steel frame supports a drilled beech worktop.</p>
+<p>In Project, define the metal profile stock by section, dimensions and bar length. In Metal, use Tube / profile to set each finished length. Choose a mitre, butt or cope in Joint. The member cut list gives the length and both end cuts for each piece.</p>
+<p>Mark weld positions with Weld joint. Match the marks on the drawing to the weld schedule for the sequence, size and process.</p>
+<div class="export-gallery"><a class="supporting-shot drawing-sheet" href="assets/workbench-assembly-plan.svg?v=20261212-clean-captures"><img src="assets/workbench-assembly-plan.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Front, side and top views with overall bench dimensions."><span>Assembly plan ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/workbench-weld-landscape.svg?v=20261212-clean-captures"><img src="assets/workbench-weld-landscape.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Landscape blueprint with frame weld callouts and their 22-step sequence."><span>Weld schedule ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/workbench-frame-cut-list.svg"><img src="assets/workbench-frame-cut-list.svg" width="420" height="297" loading="lazy" alt="Profile cut list with finished lengths and end cuts."><span>Member cut list ↗</span></a></div>
 </figcaption>
 </figure>
 <figure id="cabinet">
 <a class="native-capture" href="assets/cabinet-assistant.webp?v=ce83bf52fbd2" aria-label="Preview the Cabinet Assistant"><img src="assets/cabinet-assistant.webp?v=ce83bf52fbd2" width="1360" height="860" loading="lazy" alt="The Cabinet Assistant shows a front elevation and a 3D preview beside the cabinet dimensions."></a>
 <figcaption>
-<h3>Woodworking + cabinet assistant</h3>
-<p class="project-name">Plywood cabinet</p>
-<p>Start with the Cabinet Assistant and choose the carcass dimensions, panel stock and back construction. Use Wood to make the doors and finger-jointed drawer boxes, then place hinges and runners from the hardware library.</p><p>The panel cutting list records the stock and grain sizes. The drilling plan locates the hinge cups, runner screws and System 32 shelf pins.</p>
+<h3>Size a cabinet from panel stock</h3>
+<p class="project-name">This plywood cabinet has two doors and a pair of drawers.</p>
+<p>In Project, assign a material and thickness to your panel stock. Open the Cabinet Assistant from Wood → Assistance → Cabinet. Choose that stock, set the outside dimensions and select a back construction. Check the front and 3D views as you work.</p>
+<p>The panel cut list gives sizes along and across the grain. The drilling plan locates the hinge cups, runner screws and shelf pins.</p>
 <div class="export-gallery"><a class="supporting-shot drawing-sheet" href="assets/cabinet-cut-list.svg?v=20261212-clean-captures"><img src="assets/cabinet-cut-list.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Cutting list with panel sizes, quantities, stock and grain."><span>Panel cutting list ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/cabinet-connector-plan.svg?v=20261212-clean-captures"><img src="assets/cabinet-connector-plan.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Drilling locations for the hinge cups, drawer runners and shelf pins."><span>Connector drilling plan ↗</span></a></div>
 </figcaption>
 </figure>
 <figure id="front-panel">
 <a class="native-capture" href="assets/front-panel-inspector.webp?v=23f95765c074" aria-label="Preview the sheet-metal definition"><img src="assets/front-panel-inspector.webp?v=23f95765c074" width="1360" height="860" loading="lazy" alt="The aluminium front panel in four native views with its sheet stock, bend radius, K-factor and bend order in the Inspector."></a>
 <figcaption>
-<h3>Metal + Common</h3>
-<p class="project-name">Aluminium front panel</p>
-<p>Build the base and two flanges using 1.5 mm aluminium sheet. Drive the display opening and button holes with parameters, and use Common geometry for the two printed ends and their fastener holes.</p><p>Use Multi-view to check the panel from the top, front, side and perspective. Unfold the sheet to see the cut outline and the two bend lines on the same blank.</p>
+<h3>Unfold a sheet-metal part</h3>
+<p class="project-name">Two flanges stiffen this aluminium front panel around the display opening.</p>
+<p>Choose 1.5 mm sheet in Metal and add the flanges. Set the bend radius and use parameters to position the button holes.</p>
+<p>Select Fold/Unfold in the Inspector to see the outline and bend lines on the flat blank. Export the developed profile as a DXF.</p>
 <div class="export-gallery"><a class="supporting-shot drawing-sheet" data-preview-only href="assets/front-panel-flat-plan.svg?v=20261212-clean-captures"><img src="assets/front-panel-flat-plan.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Developed aluminium blank with the display cutout, fourteen holes and two bend lines."><span>Unfolded sheet drawing ↗</span></a></div>
 </figcaption>
 </figure>
 <figure id="drill-guide">
 <a class="native-capture" href="assets/drill-guide-sketch.webp?v=48355d481fa2" aria-label="Preview the top-plane sketch"><img src="assets/drill-guide-sketch.webp?v=48355d481fa2" width="1360" height="860" loading="lazy" alt="An inset rectangle and three circular bushing seats over the drill guide on the XY plane."></a>
 <figcaption>
-<h3>Common + 3D printing</h3>
-<p class="project-name">Adjustable drill guide</p>
-<p>Lay out the three bushing seats from above. Their centres are 30 mm apart, and the 12.2 mm seat diameter leaves room for the fit allowance. A rectangle follows the top surface with a 4 mm inset. The model uses Common primitives and Boolean cuts for its body, sliding fence, knobs and the seats for three steel bushings.</p><p>In Project → Export, place the four PETG parts on a print plate. Arrange them on the bed and save the plate to enable 3MF export.</p>
+<h3>Arrange parts for printing</h3>
+<p class="project-name">A sliding fence sets the drilling distance on this adjustable guide.</p>
+<p>Sketch the bushing seats and constrain their spacing. Use a Boolean cut to open the holes in the body.</p>
+<p>In Project → Export, add a 3D print plate. Arrange the body, fence and two knobs on the bed. Save the layout and export a 3MF file. Leave the steel bushings off the plate.</p>
 <div class="export-gallery"><a class="supporting-shot native-capture" href="assets/drill-guide-plate.webp?v=593efaf42870" aria-label="Print plate ready for export"><span class="shot-frame"><img src="assets/drill-guide-plate.webp?v=593efaf42870" width="1360" height="860" loading="lazy" alt="The print plate with the body, fence and two knobs arranged on the virtual bed, ready for 3MF export."></span><span>Print plate ready for export ↗</span></a></div>
 </figcaption>
 </figure>
 <figure id="apartment">
-<a class="native-capture" href="assets/apartment-reference.webp?v=b7b6395c5bb7" aria-label="Preview the apartment and floor elevations in Architecture"><img src="assets/apartment-reference.webp?v=b7b6395c5bb7" width="1360" height="860" loading="lazy" alt="The furnished apartment in Architecture, with the floor list, slab section, wall height and marker at the origin."></a>
+<a class="native-capture" href="assets/apartment-reference.webp?v=dab21441a465" aria-label="Preview the apartment and floor elevations in Architecture"><img src="assets/apartment-reference.webp?v=dab21441a465" width="1360" height="860" loading="lazy" alt="The furnished apartment in Architecture, with the floor list, slab section, wall height and marker at the origin."></a>
 <figcaption>
-<h3>Architecture + library parts</h3>
-<p class="project-name">Apartment with workshop</p>
-<p>Lay out the walls and openings in Architecture. Place the cabinet and workbench as linked projects so they keep their original definitions and can be refreshed after a source edit.</p><p>Generate a floor-plan view in Drawings and check the door swings and room dimensions against the furnished model.</p>
+<h3>Place linked projects in a floor plan</h3>
+<p class="project-name">This apartment makes room for a workshop beside the living area.</p>
+<p>Draw walls in Architecture and insert doors and windows. Use Place project to bring in the cabinet and bench. Refresh each link when the original design changes.</p>
+<p>Create a floor plan in Drawings to check door swings against the furniture and add room dimensions.</p>
 <div class="export-gallery"><a class="supporting-shot native-capture" href="assets/apartment-drawings.webp?v=b6932a52e976" aria-label="Preview the apartment in Drawings"><span class="shot-frame"><img src="assets/apartment-drawings.webp?v=b6932a52e976" width="1360" height="860" loading="lazy" alt="ToskCAD Drawings mode with the apartment floor plan, drawing tree and Sheet settings visible."></span><span>Apartment in Drawings ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/apartment-plan.svg?v=20261212-clean-captures"><img src="assets/apartment-plan.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Dimensioned apartment floor plan with wall hatches and door swings."><span>Floor plan ↗</span></a></div>
 </figcaption>
 </figure>
 <figure id="toolcase">
-<a class="native-capture" href="assets/toolcase-motion-study.webp?v=353976927614" aria-label="Preview the drawer travel study"><img src="assets/toolcase-motion-study.webp?v=353976927614" width="1360" height="860" loading="lazy" alt="ToskCAD Motion showing the Toolcase with the lower drawer extended, showing the saved pose and available motion studies in the Inspector."></a>
+<a class="native-capture" href="assets/toolcase-motion-study.webp?v=353976927614" aria-label="Preview the extended drawer pose"><img src="assets/toolcase-motion-study.webp?v=353976927614" width="1360" height="860" loading="lazy" alt="The lower drawer extended in the saved Poses list in Simulation."></a>
 <figcaption>
-<h3>Woodworking + motion study</h3>
-<p class="project-name">Toolcase with sliding drawers</p>
-<p>Build the plywood enclosure in Wood, then use a slider joint for the lower drawer. Run the Lower drawer clearance study in Motion and select a sampled travel position to inspect clearances.</p><p>The plywood drawing takes the side profiles, slots and drilling positions from the same model.</p>
+<h3>Check drawer clearance</h3>
+<p class="project-name">The lower drawer slides out of this plywood toolcase.</p>
+<p>Add a slider joint and open Lower drawer clearance under Simulation → Motion → Studies. Scrub through the travel and check for interference at the sampled positions. Save a pose to show the drawer open.</p>
+<p>Use Drawings to lay out the side profiles, slots and drilling positions on one sheet.</p>
 <div class="export-gallery"><a class="supporting-shot native-capture" href="assets/toolcase-plywood.webp?v=b9dae9092ea4" aria-label="Plywood side drawing"><span class="shot-frame"><img src="assets/toolcase-plywood.webp?v=b9dae9092ea4" width="1360" height="860" loading="lazy" alt="ToskCAD Drawings showing the plywood side profiles with slots and hole positions."></span><span>Plywood side drawing ↗</span></a></div>
 </figcaption>
 </figure>
 </section>
-<section class="move-examples" id="move-geometry" aria-labelledby="move-title">
-<div class="move-intro">
-<h2 id="move-title">Move a part or reshape it</h2>
-<p>Each edit starts from the same rectangular block. Open any preview to see the tool and dimensions in ToskCAD.</p>
-</div>
-<div class="move-grid">
+<section class="features" id="further-features" aria-labelledby="features-title">
+<h2 id="features-title">Further features</h2>
+<p id="move-geometry">See how <a href="manual.html#feature-move">Move / Copy</a> changes the same block. Open any image for the full workspace.</p>
+<div class="feature-grid">
 <article>
-<h3>Move a part</h3>
-<a class="native-capture" href="assets/move-part.webp?v=2142d37cef09" aria-label="Preview: move a part"><img src="assets/move-part-detail.webp?v=3dd46edb1acc" width="800" height="506" loading="lazy" decoding="async" alt="The entire block shifts along the red X axis."></a>
-<p>Move / Copy translates Box 1 by 28 mm along X. The whole block keeps its shape.</p>
+<h3>Move a whole part</h3>
+<a class="native-capture" href="assets/move-part.webp?v=2142d37cef09" aria-label="Preview: move a whole part"><img src="assets/move-part-detail.webp?v=3dd46edb1acc" width="800" height="506" loading="lazy" decoding="async" alt="The entire block shifts along the red X axis."></a>
 </article>
 <article>
 <h3>Move a face</h3>
 <a class="native-capture" href="assets/move-face-direct.webp?v=c36d4ca96cf0" aria-label="Preview: move a face"><img src="assets/move-face-direct-detail.webp?v=721b091bd741" width="800" height="506" loading="lazy" decoding="async" alt="Move face preview raising the top of Box 1 by 10 mm."></a>
-<p>Choose Faces, select the top and open Move / Copy. Enter 10 mm along Z to raise the top and extend the side walls.</p>
 </article>
 <article>
 <h3>Move a corner</h3>
 <a class="native-capture" href="assets/move-corner.webp?v=183f8869b933" aria-label="Preview: move a corner"><img src="assets/move-corner-detail.webp?v=b505f78cf2a4" width="800" height="506" loading="lazy" decoding="async" alt="The Move vertex preview pulls the upper-right corner outward."></a>
-<p>Select a vertex, open Move / Copy, and enter 18 mm along X. The faces meeting that corner change shape.</p>
 </article>
 <article>
 <h3>Move an edge</h3>
 <a class="native-capture" href="assets/move-edge.webp?v=16646d58e490" aria-label="Preview: move an edge"><img src="assets/move-edge-detail.webp?v=439ecdad03ff" width="800" height="506" loading="lazy" decoding="async" alt="The Move edge preview raises the long top edge."></a>
-<p>Select the long top edge in Move / Copy and raise it 12 mm along Z. The edge rises and the top slopes.</p>
+</article>
+<article>
+<h3>3D</h3>
+<a class="native-capture" href="assets/view-3d.webp?v=20f190bc88f8" aria-label="Preview 3D"><img src="assets/view-3d.webp?v=20f190bc88f8" width="1360" height="860" loading="lazy" decoding="async" alt="An angled view into the apartment with the bench under a window."></a>
+<p>Orbit the apartment to see how the workbench fits under the window.</p>
+</article>
+<article>
+<h3>2D</h3>
+<a class="native-capture" href="assets/view-2d.webp?v=4a166b1c90e6" aria-label="Preview 2D"><img src="assets/view-2d.webp?v=4a166b1c90e6" width="1360" height="860" loading="lazy" decoding="async" alt="Apartment walls, openings and furniture seen from above in 2D."></a>
+<p>Switch to plan view to check door swings and the space around furniture.</p>
+</article>
+<article>
+<h3>Multi-view</h3>
+<a class="native-capture" href="assets/view-multi.webp?v=e723573c5659" aria-label="Preview Multi-view"><img src="assets/view-multi.webp?v=e723573c5659" width="1360" height="860" loading="lazy" decoding="async" alt="The same apartment in four linked viewports."></a>
+<p>Edit in one pane and follow the change in Top, Front, Side and Perspective.</p>
+</article>
+<article>
+<h3>Section view</h3>
+<a class="native-capture" href="assets/view-cutaway.webp?v=f416f1750b0f" aria-label="Preview Section view"><img src="assets/view-cutaway.webp?v=f416f1750b0f" width="1360" height="860" loading="lazy" decoding="async" alt="A vertical cutaway through the apartment exposes the workshop."></a>
+<p>Cut through the display to see behind a wall. The wall stays in the model.</p>
+</article>
+<article>
+<h3>Render</h3>
+<a class="native-capture" href="assets/view-render.webp?v=e6995d56cc66" aria-label="Preview Render"><img src="assets/view-render.webp?v=e6995d56cc66" width="1360" height="860" loading="lazy" decoding="async" alt="The blue drill guide and two orange knobs in the Render workspace."></a>
+<p>Frame the drill guide, adjust the light and save the camera view as a PNG.</p>
+</article>
+<article>
+<h3>Drawings</h3>
+<a class="native-capture" href="assets/view-drawings.webp?v=19561fff6d54" aria-label="Preview Drawings"><img src="assets/view-drawings.webp?v=19561fff6d54" width="1360" height="860" loading="lazy" decoding="async" alt="A cabinet assembly sheet with three dimensioned views and a title block."></a>
+<p>Place front, side and top views on a sheet. Set the scale and export a PDF.</p>
+</article>
+<article>
+<h3>Motion studies</h3>
+<a class="native-capture" href="assets/study-motion.webp?v=d62afd082c68" aria-label="Preview Motion studies"><img src="assets/study-motion.webp?v=d62afd082c68" width="1360" height="860" loading="lazy" decoding="async" alt="Drawer 1 extended 225 mm with the travel control open in Simulation."></a>
+<p>Set the drawer’s travel limits. Drag the slider or enter a distance to check the fit halfway out.</p>
+</article>
+<article>
+<h3>Forces simulation</h3>
+<a class="native-capture" href="assets/study-forces.webp?v=887b38d87f76" aria-label="Preview Forces simulation"><img src="assets/study-forces.webp?v=887b38d87f76" width="1360" height="860" loading="lazy" decoding="async" alt="Estimated displacement across three shelves, with the highest values in the centre."></a>
+<p>Fix the supports and vary the load. Hide the books but keep their weight to see where each shelf bends most.</p>
 </article>
 </div>
-<p class="move-manual"><a href="manual.html#feature-move">Move / Copy in the manual</a></p>
 </section>
 <section class="workshop-video" id="workshop-video" aria-labelledby="workshop-video-title">
 <div class="workshop-video-heading"><h2 id="workshop-video-title">From a workshop plan to a printable gearbox</h2><p>Take a two-minute tour of ToskCAD. Draw the walls, drill a plywood worktop, weld the steel frame and export a gearbox housing for 3D printing.</p></div>

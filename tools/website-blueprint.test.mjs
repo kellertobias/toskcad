@@ -4,7 +4,8 @@ const strip=svg=>svg.replace(/<!-- blueprint-presentation:start -->[\s\S]*?<!-- 
 test('all published drawing sheets retain source geometry and text through recolouring',()=>{
  const html=readFileSync(new URL('../website/index.html',import.meta.url),'utf8');
  const paths=[...new Set([...html.matchAll(/src="(assets\/[^"?]+\.svg)(?:\?[^"]*)?"/g)].map(m=>m[1]))];
- assert.equal(paths.length,6);
+ assert.equal(paths.length,7);
+ assert.ok(paths.includes("assets/workbench-frame-cut-list.svg"));
  for(const path of paths){const current=readFileSync(new URL('../website/'+path,import.meta.url),'utf8');const source=strip(current);assert.equal(strip(blueprint(source)),source);assert.equal(blueprint(current),current);assert.match(current,/fill="#143e70"/);assert.match(current,/text \{ fill: #ffffff;/);}
 });
 test('rejects invalid or nonpositive paper extents',()=>{

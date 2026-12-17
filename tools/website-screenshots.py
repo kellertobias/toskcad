@@ -36,7 +36,7 @@ def check(valid, error):
 
 def coverage(rows):
     names = {r["id"] for r in rows}
-    check(len(names) == len(rows) == 14 and DETAILS <= names, "Expected 14 distinct homepage recipes")
+    check(len(names) == len(rows) == 22 and DETAILS <= names, "Expected 22 distinct homepage recipes")
     links = NATIVE.findall((SITE / "index.html").read_text())
     check(len(links) == len(names), "Homepage capture count differs from recipes")
     for link in links:
@@ -67,6 +67,9 @@ def evidence(folder, rows):
                 mode = label[6:]
             elif label.startswith("@model:"):
                 check(state["active"] and state["model"] == label[7:], f"{name}: wrong model tool")
+            elif label == "@render":
+                # The native capture command waits for the completed render before writing the PNG.
+                check(mode == "Render", f"{name}: expected a rendered view")
             elif label in ("@preview", "@selection"):
                 check(state[label[1:]], f"{name}: missing {label}")
             else:

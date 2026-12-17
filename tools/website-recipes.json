@@ -111,5 +111,13 @@
     "steps": ["click:Selection · Auto", "click:Edges", "click:@edge", "invoke:move", "field:Z", "type:12"],
     "expected": ["Move edge", "@model:Move edge", "@preview"],
     "bounds": [[0, 0, 0], [80, 50, 30]]
-  }
+  },
+  {"id": "view-3d", "mode": "Model", "fixture": "apartment", "steps": ["click:Architecture", "view:camera orbit -22 5", "view:camera zoom 1.65"], "expected": ["3D", "Apartment floor"]},
+  {"id": "view-2d", "mode": "Model", "fixture": "apartment", "steps": ["click:Architecture", "click:3D"], "expected": ["2D", "Apartment floor · 0 mm"]},
+  {"id": "view-multi", "mode": "Model", "fixture": "apartment", "steps": ["click:Architecture", "click:Viewport settings", "click:Multi-view"], "expected": ["Top", "Perspective", "Front", "Side"]},
+  {"id": "view-cutaway", "mode": "Model", "fixture": "apartment", "steps": ["click:Architecture", "view:cutaway new 4900 0 0 1 0 0 Interior", "view:camera orbit 0 5", "view:camera zoom 1.6"], "expected": ["Apartment floor", "Section · Interior"]},
+  {"id": "view-render", "mode": "Render", "fixture": "drill-guide", "steps": ["click:Camera", "click:Fit"], "expected": ["Render scene", "Aim camera", "Save camera", "Save PNG · 1920 × 1080", "@render"]},
+  {"id": "view-drawings", "mode": "Drawings", "fixture": "cabinet", "steps": ["click:Drawings"], "expected": ["Sheet settings", "Front — Scale 1:15"]},
+  {"id": "study-motion", "mode": "Simulation", "fixture": "cabinet", "steps": ["click:Studies", "click:Drawer 1 travel", "hover:@slider,Travel", "click:@slider,Travel"], "expected": ["Travel", "225.000 mm", "Joints", "Studies", "Poses", "Drawer 1 travel"]},
+  {"id": "study-forces", "mode": "Simulation", "fixture": "heavy-books", "steps": ["click:Forces", "click:Deformation", "click:Hide loads, keep their weight"], "expected": ["Adjust forces", "Deformation", "Loaded shelf 2"]}
 ]

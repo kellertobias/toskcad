@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { downloadsFor, publishedReleases } from '../website/releases.mjs';
+import { downloadsFor, formatPublishedAt, publishedReleases } from '../website/releases.mjs';
 const base = 'https://github.com/kellertobias/TOSKCAD';
 function fixture(tag = 'v1.2.3') {
   const names = ['macos-arm64', 'windows-x64', 'linux-x64', 'linux-arm64'].flatMap(target => {
@@ -52,6 +52,13 @@ test('incomplete, empty or foreign download assets cannot become download links'
   assert.equal(downloads[3].binary.name, 'multicad-1.2.3-linux-arm64.zip');
   assert.deepEqual(downloadsFor({ tag_name: '../bad' }), []);
 });
+test('publication time includes the local day, minute and UTC offset across a date boundary', () => {
+  const instant = '2026-07-14T22:37:51Z';
+  assert.match(formatPublishedAt(instant, 'Europe/Berlin'), /15 Jul 2026.*00:37 GMT\+2$/);
+  assert.match(formatPublishedAt(instant, 'America/New_York'), /14 Jul 2026.*18:37 GMT-4$/);
+  assert.equal(formatPublishedAt(instant), formatPublishedAt(instant, Intl.DateTimeFormat().resolvedOptions().timeZone));
+});
+
 test('only published releases from this repository are shown, newest first', () => {
   const current = fixture();
   const old = { ...fixture('v1.2.2'), published_at: '2026-10-01T12:00:00Z' };

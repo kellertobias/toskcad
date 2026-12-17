@@ -8,7 +8,7 @@ The palette uses `#4599D2`, sampled from the approved logo background, with pale
 
 ## Assets and evidence
 
-The current screenshot and film sources are listed in [the capture record](../tools/website-capture.json). The [homepage recipes](../tools/website-recipes.json) specify the workshop cutaway, bundled examples and Move demonstrations. The [homepage image index](../tools/website-screenshots.json) records the source PNG and UI receipt checksums as well as the published WebP hashes. The four Move thumbnails crop only the viewport. Open any thumbnail to inspect the whole application window.
+The current screenshot and film sources are listed in [the capture record](../tools/website-capture.json). The [homepage recipes](../tools/website-recipes.json) specify the workshop cutaway, bundled examples, Move demonstrations, viewport modes, drawings, render and simulation studies. The [homepage image index](../tools/website-screenshots.json) records the source PNG and UI receipt checksums as well as the published WebP hashes. The four Move thumbnails crop only the viewport. Open any thumbnail to inspect the whole application window.
 
 The approved logo, icon and monochrome logo come from `assets/branding`. Older gallery images kept for historical links are excluded from the capture pipeline.
 
@@ -45,7 +45,7 @@ The [Pages workflow](../.github/workflows/pages.yml) uploads only `website/` and
 
 The downloads page fetches the public releases API for `kellertobias/TOSKCAD`, showing up to six published semantic releases with platform binaries, sources and SHA-256 links. It accepts asset URLs only from that repository and release. A platform download appears when its runtime ZIP, source ZIP and checksum are present. Missing releases, API failures and timeouts leave the direct GitHub Releases link available; failures also offer Retry. No token is needed or included.
 
-Run `node --test tools/website-releases.test.mjs` to check release filtering and asset selection. The same checks run with `npm test`.
+Run `node --test tools/website-releases.test.mjs` to check release filtering, asset selection and local publication times. Both the latest and archived releases display the visitor’s UTC offset at publication and retain the original timestamp in the HTML. The same checks run with `npm test`.
 
 ### Tool-state captures
 
@@ -58,7 +58,7 @@ python3 tools/website-screenshots.py --verify --captures /tmp/toskcad-home
 node --test tools/website-manual.test.mjs tools/website-capture.test.mjs
 ```
 
-The [offscreen runner](../docs/native-captures.md) sends input to the native application. The stills show the application at 2× density with no cursor or added window chrome. Review the images before committing the WebPs, the two image indexes, the versioned links and the capture record. Keep the original PNGs and JSON receipts outside the deployed site. The film uses the same executable with `--record`, separate trusted input timelines and visible pointer feedback.
+The [offscreen runner](../docs/native-captures.md) sends input to the native application. The stills show the application at 2× density with no cursor or added window chrome. Review the images before committing the WebPs, the two image indexes, the versioned links and the capture record. Keep the original PNGs and JSON receipts outside the deployed site. Record the homepage executable and index checksum under `homepage` in the capture record. Preserve the separate `manualAndFilm` entry when only the homepage changes. The film uses `--record`, separate trusted input timelines and visible pointer feedback.
 
 The landscape WB-102 presentation keeps the native isometric and its 22 weld callouts at drawing scale on the left. The unchanged order table is on the right, with the original title block below. The viewport paper in the apartment capture reflects the running app. The plan next to it opens as a blueprint.
 

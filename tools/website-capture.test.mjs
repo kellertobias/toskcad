@@ -6,18 +6,22 @@ import test from 'node:test';
 const read = path => readFileSync(new URL('../' + path, import.meta.url));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
-test('the published screenshots and film match one release capture record', () => {
-  const record = JSON.parse(read('tools/website-capture.json'));
-  const home = read('website/index.html').toString();
+function checkRelease(record) {
   const repo = 'https://github.com/kellertobias/toskcad';
   assert.match(record.version, /^ToskCAD \d+\.\d+\.\d+$/);
   assert.match(record.commit, /^[a-f0-9]{40}$/);
   assert.equal(record.release, repo + '/releases/tag/v' + record.version.split(' ')[1]);
   assert.match(record.run, /^https:\/\/github\.com\/kellertobias\/toskcad\/actions\/runs\/\d+$/);
   for (const key of ['binary', 'archive']) assert.match(record[key], /^[a-f0-9]{64}$/);
-  for (const page of ['website', 'manual']) {
-    assert.equal(record[page], sha(read('tools/' + page + '-screenshots.json')), page);
-  }
+}
+
+test('homepage and manual screenshots and film retain their release provenance', () => {
+  const {homepage, manualAndFilm: record} = JSON.parse(read('tools/website-capture.json'));
+  checkRelease(homepage);
+  checkRelease(record);
+  assert.equal(homepage.website, sha(read('tools/website-screenshots.json')));
+  assert.equal(record.manual, sha(read('tools/manual-screenshots.json')));
+  const home = read('website/index.html').toString();
   for (const suffix of ['.mp4', '-poster.webp', '.en.vtt']) {
     const path = 'media/workshop-build' + suffix;
     const hash = sha(read('website/' + path));
