@@ -1088,6 +1088,59 @@ fn command_sets_panel_force_positions_and_load_without_using_the_diagram() {
 }
 
 #[test]
+fn architecture_height_slider_cuts_down_reverses_and_restores_the_model_section() {
+    let (mut h, part) = native_box();
+    run(&mut h, "cutaway new 40 0 0 1 0 0 Right half");
+    let revision = h.revision();
+    h.click_label("Architecture");
+    h.frame(vec![]);
+    let out = h.render(vec![]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let track = out
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == egui::accesskit::Role::Slider)
+        .filter_map(|(_, n)| n.bounds())
+        .find(|b| b.y1 - b.y0 > b.x1 - b.x0)
+        .expect("vertical section slider");
+    let center = egui::pos2(
+        ((track.x0 + track.x1) * 0.5) as f32,
+        ((track.y0 + track.y1) * 0.5) as f32,
+    );
+    assert!(viewport.contains(center) && center.x > viewport.right() - 100.);
+    let hits = |h: &mut Harness, x, z| {
+        h.frame(vec![]);
+        let ray = crate::viewport::Ray::new([x, -10., z], [0., 1., 0.]).unwrap();
+        crate::viewport::painted_scene(&h.ctx)
+            .unwrap()
+            .pick_face(ray)
+            .map(|p| p.instance)
+    };
+    assert_eq!(hits(&mut h, 5., 18.), Some(part));
+    h.click_at(center);
+    assert_eq!(hits(&mut h, 5., 18.), None);
+    assert_eq!(hits(&mut h, 5., 2.), Some(part));
+    h.click_label("Cut height");
+    assert_eq!(hits(&mut h, 5., 18.), Some(part));
+    h.click_at(center);
+    run(&mut h, "cutaway reverse");
+    assert_eq!(hits(&mut h, 5., 18.), Some(part));
+    assert_eq!(hits(&mut h, 5., 2.), None);
+    h.click_label("3D");
+    assert!(!h.texts().iter().any(|t| t == "Cut height"));
+    h.click_label("2D");
+    assert_eq!(hits(&mut h, 5., 2.), None);
+    h.click_label("Wood");
+    assert_eq!(hits(&mut h, 5., 18.), None);
+    assert_eq!(hits(&mut h, 65., 2.), Some(part));
+    assert_eq!(h.revision(), revision);
+}
+
+#[test]
 fn section_menu_creates_a_plane_and_retains_a_selected_scope() {
     let (mut h, part) = native_box();
     h.ctx.all_styles_mut(|s| s.animation_time = 0.);

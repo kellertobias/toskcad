@@ -76,14 +76,33 @@ impl Scene {
         let mut view = self.clone();
         let mut visible = Vec::new();
         let mut whole = BTreeSet::new();
-        let materials = Resolver::new(doc).map_err(|e| e.to_string())?;
-        let mut budget = hatch::Budget::default();
+        let [nx, ny, nz, _] = plane.coefficients();
+        let near = [nx, ny, nz].map(|n| usize::from(n < 0.));
+        let mut hatches = SectionHatches {
+            materials: Resolver::new(doc).map_err(|e| e.to_string())?,
+            budget: hatch::Budget::default(),
+            // Use one physical pitch across a building, independent of camera zoom.
+            spacing: self.world_bounds().map_or(3., |[lo, hi]| {
+                sub(hi, lo).into_iter().fold(0., f64::max) / 125.
+            }),
+        };
         for i in self.instances.iter() {
             let part = component(doc, i.id);
             let full =
                 all || ids.contains(&i.id) || ids.contains(&part) || ids.contains(&i.geometry);
             if full {
                 whole.insert(i.id);
+                // While scrubbing a storey, skip topology and triangle walks on
+                // other floors. Test the two extreme corners along the normal
+                // in world space. Keep touching and partial cuts on the exact path.
+                let bounds = self.display_instance_bounds(i);
+                if plane.signed(std::array::from_fn(|k| bounds[near[k]][k])) > 1e-6 {
+                    visible.push(i.clone());
+                    continue;
+                }
+                if plane.signed(std::array::from_fn(|k| bounds[1 - near[k]][k])) < -1e-6 {
+                    continue;
+                }
             }
             let source = &self.geometries[&i.geometry];
             if !full
@@ -138,15 +157,8 @@ impl Scene {
                 visible.push(i.clone());
                 continue;
             }
-            if let Some(mesh) = clip_mesh(
-                source,
-                i.transform,
-                plane,
-                full,
-                &regions,
-                &materials,
-                &mut budget,
-            )? {
+            if let Some(mesh) = clip_mesh(source, i.transform, plane, full, &regions, &mut hatches)?
+            {
                 if !Arc::ptr_eq(&mesh, source) {
                     view.cut_meshes.insert(i.id, mesh);
                 }
@@ -166,8 +178,7 @@ impl Scene {
                     plane,
                     true,
                     &BTreeMap::new(),
-                    &materials,
-                    &mut budget,
+                    &mut hatches,
                 )?
                 else {
                     continue;
@@ -184,6 +195,12 @@ impl Scene {
 
 type Regions = BTreeMap<TopologyKey, (usize, EntityId)>;
 
+struct SectionHatches<'a> {
+    materials: Resolver<'a>,
+    budget: hatch::Budget,
+    spacing: f64,
+}
+
 fn triangle(g: &mut Geometry, vertices: [Point; 3], face: u32) {
     let start = g.vertices.len() as u32;
     g.indices.extend([start, start + 1, start + 2]);
@@ -197,8 +214,7 @@ fn clip_mesh(
     plane: SectionPlane,
     whole: bool,
     regions: &Regions,
-    materials: &Resolver<'_>,
-    budget: &mut hatch::Budget,
+    hatches: &mut SectionHatches<'_>,
 ) -> Result<Option<Arc<Geometry>>, String> {
     // Use producer coordinates throughout, including for patterned stock.
     let [x, y, z, offset] = plane.coefficients();
@@ -342,12 +358,19 @@ fn clip_mesh(
             .cloned(),
     );
     for ((_, id), boundary) in contours {
-        let style = materials
+        let style = hatches
+            .materials
             .resolve_material(id)
-            .or_else(|_| materials.resolve(id))
+            .or_else(|_| hatches.materials.resolve(id))
             .ok()
             .and_then(|p| p.hatch);
-        frame.cap(&mut g, &boundary, style.as_ref(), budget)?;
+        frame.cap(
+            &mut g,
+            &boundary,
+            style,
+            hatches.spacing,
+            &mut hatches.budget,
+        )?;
     }
     Ok(Some(Arc::new(g)))
 }
@@ -413,13 +436,12 @@ impl CutFrame {
         &self,
         g: &mut Geometry,
         boundary: &[Segment],
-        style: Option<&HatchStyle>,
+        style: Option<HatchStyle>,
+        fallback_spacing: f64,
         budget: &mut hatch::Budget,
     ) -> Result<(), String> {
-        let style = style.cloned().unwrap_or(HatchStyle {
-            pattern: HatchPattern::None,
-            ..Default::default()
-        });
+        let automatic = style.is_none();
+        let style = style.unwrap_or_default();
         let pattern = match style.pattern {
             HatchPattern::None => Pattern::None,
             HatchPattern::Solid => Pattern::Solid,
@@ -443,7 +465,13 @@ impl CutFrame {
         // Drawing patterns have paper-space units. Keep the 3D illustration
         // legible for architectural walls as well as small machined parts.
         let span = (max[0] - min[0]).max(max[1] - min[1]);
-        let scale = (span / 350.).clamp(1., 25.);
+        // Only a missing assignment gets diagonal lines. An explicit No hatch
+        // stays blank. Limit the pitch for small items like bathroom fittings.
+        let scale = if automatic {
+            fallback_spacing.clamp(span / 150., span / 8.).max(1e-5) / style.spacing_mm
+        } else {
+            (span / 350.).clamp(1., 25.)
+        };
         // Symbol lattices test every cell in their rotated bounding box.
         // Bound density so that a large room does not exhaust the shared budget.
         let divisions = match pattern {
@@ -451,7 +479,7 @@ impl CutFrame {
             Pattern::Lines | Pattern::Cross => 300.,
             _ => 80.,
         };
-        let width = (scale * style.line_width_mm).max(0.35 * scale);
+        let width = style.line_width_mm.max(if automatic { 0.5 } else { 0.35 }) * scale;
         let options = hatch::Options {
             angle_rad: style.angle_deg.to_radians(),
             spacing_mm: (style.spacing_mm * scale).max(span / divisions),

@@ -5936,6 +5936,14 @@ impl SketchEditor {
             && self.connection_section.is_none()
             && self.model.screw_connection_picker().is_none()
             && self.model.profile_connection_picker().is_none();
+        if cut
+            && self.architecture.enabled
+            && let Some(bounds) = scene.as_ref().and_then(|s| s.world_bounds())
+        {
+            self.solid
+                .section
+                .height_slider(ui, bounds, &mut self.architecture.previous_section);
+        }
         let scene = self.solid.section.apply(scene, session.document(), cut);
         let source_picks = self.display_scene.as_ref().and_then(|source| {
             if self.model.active() {

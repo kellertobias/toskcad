@@ -293,6 +293,21 @@ fn horizontal_patterns_keep_their_axis_and_dense_symbol_fills_stay_bounded() {
     )
     .unwrap();
     let mut budget = hatch::Budget::default();
+    a.cap(
+        &mut mesh,
+        &boundary,
+        Some(HatchStyle {
+            pattern: HatchPattern::None,
+            ..Default::default()
+        }),
+        32.,
+        &mut budget,
+    )
+    .unwrap();
+    assert!(
+        !mesh.triangle_faces.contains(&(CAP + 1)),
+        "Explicit No hatch should suppress the fallback"
+    );
     for pattern in [
         HatchPattern::Grass,
         HatchPattern::Concrete,
@@ -302,13 +317,77 @@ fn horizontal_patterns_keep_their_axis_and_dense_symbol_fills_stay_bounded() {
         a.cap(
             &mut mesh,
             &boundary,
-            Some(&HatchStyle {
+            Some(HatchStyle {
                 pattern,
                 ..Default::default()
             }),
+            32.,
             &mut budget,
         )
         .unwrap();
         assert!(mesh.indices.len() - count > 3000);
+    }
+}
+
+#[test]
+fn linden_house_hatches_walls_and_slabs_without_filling_stairwell() {
+    use multicad_core::project_file;
+    let doc = project_file::read(
+        &mut &include_bytes!("../../../../../../examples/house.tcd")[..],
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let model = multicad_model::Compiler::default()
+        .compile(&doc, 0)
+        .unwrap();
+    let scene = crate::modeling::native_fixture::scene(&doc, model.snapshot(), 1).unwrap();
+    let inspect = |body, z, sign| {
+        let plane = SectionPlane::new([0., 0., sign], z * sign).unwrap();
+        let view = scene.sectioned(&doc, plane, None).unwrap();
+        let cut = &view.cut_meshes[&body];
+        let mut lines = 0;
+        let mut area = 0.;
+        for (&face, tri) in cut
+            .triangle_faces
+            .iter()
+            .zip(cut.indices.as_chunks::<3>().0)
+        {
+            if face < CAP {
+                continue;
+            }
+            let [a, b, c] = tri.map(|i| cut.vertices[i as usize]);
+            match cut.face_color(face) {
+                Some([48, 54, 60, 255]) => {
+                    lines += 1;
+                    assert!((a[2] - z) * sign < 0.);
+                }
+                Some([238, 235, 223, 255]) => {
+                    area += 0.5 * cross(sub(b, a), sub(c, a))[2].abs();
+                }
+                _ => {}
+            }
+        }
+        assert!(lines > 50, "Missing section hatch at {z} mm");
+        area
+    };
+    let walls = model::walls(&doc)
+        .map(|w| model::read_wall(&doc, w.id).unwrap())
+        .find(|w| {
+            w.closed
+                && model::read_level(&doc, w.level.unwrap()).unwrap().elevation == length(4000.)
+        })
+        .unwrap();
+    let slab = model::slabs(&doc)
+        .map(|s| model::read_slab(&doc, s.id).unwrap())
+        .find(|s| Some(s.level) == walls.level)
+        .unwrap();
+    let expected = model.solid(slab.output.body).unwrap().volume_mm3().unwrap() / 300.;
+    for sign in [-1., 1.] {
+        let area = inspect(slab.output.body, 3850., sign);
+        assert!((area - expected).abs() < 1., "Stair opening area mismatch");
+        inspect(walls.output.body, 5200., sign);
     }
 }

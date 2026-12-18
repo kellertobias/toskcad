@@ -60,6 +60,11 @@ impl SketchEditor {
         let was_planar = self.architecture.planar();
         self.architecture
             .set_enabled(active && !self.editing && !self.picking, &mut self.camera);
+        if !self.architecture.enabled
+            && let Some(previous) = self.architecture.previous_section.take()
+        {
+            self.solid.section = previous;
+        }
         if !was_planar
             && self.architecture.planar()
             && !session.document().entities().any(|entity| {

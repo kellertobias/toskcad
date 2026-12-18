@@ -404,6 +404,7 @@ impl Levels {
 #[derive(Default)]
 pub struct Context {
     pub enabled: bool,
+    pub(crate) previous_section: Option<crate::viewport::SectionView>,
     pub recall: Recall,
     initialized: bool,
     pub levels: Option<Levels>,

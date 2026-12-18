@@ -1,4 +1,5 @@
 //! View-only clipping. It never creates a manufacturing face or modifies source.
+mod height;
 mod reference;
 use super::{Ray, Scene};
 use multicad_core::document::{Document, EntityId};
@@ -100,6 +101,7 @@ pub struct SectionView {
     axis: usize,
     offset_mm: f64,
     flipped: bool,
+    height_range: Option<[f64; 2]>,
 }
 impl SectionView {
     pub fn plane(&self) -> Option<SectionPlane> {
@@ -118,7 +120,17 @@ impl SectionView {
         if let Some(reference) = &self.reference {
             return reference.plane(self.flipped);
         }
-        let sign = if self.flipped { -1. } else { 1. };
+        // Architecture starts at the roof and cuts downwards. At the full
+        // extent keep the original scene, including pick and preview data.
+        let downward = self.height_range.is_some() && self.axis == 2;
+        if let Some([bottom, top]) = self.height_range
+            && self.axis == 2
+            && ((!self.flipped && self.offset_mm >= top)
+                || (self.flipped && self.offset_mm <= bottom))
+        {
+            return None;
+        }
+        let sign = if self.flipped != downward { -1. } else { 1. };
         SectionPlane::new(
             std::array::from_fn(|i| if i == self.axis { sign } else { 0. }),
             self.offset_mm * sign,
@@ -334,6 +346,9 @@ impl SectionView {
         rect: Rect,
         bounds: Option<[[f64; 3]; 2]>,
     ) {
+        if self.height_range.is_some() && self.reference.is_none() && self.axis == 2 {
+            return; // the slider already reports the cut height
+        }
         let (Some(plane), Some(bounds)) = (self.requested_plane(), bounds) else {
             return;
         };
