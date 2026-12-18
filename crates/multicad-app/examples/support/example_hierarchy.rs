@@ -30,7 +30,7 @@ fn apply(session: &mut Session, action: Action) -> Result<Option<EntityId>, Erro
     Ok(update.created)
 }
 
-fn container(
+pub(super) fn container(
     session: &mut Session,
     parent: Option<EntityId>,
     name: &str,
@@ -78,7 +78,7 @@ fn move_under(
     Ok(())
 }
 
-fn group(
+pub(super) fn group(
     session: &mut Session,
     parent: Option<EntityId>,
     name: &str,

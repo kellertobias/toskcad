@@ -11,6 +11,7 @@ mod exchange_corpus;
 mod exchange_robustness;
 mod front_panel;
 mod hex_shank_step_command;
+mod house;
 mod incremental_rebuild;
 mod logo;
 mod makerspace;

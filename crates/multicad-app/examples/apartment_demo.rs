@@ -26,13 +26,15 @@
 //! examples so the stored reference path is a bare file name). The app test
 //! `tests/apartment_demo.rs` opens the shipped file and compares it with a
 //! fresh build.
+#[path = "support/architecture_sheet.rs"]
+mod architecture_sheet;
 #[path = "support/example_hierarchy.rs"]
 mod example_hierarchy;
+use architecture_sheet::*;
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session},
     document::{Document, Entity, EntityData, EntityId, Placement},
     drawings::{self, *},
-    inspection::GeometryReference,
     materials::*,
     model::{
         self, BodyOutput, Hinge, Justification, LevelDefinition, Opening, OpeningKind,
@@ -40,11 +42,10 @@ use multicad_core::{
         SlabDefinition, SlabKind, Swing, WallDefinition, WallRequest, WallTypeDefinition, length,
     },
     project_file::{self, ProjectFile, info::FileInfo},
-    references::{AnalyticGeometry, GeometryIntent, ReferenceFrame, TopologyKind},
     symbols,
 };
 use multicad_kernel::MeshOptions;
-use multicad_model::{Compiler, Model, project_references};
+use multicad_model::{Compiler, project_references};
 use multicad_ui::egui::{Color32, ColorImage};
 use std::path::{Path, PathBuf};
 
@@ -629,98 +630,6 @@ pub fn build(output: &Path) -> Result<Scenario, Error> {
     Ok(scenario)
 }
 
-/// A planar face of a Part or Instance whose outward normal matches
-/// `normal` and whose plane passes through coordinate `at` along it.
-pub fn face(
-    model: &Model,
-    entity: EntityId,
-    normal: [f64; 3],
-    at: f64,
-) -> Result<GeometryReference, Error> {
-    let feature = model
-        .snapshot()
-        .bodies
-        .get(&entity)
-        .ok_or_else(|| format!("{entity} has no final body"))?;
-    let mut topology = model.snapshot().shapes[feature].topology.clone();
-    topology.owner = entity;
-    let element = topology
-        .elements
-        .iter()
-        .find(|e| {
-            e.key.kind == TopologyKind::Face
-                && matches!(e.geometry, Some(AnalyticGeometry::Plane { frame })
-                    if frame.normal().iter().zip(normal).all(|(a, b)| (a - b).abs() < 1e-9)
-                        && (frame.origin_mm.iter().zip(normal).map(|(o, n)| o * n).sum::<f64>() - at).abs() < 1e-6)
-        })
-        .ok_or_else(|| format!("Planar face {normal:?} at {at} is missing"))?;
-    Ok(GeometryReference {
-        source: entity,
-        intent: GeometryIntent::capture(&topology, element.key)
-            .map_err(|e| format!("Face {normal:?} at {at}: {e}"))?,
-    })
-}
-fn dimension(
-    view: EntityId,
-    a: GeometryReference,
-    b: GeometryReference,
-    direction: LinearDirection,
-    offset: f64,
-) -> Annotation {
-    Annotation {
-        id: EntityId::new(),
-        kind: AnnotationKind::Dimension {
-            view,
-            measure: Box::new(DimensionMeasure::Linear { a, b, direction }),
-            offset_mm: offset,
-            precision: 0,
-            reference: false,
-        },
-    }
-}
-fn note(position: [f64; 2], text: &str) -> Annotation {
-    Annotation {
-        id: EntityId::new(),
-        kind: AnnotationKind::Note {
-            position_mm: position,
-            text: text.into(),
-        },
-    }
-}
-/// A note centered on a paper point (2.5 mm monospaced text).
-fn centered(paper: [f64; 2], text: &str) -> Annotation {
-    let width = text.chars().count() as f64 * ANNOTATION_TEXT_MM * 0.6;
-    note([paper[0] - width / 2., paper[1]], text)
-}
-fn view(
-    name: &str,
-    entities: Vec<EntityId>,
-    origin: [f64; 3],
-    u: [f64; 3],
-    v: [f64; 3],
-) -> DrawingView {
-    DrawingView {
-        id: EntityId::new(),
-        name: name.into(),
-        source: ViewSource::Model { entities },
-        frame: ReferenceFrame {
-            origin_mm: origin,
-            u,
-            v,
-        },
-        kind: ViewKind::Projection,
-        position_mm: [150., 120.],
-        scale: Scale {
-            numerator: 1,
-            denominator: 50,
-        },
-        hidden_lines: false,
-        tangent_edges: false,
-        paper_chord_tolerance_mm: 0.05,
-        guide: None,
-        equipment_categories: None,
-    }
-}
 fn a3(number: &str, title: &str) -> Page {
     let mut page = Page::new(number);
     page.settings.paper = PaperSize::A3;

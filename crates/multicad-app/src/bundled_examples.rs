@@ -175,6 +175,13 @@ mod tests {
                     &["Rooms", "Workshop", "Workbench"],
                     &["Rooms", "Workshop", "Cabinet"],
                 ],
+                "house.tcd" => &[
+                    &["Linden Street"],
+                    &["Basement"],
+                    &["Ground floor"],
+                    &["Upper floor"],
+                    &["Hipped roof"],
+                ],
                 "toolcase.tcd" => {
                     let first = tree
                         .rows(&session)
