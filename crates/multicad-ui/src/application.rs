@@ -1771,6 +1771,9 @@ impl Application {
                     return Err("Apply or discard pending edits before opening 3D Sketch".into());
                 }
                 let p = self.current_mut();
+                if p.sketch.picking {
+                    p.sketch.cancel();
+                }
                 p.sketch.begin_spatial(&p.session, None, channel)?;
                 self.mode = Mode::Model;
                 self.tab = 0;
@@ -2984,6 +2987,43 @@ impl Application {
             })
             .inner
     }
+    fn choosing_sketch_plane(&self) -> bool {
+        self.mode == Mode::Sketch && self.tab == 0 && self.current().sketch.picking
+    }
+
+    fn sketch_plane_ribbon(&mut self, ui: &mut egui::Ui) {
+        use crate::{
+            icons::{self, Icon},
+            localization::text,
+        };
+        use multicad_core::sketch::Datum;
+        ui.horizontal(|ui| {
+            for (datum, label) in [(Datum::Xy, "XY"), (Datum::Yz, "YZ"), (Datum::Xz, "ZX")] {
+                let hint = crate::localization::localized_format!(
+                    "Sketch on the {label} plane",
+                    "Skizze auf der {label}-Ebene"
+                );
+                if icons::tool_with_hint(ui, Icon::SketchPlane(datum), label, &hint).clicked() {
+                    self.execute(Command::NewSketch, &[datum.label()], Channel::Ui);
+                }
+            }
+            ui.separator();
+            if icons::tool_with_hint(ui, Icon::Wire, "3D", text("3D Sketch")).clicked() {
+                self.execute(Command::Extension("sketch-3d"), &[], Channel::Ui);
+            }
+            if icons::tool_with_hint(
+                ui,
+                Icon::Sketch,
+                text("Custom"),
+                text("Select a plane in the viewer, or choose one below."),
+            )
+            .clicked()
+            {
+                self.current_mut().sketch.show_custom_plane();
+            }
+        });
+    }
+
     fn ribbon(&mut self, ui: &mut egui::Ui) {
         let workspace = self.registry.workspace(self.mode).clone();
         self.tab = self.effective_ribbon_tab();
@@ -3000,6 +3040,10 @@ impl Application {
                 })
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    if self.choosing_sketch_plane() {
+                        self.sketch_plane_ribbon(ui);
+                        return;
+                    }
                     let category = self.active_architecture_category();
                     let context = ui.ctx().clone();
                     let sketch = &self.current().sketch;
@@ -4084,13 +4128,17 @@ impl Application {
         } else {
             let category = self.active_architecture_category();
             let tab = &self.registry.workspace(self.mode).tabs[self.effective_ribbon_tab()];
-            let tool_height = crate::ribbon_ui::tools_height(
-                &self.registry,
-                self.mode,
-                tab,
-                self.current().sketch.editing,
-                category,
-            );
+            let tool_height = if self.choosing_sketch_plane() {
+                crate::ribbon_ui::workspace_tool_height()
+            } else {
+                crate::ribbon_ui::tools_height(
+                    &self.registry,
+                    self.mode,
+                    tab,
+                    self.current().sketch.editing,
+                    category,
+                )
+            };
             egui::Panel::top("ribbon")
                 .exact_size(RIBBON_TAB_STRIP + tool_height + RIBBON_BOTTOM_PAD)
                 .frame(egui::Frame::new())

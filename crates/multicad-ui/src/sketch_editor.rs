@@ -2965,6 +2965,11 @@ impl SketchEditor {
         }
         self.create_with_options(session, datum, sketch::PlaneOptions::default(), channel)
     }
+    pub(crate) fn show_custom_plane(&mut self) {
+        self.show_inspector = true;
+        self.plane_picker.preview_custom();
+    }
+
     pub(crate) fn create_with_options(
         &mut self,
         session: &mut Session,

@@ -409,6 +409,11 @@ impl PlanePicker {
         self.hovered = None;
         self.message = None;
     }
+    pub(crate) fn preview_custom(&mut self) {
+        if self.chosen.is_none() {
+            self.choose(PlaneChoice::Datum(Datum::Xy));
+        }
+    }
     pub fn options(&self) -> PlaneOptions {
         self.options
     }

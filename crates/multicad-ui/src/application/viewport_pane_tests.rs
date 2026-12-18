@@ -996,6 +996,78 @@ fn elevation_lines_follow_the_level_only_in_front_and_side_views() {
     output.drop_without_applying_deltas();
 }
 
+fn choose_sketch_from_common_ribbon(choice: &str) -> Harness {
+    let mut h = Harness::new(Document::new("Sketch planes").unwrap());
+    h.click_label("Sketch");
+    h.until("plane picking", |app| app.current().sketch.picking);
+    h.frame(vec![]);
+    assert_eq!(h.app.effective_ribbon_tab(), 0, "Common");
+    assert_eq!(h.revision(), 0);
+    let out = h.render(vec![]);
+    // The inspector repeats the datum names and the viewport has its own 3D control.
+    let at = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == choice => {
+                Some(t.pos + t.galley.size() * 0.5)
+            }
+            _ => None,
+        })
+        .min_by(|a, b| a.y.total_cmp(&b.y))
+        .unwrap_or_else(|| panic!("missing {choice} in the sketch ribbon"));
+    out.drop_without_applying_deltas();
+    assert!(
+        at.y < h.app.current().sketch.viewport_rect.unwrap().top(),
+        "{choice} should be in the ribbon"
+    );
+    h.click_at(at);
+    h.frame(vec![]);
+    h
+}
+
+#[test]
+fn sketch_ribbon_creates_a_native_sketch_on_each_datum() {
+    use multicad_core::{constraint_sketch::source::Source, sketch::Datum};
+    for (label, datum) in [("XY", Datum::Xy), ("YZ", Datum::Yz), ("ZX", Datum::Xz)] {
+        let h = choose_sketch_from_common_ribbon(label);
+        let project = h.app.current();
+        assert!(project.sketch.editing && !project.sketch.picking, "{label}");
+        assert_eq!(h.revision(), 1);
+        let id = project.sketch.selected.unwrap();
+        let (_, frame, _) = Source::read(project.session.document(), id).unwrap();
+        assert_eq!(frame, datum.frame(), "{label}");
+    }
+}
+
+#[test]
+fn sketch_ribbon_starts_a_spatial_draft_without_creating_a_plane() {
+    let h = choose_sketch_from_common_ribbon("3D");
+    assert!(h.app.current().sketch.spatial_active());
+    assert!(!h.app.current().sketch.picking);
+    assert_eq!(h.revision(), 0);
+}
+
+#[test]
+fn sketch_ribbon_custom_previews_xy_and_exposes_plane_options_before_commit() {
+    let mut h = choose_sketch_from_common_ribbon("Custom");
+    assert!(h.app.current().sketch.picking && !h.app.current().sketch.editing);
+    let labels = h.texts();
+    for field in [
+        "XY datum",
+        "Normal 0.000, 0.000, 1.000",
+        "Normal offset",
+        "In-plane angle",
+        "Apply",
+    ] {
+        assert!(labels.iter().any(|label| label == field), "missing {field}");
+    }
+    assert_eq!(h.revision(), 0);
+    h.click_label("Apply");
+    assert!(h.app.current().sketch.editing);
+    assert_eq!(h.revision(), 1);
+}
+
 #[test]
 fn spatial_sketch_draws_with_xyz_and_a_vertex_snap_then_reopens_without_losing_ids() {
     use model::spatial;

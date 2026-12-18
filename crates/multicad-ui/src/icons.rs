@@ -30,6 +30,7 @@ pub enum Icon {
     Undo,
     Redo,
     Sketch,
+    SketchPlane(multicad_core::sketch::Datum),
     Line,
     Rectangle,
     Circle,
@@ -1161,7 +1162,26 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
                 line([12., y], [12., y + 2.]);
             }
         }
-        Icon::Box | Icon::Cut | Icon::Wire | Icon::AllEdges | Icon::VisibleEdges | Icon::Filled => {
+        Icon::Box
+        | Icon::SketchPlane(_)
+        | Icon::Cut
+        | Icon::Wire
+        | Icon::AllEdges
+        | Icon::VisibleEdges
+        | Icon::Filled => {
+            if let Icon::SketchPlane(datum) = icon {
+                use multicad_core::sketch::Datum;
+                let face = match datum {
+                    Datum::Xy => [v(3., 7.), v(12., 2.), v(21., 7.), v(12., 12.)],
+                    Datum::Yz => [v(21., 7.), v(21., 17.), v(12., 22.), v(12., 12.)],
+                    Datum::Xz => [v(3., 7.), v(3., 17.), v(12., 22.), v(12., 12.)],
+                };
+                p.add(egui::Shape::convex_polygon(
+                    face.into(),
+                    Color32::from_rgb(39, 146, 209),
+                    Stroke::NONE,
+                ));
+            }
             if matches!(icon, Icon::AllEdges | Icon::VisibleEdges | Icon::Filled) {
                 p.add(egui::Shape::convex_polygon(
                     vec![
