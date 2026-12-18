@@ -542,8 +542,13 @@ pub(super) fn render(
     config: &RenderScene,
     looks: &BTreeMap<EntityId, Appearance>,
     overrides: &BTreeSet<EntityId>,
-    size: [usize; 2],
+    area: super::RenderArea,
 ) -> Result<ColorImage, String> {
+    let super::RenderArea {
+        size,
+        frame,
+        interactive,
+    } = area;
     config.validate().map_err(|e| e.to_string())?;
     let pixels = size[0]
         .checked_mul(size[1])
@@ -553,15 +558,16 @@ pub(super) fn render(
     let background = linear(config.background_rgb).map(|c| c as f32);
     // Four coverage samples for the settled preview. Large output
     // stays at native resolution to bound the depth and transparency buffers.
-    let interactive = size == super::INTERACTIVE;
-    let samples = if !interactive && pixels <= 360_000 {
+    let samples = if !interactive && pixels <= super::PREVIEW_PIXELS {
         2
     } else {
         1
     };
     let extent = size.map(|n| n * samples);
     let count = extent[0] * extent[1];
-    let view = View::new(&config.camera, extent).ok_or("Invalid studio camera")?;
+    let mut view = View::new(&config.camera, extent).ok_or("Invalid studio camera")?;
+    // Image center is unchanged. The saved lens spans just the outlined frame.
+    view.scale *= frame[1] / size[1] as f64;
     let mut finishes = BTreeMap::new();
     for f in &config.studio.finishes {
         use multicad_core::references::{self, Resolution};
@@ -595,7 +601,14 @@ pub(super) fn render(
     }
     let transparent = canvas.draw(&meshes, overrides);
     if let Some(bounds) = bounds {
-        canvas.environment(config, bounds, &meshes, overrides, interactive);
+        canvas.environment(
+            config,
+            bounds,
+            &meshes,
+            overrides,
+            interactive,
+            frame[1] * samples as f64,
+        );
     }
     if transparent {
         canvas.glass.resize(count, Glass::default());
@@ -623,7 +636,7 @@ pub(super) fn render(
         && canvas.view.perspective
         && !interactive
     {
-        canvas.defocus(&mut image, focus, samples);
+        canvas.defocus(&mut image, focus, samples, frame[0]);
     }
     Ok(ColorImage::new(size, image))
 }
@@ -714,7 +727,14 @@ mod tests {
             },
         )]);
         let pixel = |settings: &RenderScene, looks: &BTreeMap<_, _>| {
-            let image = render(&scene, settings, looks, &BTreeSet::new(), [40, 40]).unwrap();
+            let image = render(
+                &scene,
+                settings,
+                looks,
+                &BTreeSet::new(),
+                super::super::RenderArea::full([40, 40]),
+            )
+            .unwrap();
             assert_eq!(image.pixels[0], Color32::from_rgb(27, 38, 53));
             image.pixels[820]
         };
@@ -752,6 +772,15 @@ mod tests {
         looks.get_mut(&near).unwrap().color_rgba[3] = 128;
         let mix = pixel(&settings, &looks);
         assert!(mix.r() > blue.r() && mix.b() > dark.b());
-        assert!(render(&scene, &settings, &looks, &BTreeSet::new(), [usize::MAX, 2]).is_err());
+        assert!(
+            render(
+                &scene,
+                &settings,
+                &looks,
+                &BTreeSet::new(),
+                super::super::RenderArea::full([usize::MAX, 2])
+            )
+            .is_err()
+        );
     }
 }

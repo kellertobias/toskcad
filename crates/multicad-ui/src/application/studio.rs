@@ -20,14 +20,32 @@ mod raster;
 mod tests;
 mod tools;
 
-const PREVIEW: [usize; 2] = [800, 450];
-const INTERACTIVE: [usize; 2] = [384, 216];
+const PREVIEW_PIXELS: usize = 800 * 450;
+const INTERACTIVE_PIXELS: usize = 384 * 216;
 const STILL: [usize; 2] = [1920, 1080];
 type Looks = BTreeMap<EntityId, Appearance>;
 
+/// The camera frame is centered in the image. Only the preview has pixels outside it.
+#[derive(Clone, Copy, PartialEq)]
+struct RenderArea {
+    size: [usize; 2],
+    frame: [f64; 2],
+    interactive: bool,
+}
+
+impl RenderArea {
+    fn full(size: [usize; 2]) -> Self {
+        Self {
+            size,
+            frame: size.map(|n| n as f64),
+            interactive: false,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct Frame {
-    interactive: bool,
+    area: RenderArea,
     stamp: SceneStamp,
     config: RenderScene,
     draft: Option<(EntityId, Appearance)>,
@@ -174,14 +192,19 @@ impl Studio {
         {
             self.settling = Some(now + std::time::Duration::from_millis(125));
         }
-        let interactive = self.settling.is_some_and(|t| t > now)
-            && !self.request_png
-            && !self.work.as_ref().is_some_and(|w| w.export);
+        let exporting = self.request_png || self.work.as_ref().is_some_and(|job| job.export);
+        let interactive = self.settling.is_some_and(|t| t > now) && !exporting;
         if interactive {
             ctx.request_repaint_after(std::time::Duration::from_millis(45));
         }
+        // A resize invalidates the preview, never a pending save of the same scene.
+        let area = if exporting {
+            RenderArea::full(STILL)
+        } else {
+            RenderArea::preview(self.rect.ok_or("Missing Render viewport")?, interactive)
+        };
         let key = Frame {
-            interactive,
+            area,
             stamp: scene.stamp(),
             config: self.config.clone(),
             draft: self.draft.clone(),
@@ -196,7 +219,7 @@ impl Studio {
                         return image.map(Some);
                     }
                     if job.key == key
-                        || (interactive && job.key.interactive && job.key.stamp == key.stamp)
+                        || (interactive && job.key.area == area && job.key.stamp == key.stamp)
                     {
                         ctx.request_repaint();
                         let image = image?;
@@ -262,19 +285,7 @@ impl Studio {
         std::thread::Builder::new()
             .name("Render frame".into())
             .spawn(move || {
-                let result = raster::render(
-                    &source,
-                    &config,
-                    &looks,
-                    &overrides,
-                    if export {
-                        STILL
-                    } else if interactive {
-                        INTERACTIVE
-                    } else {
-                        PREVIEW
-                    },
-                );
+                let result = raster::render(&source, &config, &looks, &overrides, area);
                 let _ = sender.send(result);
                 repaint.request_repaint();
             })
@@ -352,6 +363,18 @@ impl Studio {
         session: &mut Session,
         scene: Option<&Scene>,
     ) -> Result<(), String> {
+        let placement_hint = match self.pick {
+            Pick::Target => Some("Click a surface to aim the camera."),
+            Pick::Eye => Some("Click a surface to place the camera in front of it."),
+            Pick::Light => Some("Click a point in the preview."),
+            Pick::Part => None,
+        };
+        if let Some(hint) = placement_hint {
+            ui.label(text(hint));
+            if ui.button(text("Cancel placement")).clicked() {
+                self.pick = Pick::Part;
+            }
+        }
         self.saved_views(ui, session)?;
         ui.separator();
         match self.panel {
@@ -413,7 +436,11 @@ impl Studio {
                 .show(ui, |ui| {
                     crate::theme::sidebar_buttons(ui);
                     controls::inspector_layout(ui);
-                    controls::sidebar_heading(ui, text("Render scene"), |_| {});
+                    controls::sidebar_heading(ui, text("Render scene"), |ui| {
+                        if self.work.is_some() {
+                            ui.spinner();
+                        }
+                    });
                     ui.separator();
                     let busy = self.work.as_ref().is_some_and(|w| w.export) || self.request_png;
                     if controls::inspector_action(
@@ -459,6 +486,10 @@ impl Studio {
             return Ok(None);
         };
         let doc = project.session.document();
+        if !ui.available_rect_before_wrap().is_positive() {
+            self.rect = None;
+            return Ok(None);
+        }
         self.canvas(ui, &scene, doc)?;
         self.render(ui.ctx(), &scene, doc)
     }
@@ -472,7 +503,8 @@ impl Application {
         self.mode == Mode::Render
             && s.work.is_none()
             && s.shown.as_ref().is_some_and(|f| {
-                !f.interactive
+                s.rect
+                    .is_some_and(|rect| f.area == RenderArea::preview(rect, false))
                     && f.stamp.revision == p.session.revision()
                     && f.config == s.config
                     && f.draft == s.draft

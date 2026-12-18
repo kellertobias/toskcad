@@ -227,7 +227,14 @@ fn studio_preview_settles_and_optical_settings_change_pixels() {
     let scene = super::super::render::current_source(p).unwrap();
     let mut settings = p.studio.config.clone();
     let image = |settings: &RenderScene| {
-        raster::render(scene, settings, &Looks::new(), &BTreeSet::new(), [160, 90]).unwrap()
+        raster::render(
+            scene,
+            settings,
+            &Looks::new(),
+            &BTreeSet::new(),
+            RenderArea::full([160, 90]),
+        )
+        .unwrap()
     };
     let solid = image(&settings);
     settings.studio.background = model::RenderBackground::Studio {
@@ -261,7 +268,7 @@ fn studio_preview_settles_and_optical_settings_change_pixels() {
                 .studio
                 .shown
                 .as_ref()
-                .is_some_and(|f| f.interactive)
+                .is_some_and(|f| f.area.interactive)
         },
     );
     assert!(!h.app.render_ready());
@@ -272,6 +279,87 @@ fn studio_preview_settles_and_optical_settings_change_pixels() {
     assert!(h.app.render_ready());
     assert_eq!(
         h.app.current().studio.texture.as_ref().unwrap().size(),
-        PREVIEW
+        RenderArea::preview(h.app.current().studio.rect.unwrap(), false).size
     );
+}
+
+#[test]
+fn preview_keeps_the_saved_composition_and_gradient_in_both_lenses() {
+    let (session, _) = block();
+    let h = Harness::new(session.document().clone());
+    let scene = super::super::render::current_source(h.app.current()).unwrap();
+    let mut scene_config = RenderScene::default();
+    scene_config.studio.background = model::RenderBackground::Gradient {
+        bottom_rgb: [40, 95, 115],
+    };
+    for projection in [
+        Projection::Perspective { fov_deg: 45. },
+        Projection::Orthographic { height_mm: 115. },
+    ] {
+        scene_config.camera = RenderCamera {
+            eye_mm: [45., -150., 32.5],
+            target_mm: [45., 40., 32.5],
+            projection,
+        };
+        let draw = |area| {
+            raster::render(scene, &scene_config, &Looks::new(), &BTreeSet::new(), area).unwrap()
+        };
+        let still = draw(RenderArea::full([160, 90]));
+        let wide = draw(RenderArea {
+            size: [230, 150],
+            frame: [160., 90.],
+            interactive: false,
+        });
+        assert_ne!(still[(0, 0)], still[(0, 89)]);
+        assert_ne!(still[(0, 45)], still[(80, 45)]);
+        for y in 0..90 {
+            for x in 0..160 {
+                assert_eq!(
+                    still[(x, y)],
+                    wide[(x + 35, y + 30)],
+                    "pixel {x},{y} {projection:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn picking_above_the_frame_and_resizing_use_the_same_camera() {
+    let (session, _) = block();
+    let mut h = Harness::new(session.document().clone());
+    h.click_label("Render");
+    ready(&mut h);
+    let camera = RenderCamera {
+        eye_mm: [45., -150., 32.5],
+        target_mm: [45., 40., 32.5],
+        projection: Projection::Orthographic { height_mm: 42. },
+    };
+    h.app.current_mut().studio.config.camera = camera;
+    for size in [egui::vec2(1024., 900.), egui::vec2(1760., 640.)] {
+        h.resize(size);
+        ready(&mut h);
+        let studio = &h.app.current().studio;
+        assert_eq!(camera, studio.config.camera);
+        let pane = studio.rect.unwrap();
+        let frame = canvas::camera_frame(pane);
+        assert!(pane.shrink(5.).contains_rect(frame));
+        assert!((frame.aspect_ratio() - 16. / 9.).abs() < 0.0001);
+        let area = studio.shown.as_ref().unwrap().area;
+        assert!(area.size[0] * area.size[1] <= PREVIEW_PIXELS);
+        for (i, length) in [pane.width(), pane.height()].into_iter().enumerate() {
+            let displayed = area.size[i] as f64 * f64::from(frame.height()) / area.frame[1];
+            assert!(displayed + 0.001 >= f64::from(length));
+        }
+        let click = frame.center() - egui::vec2(0., frame.height() * 0.54);
+        assert!(pane.contains(click) && !frame.contains(click));
+        h.app.current_mut().studio.pick = Pick::Target;
+        h.click_at(click);
+        let [x, y, z] = h.app.current().studio.config.camera.target_mm;
+        assert!(
+            (x - 45.).abs() < 0.01 && y.abs() < 0.01 && (z - 55.18).abs() < 0.01,
+            "{x} {y} {z}"
+        );
+        h.app.current_mut().studio.config.camera = camera;
+    }
 }

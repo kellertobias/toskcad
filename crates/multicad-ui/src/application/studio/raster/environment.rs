@@ -151,6 +151,7 @@ impl Canvas {
         meshes: &[Mesh<'_>],
         overrides: &BTreeSet<EntityId>,
         interactive: bool,
+        frame_height: f64,
     ) {
         let [width, height] = self.size;
         let floor = match config.studio.background {
@@ -159,7 +160,8 @@ impl Canvas {
                 let top = linear(config.background_rgb);
                 let bottom = linear(bottom_rgb);
                 for y in 0..height {
-                    let t = y as f64 / (height - 1).max(1) as f64;
+                    let top_row = (height as f64 - frame_height) * 0.5;
+                    let t = ((y as f64 - top_row) / (frame_height - 1.).max(1.)).clamp(0., 1.);
                     let rgb = add(mul(top, 1. - t), mul(bottom, t)).map(|v| v as f32);
                     for i in y * width..(y + 1) * width {
                         if self.faces[i] == 0 {
@@ -249,7 +251,13 @@ impl Canvas {
         }
     }
 
-    pub(super) fn defocus(&self, image: &mut [Color32], focus: RenderFocus, samples: usize) {
+    pub(super) fn defocus(
+        &self,
+        image: &mut [Color32],
+        focus: RenderFocus,
+        samples: usize,
+        frame_width: f64,
+    ) {
         // Thin-lens circle of confusion in output pixels. Gather a fixed disk
         // of taps and avoid bleeding foreground silhouettes into the far field.
         let width = self.size[0] / samples;
@@ -271,8 +279,7 @@ impl Canvas {
         for (i, pixel) in image.iter_mut().enumerate() {
             let (x, y) = (i % width, i / width);
             let z = depth(x, y);
-            let radius =
-                (scale * (1. / z - 1. / focus.distance_mm).abs()).min(width as f64 * 0.025);
+            let radius = (scale * (1. / z - 1. / focus.distance_mm).abs()).min(frame_width * 0.025);
             if radius < 0.55 {
                 continue;
             }
