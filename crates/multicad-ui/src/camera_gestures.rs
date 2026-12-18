@@ -1,6 +1,6 @@
 //! Viewport-only navigation. Raw event provenance distinguishes a precise
 //! trackpad from a notched wheel; never also apply egui's derived smooth/zoom delta.
-use crate::camera::Camera;
+use crate::camera::{Camera, OrbitAnchor};
 use crate::viewport::{PickFilter, PickOptions, Scene, SectionPlane};
 use eframe::egui::{self, Event, MouseWheelUnit, Pos2, Vec2};
 
@@ -29,15 +29,24 @@ pub(crate) fn is_twist(event: &Event) -> bool {
 
 #[cfg(test)]
 pub(crate) fn navigate(ui: &egui::Ui, response: &egui::Response, camera: &mut Camera) {
-    navigate_with_plane(ui, response, camera, false, None);
+    navigate_view(ui, response, camera, Navigation::Orbit, None);
 }
-pub(crate) fn navigate_with_plane(
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Navigation {
+    Planar,
+    Orbit,
+    Model,
+}
+
+pub(crate) fn navigate_view(
     ui: &egui::Ui,
     response: &egui::Response,
     camera: &mut Camera,
-    planar: bool,
-    zoom_source: Option<(&Scene, Option<SectionPlane>)>,
+    navigation: Navigation,
+    surface: Option<(&Scene, Option<SectionPlane>)>,
 ) {
+    let planar = navigation == Navigation::Planar;
     let frame = ui.ctx().cumulative_frame_nr();
     let already_applied = ui.ctx().data_mut(|data| {
         let key = response.id.with("camera-input-frame");
@@ -69,7 +78,52 @@ pub(crate) fn navigate_with_plane(
         }
         native.active && ownership.accepted
     });
-    if eligible && response.dragged_by(egui::PointerButton::Secondary) {
+    let rect = response.rect;
+    let pick = |view: Camera, pointer| {
+        let (scene, section) = surface?;
+        scene
+            .pick_screen_with(
+                view,
+                rect,
+                pointer,
+                PickOptions {
+                    filter: PickFilter::Faces,
+                    include_hidden: false,
+                    section,
+                },
+            )
+            .map(|hit| hit.point_mm)
+    };
+    let secondary = egui::PointerButton::Secondary;
+    if eligible && navigation == Navigation::Model {
+        let key = response.id.with("orbit-anchor");
+        // Resolve the press before the pointer crosses the drag threshold.
+        // Leave the camera untouched until egui distinguishes a drag from a click.
+        if response.is_pointer_button_down_on() && ui.input(|i| i.pointer.button_pressed(secondary))
+        {
+            let press = ui.input(|i| i.pointer.press_origin());
+            let point = press.and_then(|pos| pick(*camera, pos)).unwrap_or([0.; 3]);
+            ui.data_mut(|data| data.insert_temp(key, OrbitAnchor::new(*camera, point)));
+        }
+        if response.dragged_by(secondary)
+            && let Some(anchor) = ui.data(|data| data.get_temp::<OrbitAnchor>(key))
+        {
+            let delta = if response.drag_started() {
+                ui.input(|i| {
+                    i.pointer
+                        .interact_pos()
+                        .zip(i.pointer.press_origin())
+                        .map_or(Vec2::ZERO, |(pos, start)| pos - start)
+                })
+            } else {
+                ui.input(|i| i.pointer.delta())
+            };
+            anchor.orbit(camera, delta);
+        }
+        if ui.input(|i| i.pointer.button_released(secondary)) {
+            ui.data_mut(|data| data.remove::<OrbitAnchor>(key));
+        }
+    } else if eligible && response.dragged_by(secondary) {
         let delta = ui.input(|input| input.pointer.delta());
         if planar {
             camera.pan(delta);
@@ -93,29 +147,14 @@ pub(crate) fn navigate_with_plane(
         ui.input(|input| {
             apply_events_with_plane(camera, &input.events, native.active, planar, macos);
         });
-        if camera.scale != scale
-            && let Some((scene, section)) = zoom_source
-        {
+        if camera.scale != scale {
             let before = Camera { scale, ..*camera };
-            let rect = response.rect;
-            let pick = |pointer| {
-                scene.pick_screen_with(
-                    before,
-                    rect,
-                    pointer,
-                    PickOptions {
-                        filter: PickFilter::Faces,
-                        include_hidden: false,
-                        section,
-                    },
-                )
-            };
-            if let Some(hit) = response
+            if let Some(point) = response
                 .hover_pos()
-                .and_then(pick)
-                .or_else(|| pick(rect.center()))
+                .and_then(|pos| pick(before, pos))
+                .or_else(|| pick(before, rect.center()))
             {
-                camera.retain_zoom_anchor(hit.point_mm, scale);
+                camera.retain_zoom_anchor(point, scale);
             }
         }
     }

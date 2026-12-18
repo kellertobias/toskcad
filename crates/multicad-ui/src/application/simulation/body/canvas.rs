@@ -96,7 +96,13 @@ impl Canvas {
                 .and_then(|ray| view.pick_display_leaf(ray, None))
         };
         let before = self.camera;
-        camera_gestures::navigate_with_plane(ui, &response, &mut self.camera, false, None);
+        camera_gestures::navigate_view(
+            ui,
+            &response,
+            &mut self.camera,
+            camera_gestures::Navigation::Orbit,
+            None,
+        );
         // Presentation scenes intentionally reject Model's semantic picks.
         // Anchor zoom to the front-most displayed occurrence instead.
         if self.camera.scale != before.scale

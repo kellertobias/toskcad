@@ -118,6 +118,102 @@ fn drag_camera(h: &mut Harness, button: egui::PointerButton, path: &[egui::Pos2]
     h.frame(vec![]);
 }
 
+fn assert_orbit_pivot(before: Camera, after: Camera, rect: egui::Rect, point: [f32; 3]) {
+    assert_ne!(before.basis(), after.basis());
+    assert_eq!(before.scale, after.scale);
+    let start = before.project(point, rect);
+    let end = after.project(point, rect);
+    for (a, b) in start.into_iter().zip(end) {
+        assert!(
+            (a - b).abs() < 0.01,
+            "pivot {point:?} moved from {start:?} to {end:?}"
+        );
+    }
+}
+
+#[test]
+fn right_drag_locks_the_pressed_surface_then_a_miss_uses_the_world_origin() {
+    for perspective in [false, true] {
+        let (document, [near, far]) = stock_parts();
+        let mut h = Harness::new(document);
+        let view = h.app.current().sketch.viewport_panes_for_tests()[0];
+        h.click_at(in_pane(view, [15., 10., 10.]));
+        assert_eq!(h.app.current().sketch.selected_solid(), Some(near));
+        let before = Camera {
+            perspective,
+            roll: 0.34,
+            scale: 3.,
+            target: [45., 25., 4.],
+            ..Camera::model_home()
+        };
+        h.app.current_mut().sketch.camera = before;
+        h.frame(vec![]);
+        let rect = h.app.current().sketch.viewport_rect.unwrap();
+        let point = [88., 49., 10.];
+        let start = in_pane((before, rect), point);
+        let scene = h.app.current().scene.visible().unwrap();
+        let hit = scene
+            .pick_screen(before, rect, start, PickFilter::Faces, false)
+            .unwrap();
+        assert_eq!(hit.instance, far);
+        let empty = rect.left_top() + egui::vec2(60., 80.);
+        let other = in_pane((before, rect), [15., 10., 10.]);
+        drag_camera(
+            &mut h,
+            egui::PointerButton::Secondary,
+            &[start, other, empty, start + egui::vec2(45., 16.)],
+        );
+        let after = h.app.current().sketch.camera;
+        assert_orbit_pivot(before, after, rect, point);
+        assert!(
+            h.app
+                .current()
+                .scene
+                .visible()
+                .unwrap()
+                .pick_screen(after, rect, empty, PickFilter::Faces, false)
+                .is_none()
+        );
+        drag_camera(
+            &mut h,
+            egui::PointerButton::Secondary,
+            &[empty, start, empty + egui::vec2(37., 20.)],
+        );
+        assert_orbit_pivot(after, h.app.current().sketch.camera, rect, [0.; 3]);
+        assert_eq!(h.app.current().sketch.selected_solid(), Some(near));
+        assert_eq!(h.revision(), 0);
+    }
+}
+
+#[test]
+fn right_press_over_overlapping_parts_preserves_framing_and_orbits_the_front_face() {
+    let (document, _) = stock_parts();
+    let mut h = Harness::new(document);
+    let mut before = Camera {
+        scale: 5.,
+        target: [56., 29., 1.],
+        ..Camera::default()
+    };
+    before.look_from([72., 39., 0.]);
+    h.app.current_mut().sketch.camera = before;
+    h.frame(vec![]);
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    let front = [102., 55., 6.];
+    let start = in_pane((before, rect), front);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    h.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    assert_eq!(h.app.current().sketch.camera, before);
+    let end = start + egui::vec2(62., -30.);
+    h.frame(vec![egui::Event::PointerMoved(end)]);
+    assert_orbit_pivot(before, h.app.current().sketch.camera, rect, front);
+    h.frame(vec![button(end, false)]);
+}
+
 fn wait_scene(h: &mut Harness, revision: u64) {
     h.until("the current native model", |app| {
         let project = app.current();

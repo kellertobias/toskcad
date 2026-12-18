@@ -181,11 +181,11 @@ fn closeup_camera(
                     egui::Id::new("closeup-wheel"),
                     egui::Sense::click_and_drag(),
                 );
-                crate::camera_gestures::navigate_with_plane(
+                crate::camera_gestures::navigate_view(
                     ui,
                     &response,
                     &mut camera,
-                    false,
+                    crate::camera_gestures::Navigation::Model,
                     Some((scene, section)),
                 );
             },

@@ -16,6 +16,38 @@ pub struct Camera {
     /// on exact quarter turns in `[0, 2π)`.
     pub roll: f32,
 }
+/// Keep the same world point at the same camera-space coordinates for a drag.
+/// Retaining depth as well as screen position also preserves perspective framing.
+#[derive(Clone, Copy)]
+pub(crate) struct OrbitAnchor {
+    point: [f64; 3],
+    offset: [f64; 3],
+}
+
+impl OrbitAnchor {
+    pub fn new(camera: Camera, point: [f64; 3]) -> Self {
+        let offset = camera.basis().map(|axis| {
+            (0..3)
+                .map(|i| f64::from(axis[i]) * (f64::from(camera.target[i]) - point[i]))
+                .sum()
+        });
+        Self { point, offset }
+    }
+
+    pub fn orbit(self, camera: &mut Camera, delta: Vec2) {
+        if delta == Vec2::ZERO {
+            return;
+        }
+        camera.orbit(delta);
+        let basis = camera.basis();
+        camera.target = std::array::from_fn(|i| {
+            (self.point[i]
+                + (0..3)
+                    .map(|j| f64::from(basis[j][i]) * self.offset[j])
+                    .sum::<f64>()) as f32
+        });
+    }
+}
 impl Default for Camera {
     fn default() -> Self {
         Self {

@@ -245,11 +245,11 @@ impl Preview {
             if response.dragged_by(egui::PointerButton::Primary) {
                 self.camera.orbit(ui.input(|input| input.pointer.delta()));
             }
-            crate::camera_gestures::navigate_with_plane(
+            crate::camera_gestures::navigate_view(
                 ui,
                 response,
                 &mut self.camera,
-                false,
+                crate::camera_gestures::Navigation::Orbit,
                 None,
             );
             self.rect = Some(rect);
