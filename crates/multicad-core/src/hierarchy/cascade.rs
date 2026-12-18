@@ -174,7 +174,11 @@ pub(super) fn closure(
                 }
                 EntityData::Feature { .. } => hard(entity).any(|link| consumes(&link)),
                 EntityData::Instance { component, .. } => removed.contains(component),
-                EntityData::Sketch { plane, .. } => removed.contains(plane),
+                EntityData::Sketch { plane, .. } => {
+                    removed.contains(plane)
+                        || crate::model::spatial::workplane_owner(&entity.data)
+                            .is_some_and(|owner| removed.contains(&owner))
+                }
                 EntityData::Extension { .. } if is_extrude_group(entity) => {
                     hard(entity).any(|link| consumes(&link))
                 }

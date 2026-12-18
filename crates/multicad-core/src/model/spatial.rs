@@ -7,7 +7,8 @@ use super::{
 };
 use crate::{
     commands::{Actor, CommandError, Prepared, Request, Session},
-    document::{Definition, Document, DocumentError, Entity, EntityData, EntityId, Mutation},
+    document::{Definition, Document, DocumentError, Entity, EntityData, EntityId, Link, Mutation},
+    sketch::{self, CreationPlane, Frame, NewSketch, PlaneOptions},
 };
 use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,7 @@ use std::collections::BTreeSet;
 
 pub const KIND: &str = "model.spatial_sketch";
 pub const CAPABILITY: &str = "model.spatial_sketch.1";
+const WORKPLANE_ROLE: &str = "sketch.spatial_workplane";
 pub type Point = [f64; 3];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -175,15 +177,12 @@ pub fn read(document: &Document, id: EntityId) -> Result<Sketch, DocumentError> 
     Ok(sketch)
 }
 
-/// Replacing an existing sketch retains the entity, order and curve identities.
-pub fn prepare(
-    session: &Session,
-    expected_revision: u64,
-    actor: Actor,
+fn path_edit(
+    document: &Document,
     id: EntityId,
     name: String,
     sketch: &Sketch,
-) -> Result<Prepared, CommandError> {
+) -> Result<Mutation, DocumentError> {
     sketch.validate()?;
     let data = EntityData::Extension {
         definition: Definition {
@@ -193,13 +192,35 @@ pub fn prepare(
         },
         inputs: vec![],
     };
-    let mut entity = Entity::new(name, data);
-    entity.id = id;
-    let (label, edit) = if session.document().get(id).is_some() {
-        read(session.document(), id)?;
-        ("Edit 3D sketch", Mutation::Replace(entity))
+    if let Some(existing) = document.get(id) {
+        read(document, id)?;
+        Ok(Mutation::Replace(Entity {
+            id,
+            name,
+            description: existing.description.clone(),
+            data,
+        }))
     } else {
-        ("Create 3D sketch", Mutation::Insert(entity))
+        let mut entity = Entity::new(name, data);
+        entity.id = id;
+        Ok(Mutation::Insert(entity))
+    }
+}
+
+/// Replacing an existing sketch retains the entity, order and curve identities.
+pub fn prepare(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    id: EntityId,
+    name: String,
+    sketch: &Sketch,
+) -> Result<Prepared, CommandError> {
+    let edit = path_edit(session.document(), id, name, sketch)?;
+    let label = if matches!(edit, Mutation::Replace(_)) {
+        "Edit 3D sketch"
+    } else {
+        "Create 3D sketch"
     };
     session.prepare_scoped(Request {
         expected_revision,
@@ -209,9 +230,174 @@ pub fn prepare(
     })
 }
 
+/// The owning 3D path of a planar sketch, independent of display names and grouping.
+pub fn workplane_owner(data: &EntityData) -> Option<EntityId> {
+    let EntityData::Sketch { inputs, .. } = data else {
+        return None;
+    };
+    inputs
+        .iter()
+        .find(|link| link.role == WORKPLANE_ROLE && link.geometry.is_none())
+        .map(|link| link.target)
+}
+
+/// Prepare a path and an editable planar profile together. The workplane stays
+/// fixed in model coordinates when the path's grips are edited later.
+pub fn prepare_workplane(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    id: EntityId,
+    name: String,
+    path: &Sketch,
+    frame: Frame,
+) -> Result<NewSketch, CommandError> {
+    let document = session.document();
+    let names: BTreeSet<_> = document
+        .entities()
+        .filter(|entity| workplane_owner(&entity.data) == Some(id))
+        .map(|entity| entity.name.as_str())
+        .collect();
+    let profile = (1..)
+        .map(|number| format!("{name} · Workplane {number}"))
+        .find(|candidate| !names.contains(candidate.as_str()))
+        .expect("an unused workplane name");
+    sketch::prepare_new_with_inputs(
+        session,
+        Request {
+            expected_revision,
+            actor,
+            label: "Add 3D sketch workplane".into(),
+            edits: vec![path_edit(document, id, name, path)?],
+        },
+        &profile,
+        CreationPlane::Fixed(frame),
+        PlaneOptions::default(),
+        vec![Link::new(id, WORKPLANE_ROLE)],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        commands::Channel, constraint_sketch::source::Source, hierarchy, project_file,
+        sketch::Datum,
+    };
+
+    #[test]
+    fn workplane_and_path_share_one_undo_and_reject_invalid_frames() {
+        let before = Document::new("Workplanes").unwrap();
+        let mut session = Session::new(before.clone()).unwrap();
+        let actor = Actor::local(Channel::Ui);
+        let id = EntityId::new();
+        let path = Sketch {
+            start: [7., 8., 9.],
+            segments: vec![Segment::new(None, [20., 25., 30.])],
+        };
+        let frame = Frame {
+            origin: path.end(),
+            ..Datum::Xz.frame()
+        };
+        let create =
+            |frame| prepare_workplane(&session, 0, actor.clone(), id, "Path".into(), &path, frame);
+        assert!(
+            create(Frame {
+                n: [0.; 3],
+                ..frame
+            })
+            .is_err()
+        );
+        assert_eq!(session.document(), &before);
+        let profile = create(frame).unwrap();
+        session.commit(profile.prepared).unwrap();
+        assert_eq!(read(session.document(), id).unwrap(), path);
+        assert_eq!(
+            Source::read(session.document(), profile.sketch).unwrap().1,
+            frame
+        );
+        session.undo(1, actor.clone()).unwrap();
+        assert_eq!(session.document(), &before);
+        session.redo(2, actor).unwrap();
+        assert_eq!(
+            workplane_owner(&session.document().get(profile.sketch).unwrap().data),
+            Some(id)
+        );
+    }
+
+    #[test]
+    fn workplane_owner_survives_profile_edits_path_updates_and_save_reopen() {
+        let mut session = Session::new(Document::new("Path and profiles").unwrap()).unwrap();
+        let actor = Actor::local(Channel::Ui);
+        let id = EntityId::new();
+        let mut path = Sketch {
+            start: [0.; 3],
+            segments: vec![Segment::new(None, [1., 2., 3.])],
+        };
+        let first = prepare_workplane(
+            &session,
+            0,
+            actor.clone(),
+            id,
+            "Path".into(),
+            &path,
+            Datum::Xy.frame(),
+        )
+        .unwrap();
+        session.commit(first.prepared).unwrap();
+        let mut source = Source::read(session.document(), first.sketch).unwrap().0;
+        source.add_rectangle([1., 2.], [6., 8.]).unwrap();
+        session
+            .apply(Request {
+                expected_revision: 1,
+                actor: actor.clone(),
+                label: "Draw rectangle".into(),
+                edits: source.replace(session.document(), first.sketch).unwrap(),
+            })
+            .unwrap();
+        path.segments[0].end = [5., 6., 7.];
+        let second = prepare_workplane(
+            &session,
+            2,
+            actor,
+            id,
+            "Renamed".into(),
+            &path,
+            Datum::Yz.frame(),
+        )
+        .unwrap();
+        session.commit(second.prepared).unwrap();
+
+        let file = project_file::ProjectFile::new(session.document().clone()).unwrap();
+        let mut bytes = vec![];
+        project_file::write(&file, &mut bytes, Default::default()).unwrap();
+        let doc = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        assert_eq!(read(&doc, id).unwrap(), path);
+        assert_eq!(Source::read(&doc, first.sketch).unwrap().0, source);
+        for profile in [first.sketch, second.sketch] {
+            assert_eq!(workplane_owner(&doc.get(profile).unwrap().data), Some(id));
+        }
+        let reopened = Session::new(doc).unwrap();
+        let plan = hierarchy::deletion_plan(&reopened, id).unwrap();
+        assert_eq!(
+            plan.removed,
+            BTreeSet::from([id, first.sketch, second.sketch])
+        );
+        assert!(
+            !hierarchy::deletion_plan(&reopened, first.sketch)
+                .unwrap()
+                .removed
+                .contains(&id)
+        );
+    }
+
     #[test]
     fn arc_orientation_and_identity_survive_a_change_of_plane() {
         let arc = Segment::new(Some([0., 0., 1.]), [0., -1., 0.]);

@@ -363,6 +363,31 @@ pub fn prepare_new(
     plane: CreationPlane<'_>,
     options: PlaneOptions,
 ) -> Result<NewSketch, CommandError> {
+    prepare_new_with_inputs(
+        session,
+        Request {
+            expected_revision,
+            actor,
+            label: "New sketch".into(),
+            edits: vec![],
+        },
+        name,
+        plane,
+        options,
+        vec![],
+    )
+}
+
+/// Include supporting source edits and their links in the sketch's single undo step.
+pub(crate) fn prepare_new_with_inputs(
+    session: &Session,
+    mut request: Request,
+    name: &str,
+    plane: CreationPlane<'_>,
+    options: PlaneOptions,
+    mut inputs: Vec<Link>,
+) -> Result<NewSketch, CommandError> {
+    let expected_revision = request.expected_revision;
     if session.revision() != expected_revision {
         return Err(command_error(
             ErrorCode::StaleRevision,
@@ -372,8 +397,7 @@ pub fn prepare_new(
     options
         .validate()
         .map_err(|e| command_error(ErrorCode::InvalidRequest, e.to_string()))?;
-    let mut edits = vec![];
-    let mut inputs = vec![];
+    let edits = &mut request.edits;
     let (plane_id, fallback_u, frame) = match plane {
         CreationPlane::Datum(datum) => {
             let frame = options.apply(datum.frame())?;
@@ -502,12 +526,7 @@ pub fn prepare_new(
     );
     let sketch_id = sketch.id;
     edits.push(Mutation::Insert(sketch));
-    let prepared = session.prepare_scoped(Request {
-        expected_revision,
-        actor,
-        label: "New sketch".into(),
-        edits,
-    })?;
+    let prepared = session.prepare_scoped(request)?;
     Ok(NewSketch {
         prepared,
         sketch: sketch_id,
