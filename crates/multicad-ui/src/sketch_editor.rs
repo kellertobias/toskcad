@@ -2182,9 +2182,6 @@ impl SketchEditor {
             .filter(|&part| model::member_feature(document, part).is_some())
             .collect();
         if !members.is_empty() && panels.len() < 2 {
-            if members.len() == 1 {
-                return Err("Select at least two placed members to start a joint".into());
-            }
             let wood = members
                 .iter()
                 .all(|&part| crate::modeling::is_batten_part(document, part));

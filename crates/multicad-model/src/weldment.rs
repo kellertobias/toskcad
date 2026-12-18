@@ -265,7 +265,17 @@ pub(crate) fn joints_with_slots(
                 "The connected Part is no longer a weldment member",
             )
         })?;
-        let partner_member = other(feature)?;
+        // End cuts are built before this part's Move/rotate features.
+        // Express both members in that same local frame, including roll.
+        let own = model::member_feature(document, part)
+            .ok_or_else(|| error(Some(id), "Missing joint member"))?;
+        let local = model::panel_pose_after(document, parameters, part, own)
+            .and_then(|pose| pose.inverse())
+            .map_err(e)?;
+        let relative = model::panel_pose_after(document, parameters, partner, feature)
+            .and_then(|pose| pose.then(local))
+            .map_err(e)?;
+        let partner_member = other(feature)?.transformed(relative);
         if member.section.is_item_line_8_40x40() || partner_member.section.is_item_line_8_40x40() {
             return Err(error(
                 Some(id),
@@ -1737,14 +1747,18 @@ impl Model {
             };
             let member =
                 model::resolve_member(document, &parameters, &source, *segment).map_err(e)?;
+            // The final solid already includes rigid placements. Keep legacy
+            // measurement for unrelated members with non-rigid edits.
+            let pose = model::panel_pose_after(document, &parameters, part, id).unwrap_or_default();
+            let placed = member.clone().transformed(pose);
             let b = solid
-                .transformed(into_member(&member.frame, member.path.start))
+                .transformed(into_member(&placed.frame, placed.path.start))
                 .map_err(|e| error(Some(id), e))?
                 .bounds()
                 .map_err(|e| error(Some(id), e))?;
             let length = b.max[2] - b.min[2];
             let snapshot = self.snapshot();
-            let (joints, slots) =
+            let (joints, mut slots) =
                 joints_with_slots(document, &parameters, part, &member, &mut |feature| {
                     let e = |e: DocumentError| error(Some(feature), e);
                     let other = model::read_member(document, feature).map_err(e)?;
@@ -1753,6 +1767,11 @@ impl Model {
                     })?;
                     model::resolve_member(document, &parameters, &other, *segment).map_err(e)
                 })?;
+            for (_, hole) in &mut slots {
+                hole.corner = pose.point(hole.corner);
+                hole.u = pose.vector(hole.u);
+                hole.v = pose.vector(hole.v);
+            }
             let mut ends = [EndRecord::square(), EndRecord::square()];
             for j in &joints {
                 ends[usize::from(j.treatment.end == model::MemberEnd::End)] = EndRecord {
@@ -1823,8 +1842,8 @@ impl Model {
                 measured_section_mm: measured,
                 rotation_deg: member.rotation_rad.to_degrees(),
                 anchor: source.anchor,
-                frame: member.frame,
-                path_start: member.path.start,
+                frame: placed.frame,
+                path_start: placed.path.start,
                 volume_mm3,
                 mass_kg,
                 fits_stock: length <= section.stock_length_mm + TOLERANCE_MM,

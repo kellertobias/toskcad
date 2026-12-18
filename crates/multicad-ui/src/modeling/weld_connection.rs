@@ -65,9 +65,12 @@ fn resolved_member(session: &Session, part: EntityId) -> Result<Option<ResolvedM
         MemberPath::SketchLine { .. } => Ok(None),
     }
     .map_err(|error| error.to_string())?;
-    path.map(|path| model::resolve_member(document, parameters, &member, path))
-        .transpose()
-        .map_err(|error| error.to_string())
+    path.map(|path| {
+        let pose = model::panel_pose_after(document, parameters, part, feature)?;
+        model::resolve_member(document, parameters, &member, path).map(|m| m.transformed(pose))
+    })
+    .transpose()
+    .map_err(|error| error.to_string())
 }
 
 fn member_parts(document: &Document) -> Vec<(EntityId, String)> {
@@ -214,6 +217,7 @@ impl ConnectionPanel {
     ) -> Self {
         let members = match selected.as_slice() {
             [a, b] => [Some(*a), Some(*b)],
+            [a] => [Some(*a), None],
             [] => {
                 let parts = member_parts(document);
                 match parts.as_slice() {
@@ -451,7 +455,8 @@ impl ConnectionPanel {
         controls::inspector_tool_label(ui, self.label());
         let parts: Vec<_> = member_parts(document)
             .into_iter()
-            .filter(|(id, _)| self.selected.is_empty() || self.selected.contains(id))
+            .filter(|(id, _)| self.selected.len() < 2 || self.selected.contains(id))
+            .filter(|(id, _)| !self.wood || is_batten_part(document, *id))
             .collect();
         let existing: Vec<_> = connection_list(document)
             .into_iter()

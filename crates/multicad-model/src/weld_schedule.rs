@@ -225,7 +225,10 @@ impl Model {
             .member_paths
             .get(&feature)
             .ok_or_else(|| error(Some(feature), "The welded member was not evaluated"))?;
-        model::resolve_member(document, parameters, &source, *segment).map_err(e)
+        let pose = model::panel_pose_after(document, parameters, part, feature).map_err(e)?;
+        model::resolve_member(document, parameters, &source, *segment)
+            .map(|m| m.transformed(pose))
+            .map_err(e)
     }
     fn solve_weld(
         &self,

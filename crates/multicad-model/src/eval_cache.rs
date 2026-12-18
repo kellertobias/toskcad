@@ -1153,6 +1153,7 @@ fn hidden_inputs(document: &Document, feature: EntityId, type_id: &str) -> Optio
     for (connection, definition) in model::member_connections(document, part).ok()? {
         inputs.push(connection);
         for member in definition.members {
+            inputs.extend(model::panel_placements(document, member));
             if member != part {
                 inputs.push(model::member_feature(document, member)?);
             }

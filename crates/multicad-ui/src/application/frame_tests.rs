@@ -3393,6 +3393,83 @@ fn click_joint_menu_option(h: &mut Harness, caption: &str) {
 }
 
 #[test]
+fn metal_joint_uses_displayed_axes_for_preview_apply_and_cut_list() {
+    let mut source = Session::new(document()).unwrap();
+    let stock = source
+        .document()
+        .entities()
+        .find(|e| e.name == "SHS 40×40×2")
+        .unwrap()
+        .id;
+    let parts = joint_members(
+        &mut source,
+        stock,
+        [
+            ("Long rail", [0., 0., 0.], [520., 0., 0.]),
+            ("Cross rail", [0., 0., 0.], [420., 0., 0.]),
+        ],
+    );
+    let open = |session: &Session, selection| {
+        let mut h = Harness::new(session.document().clone());
+        h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+        h.click_label("Metal");
+        h.app
+            .current_mut()
+            .sketch
+            .set_tree_selection_for_tests(selection);
+        h.click_label("Joint");
+        h
+    };
+    let mut parallel = open(&source, parts.into());
+    assert!(
+        parallel
+            .app
+            .invoke(Command::Preview, &[], Channel::Ui)
+            .unwrap_err()
+            .contains("parallel")
+    );
+    drop(parallel);
+    let request = model::TransformRequest::new(
+        model::BodyInput {
+            body: parts[1],
+            producer: model::member_feature(source.document(), parts[1]).unwrap(),
+        },
+        model::NumericTransform {
+            translation: [500., -20., 0.].map(model::length),
+            angle: multicad_core::constraint_sketch::Dimension::Literal {
+                value: 90.,
+                unit: "deg".into(),
+            },
+            ..Default::default()
+        },
+    );
+    let prepared = model::prepare_transform(
+        &source,
+        source.revision(),
+        Actor::local(Channel::Ui),
+        &request,
+    )
+    .unwrap();
+    source.commit(prepared.prepared).unwrap();
+    let mut h = open(&source, [parts[0]].into());
+    h.click_label("Choose a member");
+    click_joint_menu_option(&mut h, "Cross rail");
+    apply(&mut h);
+    let records = cut_list(h.app.current().session.document());
+    for (part, length) in parts.into_iter().zip([520., 420.]) {
+        let member = records.iter().find(|r| r.part == part).unwrap();
+        assert!((member.length_mm - length).abs() < 1e-5, "{member:?}");
+        assert!(
+            member
+                .ends
+                .iter()
+                .any(|e| e.kind == Some(model::ConnectionKind::Miter))
+        );
+        assert!(member.issues.is_empty(), "{:?}", member.issues);
+    }
+}
+
+#[test]
 fn metal_joint_explains_both_stock_extensions_and_blocks_preview_and_apply() {
     let mut source = Session::new(document()).unwrap();
     let stock = source

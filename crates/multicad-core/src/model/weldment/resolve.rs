@@ -784,6 +784,18 @@ pub struct ResolvedMember {
     pub extend_mm: [f64; 2],
 }
 impl ResolvedMember {
+    /// Carry the authored section orientation with the path. Reconstructing it
+    /// from the new axis alone would lose roll around that axis.
+    pub fn transformed(mut self, pose: crate::model::RigidPose) -> Self {
+        self.path.start = pose.point(self.path.start);
+        self.path.end = pose.point(self.path.end);
+        self.path.reference = self.path.reference.map(|v| pose.vector(v));
+        self.frame.axis = pose.vector(self.frame.axis);
+        self.frame.x = pose.vector(self.frame.x);
+        self.frame.y = pose.vector(self.frame.y);
+        self
+    }
+
     /// Nominal length: path length plus both extensions.
     pub fn length_mm(&self) -> f64 {
         self.path_length_mm + self.extend_mm[0] + self.extend_mm[1]

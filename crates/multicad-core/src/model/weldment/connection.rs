@@ -303,6 +303,32 @@ fn at_end(m: &ResolvedMember, p: [f64; 3], role: &str) -> Result<MemberEnd, Docu
     }
 }
 
+/// A flush corner can have its square stock end inside the mating
+/// section. Only infer the end when exactly one lies within that width.
+/// A crossing through the middle must never silently discard a long tail.
+fn corner_end(
+    m: &ResolvedMember,
+    mate: &ResolvedMember,
+    p: [f64; 3],
+    role: &str,
+) -> Result<MemberEnd, DocumentError> {
+    if let Position::At(end) = position(m, p)? {
+        return Ok(end);
+    }
+    let inside = |point| {
+        let delta = sub(point, p);
+        let across = sub(delta, scale(mate.frame.axis, dot(delta, mate.frame.axis)));
+        unit(across).is_some_and(|dir| norm(across) <= extent(mate, p, dir) + PATH_TOLERANCE_MM)
+    };
+    match (inside(m.path.start), inside(m.path.end)) {
+        (true, false) => Ok(MemberEnd::Start),
+        (false, true) => Ok(MemberEnd::End),
+        _ => Err(invalid(format!(
+            "The {role} member passes through the joint. Move its endpoint to the intersection or choose a through member."
+        ))),
+    }
+}
+
 /// A paired mitre whose full cut faces fit between each member's authored
 /// stock ends, including explicit extensions and trims.
 pub fn resolve_stock_miter(
@@ -389,7 +415,7 @@ fn meeting_point(a: &ResolvedMember, b: &ResolvedMember) -> Result<[f64; 3], Doc
     let (da, db) = (a.frame.axis, b.frame.axis);
     if norm(cross(da, db)) < 1e-9 {
         return Err(invalid(
-            "The members are parallel; connect members whose paths meet at an angle",
+            "The member axes are parallel. Rotate one member so the paths meet at an angle.",
         ));
     }
     // Closest points p = a0 + t·da, q = b0 + s·db.
@@ -403,7 +429,7 @@ fn meeting_point(a: &ResolvedMember, b: &ResolvedMember) -> Result<[f64; 3], Doc
     let gap = distance(p, q);
     if gap > PATH_TOLERANCE_MM {
         return Err(invalid(format!(
-            "The member paths do not meet; they pass {gap:.3} mm apart. Non-coplanar connections are not supported"
+            "The member paths do not meet. They pass {gap:.3} mm apart. Move the paths into the same plane or snap their ends together."
         )));
     }
     Ok(scale(add(p, q), 0.5))
@@ -472,7 +498,10 @@ pub fn resolve_connection(
     let min = MIN_CONNECTION_ANGLE_DEG;
     match kind {
         ConnectionKind::Miter => {
-            let (ea, eb) = (at_end(a, p, "first")?, at_end(b, p, "second")?);
+            let (ea, eb) = (
+                corner_end(a, b, p, "first")?,
+                corner_end(b, a, p, "second")?,
+            );
             let (ua, ub) = (away(a, ea), away(b, eb));
             let angle_deg = angle_between(ua, ub);
             if angle_deg < min {
@@ -518,7 +547,7 @@ pub fn resolve_connection(
             })
         }
         ConnectionKind::Butt => {
-            let et = at_end(a, p, "terminating")?;
+            let et = corner_end(a, b, p, "terminating")?;
             let ut = away(a, et);
             // Channel, T and I/H members run through too (CAD-444): the
             // terminating member ends on the plane of their outermost face.

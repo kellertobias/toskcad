@@ -883,6 +883,28 @@ fn refused(f: &Fixture, kind: ConnectionKind, members: [EntityId; 2]) -> String 
 }
 
 #[test]
+fn member_overlap_does_not_infer_a_corner_from_a_crossing_or_skew_paths() {
+    let mut f = fixture();
+    let members = [
+        MemberRequest::new("Long", points(f.shs, [0., 0., 0.], [500., 0., 0.])),
+        MemberRequest::new(
+            "Through",
+            points(f.shs, [250., -200., 0.], [250., 200., 0.]),
+        ),
+        MemberRequest::new("Offset", points(f.shs, [500., 0., 2.], [500., 200., 2.])),
+    ];
+    create(&mut f, &members);
+    for (other, expected) in [(1, "passes through"), (2, "2.000 mm apart")] {
+        let msg = refused(
+            &f,
+            ConnectionKind::Miter,
+            [members[0].body, members[other].body],
+        );
+        assert!(msg.contains(expected), "{msg}");
+    }
+}
+
+#[test]
 fn paired_miter_follows_the_meeting_angle_and_records_both_end_angles() {
     let mut f = fixture();
     let (sketch, pts, _) = path_sketch(
