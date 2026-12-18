@@ -2560,6 +2560,81 @@ fn ramp_grade_is_visible_before_scrolling_the_inspector() {
 }
 
 #[test]
+fn roof_inspector_previews_and_applies_every_hip_and_covering_in_one_edit() {
+    use super::ui_harness::Harness;
+    use multicad_core::{
+        document::{Entity, EntityData},
+        model,
+    };
+
+    let (session, _, _, _) = crate::architecture_view::tests::building();
+    let mut doc = session.document().clone();
+    let [base, cover] = ["Timber deck", "Slate tiles"].map(|name| {
+        let material = Entity::new(
+            name,
+            EntityData::Material {
+                density_kg_m3: None,
+                color_rgba: [48, 65, 87, 255],
+                section_hatch: None,
+            },
+        );
+        let id = material.id;
+        doc.insert(material).unwrap();
+        id
+    });
+    let mut h = Harness::with_size(doc, egui::vec2(1360., 1520.));
+    let before = h.revision();
+    for label in [
+        "Architecture",
+        "Structure",
+        "Roof",
+        "Single slope",
+        "Hip",
+        "Unassigned",
+        "Timber deck",
+        "None",
+        "Slate tiles",
+    ] {
+        h.click_label(label);
+    }
+    assert!(h.texts().iter().any(|label| label == "Covering thickness"));
+    h.until("a layered roof preview", |app| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    });
+    let p = h.app.current();
+    let preview = p
+        .sketch
+        .model_preview_scene(&p.session, &p.resources)
+        .unwrap();
+    assert_eq!(h.revision(), before);
+    h.click_label("Apply");
+    h.until("one roof edit", |app| {
+        app.current().session.revision() == before + 1
+    });
+    let doc = h.app.current().session.document();
+    let mut counts = [0; 2];
+    for roof in doc
+        .entities()
+        .filter_map(|e| model::read_roof(doc, e.id).ok())
+    {
+        assert!(preview.instances().iter().any(|i| i.id == roof.output.body));
+        assert_eq!(roof.pitch, model::angle(30.));
+        let EntityData::Part {
+            material: Some(material),
+            ..
+        } = &doc.get(roof.output.body).unwrap().data
+        else {
+            panic!("missing roof material");
+        };
+        let index = [base, cover].iter().position(|m| m == material).unwrap();
+        counts[index] += 1;
+        assert_eq!(roof.thickness, model::length([200., 20.][index]));
+    }
+    assert_eq!(counts, [4, 4]);
+}
+
+#[test]
 fn architecture_ribbon_opens_only_the_chosen_inspector() {
     let (session, _, _, _) = crate::architecture_view::tests::building();
     let source = session.document().clone();

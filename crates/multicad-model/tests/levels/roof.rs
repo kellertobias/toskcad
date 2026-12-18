@@ -175,3 +175,107 @@ fn roof_footprints_survive_pitch_drawings_reopen_and_edit() {
         assert_eq!(model::read_roof(s.document(), id).unwrap(), roof);
     }
 }
+
+#[test]
+fn pitched_roof_partitions_rectangles_and_keeps_covering_on_the_deck() {
+    use model::RoofShape::*;
+    use multicad_core::{
+        document::{Entity, EntityData},
+        parameters::BoundExpression,
+    };
+    let mut doc = Document::new("Roof assemblies").unwrap();
+    let mut material = |name: &str| {
+        let entity = Entity::new(
+            name,
+            EntityData::Material {
+                density_kg_m3: None,
+                color_rgba: [170, 180, 185, 255],
+                section_hatch: None,
+            },
+        );
+        let id = entity.id;
+        doc.insert(entity).unwrap();
+        id
+    };
+    let deck = material("Deck");
+    let metal = material("Metal");
+    doc.insert(Entity::new(
+        "deckDepth",
+        EntityData::Parameter {
+            expression: "26".into(),
+            unit: "mm".into(),
+            exposed: true,
+            inputs: vec![],
+        },
+    ))
+    .unwrap();
+    let mut s = Session::new(doc).unwrap();
+    let level = level(&mut s, "Loft", 7000.);
+    for (shape, w, h, n) in [
+        (Gable, 4000., 8000., 2),
+        (Hip, 6000., 6000., 4),
+        (Hip, 8000., 4000., 4),
+        (Hip, 4000., 8000., 4),
+    ] {
+        let roof = model::RoofDefinition {
+            output: BodyOutput {
+                body: EntityId::new(),
+            },
+            level,
+            offset: length(-100.),
+            pitch: model::angle(30.),
+            direction: model::angle(0.),
+            thickness: Dimension::Expression {
+                expression: BoundExpression::bind(s.document(), "=$deckDepth", "mm", None).unwrap(),
+            },
+            outline: vec![pt(w, h), pt(w, 0.), pt(0., 0.), pt(0., h)],
+        };
+        let build = model::RoofConstruction {
+            shape,
+            base_material: Some(deck),
+            covering: Some((length(0.8), metal)),
+        };
+        let prep = |s: &Session, r: &model::RoofDefinition| {
+            model::prepare_roof_construction(s, s.revision(), actor(), None, "House", r, &build)
+        };
+        let mut bad = roof.clone();
+        bad.outline[0] = pt(w - 100., h);
+        assert!(prep(&s, &bad).is_err());
+        bad = roof.clone();
+        bad.pitch = model::angle(0.);
+        assert!(prep(&s, &bad).is_err());
+        let plan = prep(&s, &roof).unwrap();
+        assert_eq!(plan.outputs[0].body, roof.output.body);
+        assert_eq!(plan.outputs.len(), n * 2);
+        s.commit(plan.prepared).unwrap();
+        let m = compile(&s);
+        let mut total = [0., 0.];
+        for (i, id) in plan.outputs.iter().enumerate() {
+            let shape = &m.snapshot().shapes[&id.feature];
+            let j = i % 2;
+            let source = model::read_roof(s.document(), id.feature).unwrap();
+            let part = s.document().get(id.body).unwrap();
+            assert!(
+                matches!(part.data,EntityData::Part{material:Some(mat),..} if mat==[deck,metal][j])
+            );
+            if j == 1 {
+                assert!(source.offset.expression().is_some());
+            }
+            near(shape.bounds.min[2], [6900., 6926.][j], 1e-5);
+            near(
+                shape.bounds.max[2],
+                [6926., 6926.8][j] + w.min(h) * 0.5 * 30_f64.to_radians().portable_tan(),
+                1e-5,
+            );
+            total[j] += shape.volume_mm3;
+        }
+        near(total[0], w * h * 26., 0.01);
+        near(total[1], w * h * 0.8, 0.01);
+        s.undo(s.revision(), actor()).unwrap();
+        assert!(
+            plan.outputs
+                .iter()
+                .all(|o| s.document().get(o.body).is_none())
+        );
+    }
+}

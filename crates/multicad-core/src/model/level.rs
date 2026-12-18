@@ -1392,49 +1392,61 @@ fn create(
     actor: Actor,
     label: &str,
     r: ArchitectureRequest,
+    edits: Vec<Mutation>,
+) -> Result<ModelPrepared, CommandError> {
+    create_parts(session, expected_revision, actor, label, [r], edits)
+}
+
+fn create_parts(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    label: &str,
+    parts: impl IntoIterator<Item = ArchitectureRequest>,
     mut edits: Vec<Mutation>,
 ) -> Result<ModelPrepared, CommandError> {
     revision(session, expected_revision)?;
-    for id in [r.feature, r.body] {
-        if id.is_nil() || session.document().get(id).is_some() || r.feature == r.body {
-            return Err(error("Identities must be new, distinct and non-nil"));
+    let mut outputs = Vec::new();
+    for r in parts {
+        for id in [r.feature, r.body] {
+            if id.is_nil() || session.document().get(id).is_some() || r.feature == r.body {
+                return Err(error("Identities must be new, distinct and non-nil"));
+            }
         }
+        if r.name.trim().is_empty() || r.name.len() > 1000 {
+            return Err(error("Name must contain 1–1000 bytes"));
+        }
+        let mut feature = Entity::new(
+            format!("{} feature", r.name),
+            EntityData::Feature {
+                definition: r.definition,
+                inputs: r.inputs,
+                suppressed: false,
+            },
+        );
+        feature.id = r.feature;
+        let mut body = Entity::new(
+            r.name,
+            EntityData::Part {
+                features: vec![r.feature],
+                material: r.material,
+                tags: BTreeSet::new(),
+            },
+        );
+        body.id = r.body;
+        edits.extend([Mutation::Insert(feature), Mutation::Insert(body)]);
+        outputs.push(CreatedBody {
+            feature: r.feature,
+            body: r.body,
+        });
     }
-    if r.name.trim().is_empty() || r.name.len() > 1000 {
-        return Err(error("Name must contain 1–1000 bytes"));
-    }
-    let mut feature = Entity::new(
-        format!("{} feature", r.name),
-        EntityData::Feature {
-            definition: r.definition,
-            inputs: r.inputs,
-            suppressed: false,
-        },
-    );
-    feature.id = r.feature;
-    let mut body = Entity::new(
-        r.name,
-        EntityData::Part {
-            features: vec![r.feature],
-            material: r.material,
-            tags: BTreeSet::new(),
-        },
-    );
-    body.id = r.body;
-    edits.extend([Mutation::Insert(feature), Mutation::Insert(body)]);
     let prepared = session.prepare_scoped(Request {
         expected_revision,
         actor,
         label: label.into(),
         edits,
     })?;
-    Ok(ModelPrepared {
-        prepared,
-        outputs: vec![CreatedBody {
-            feature: r.feature,
-            body: r.body,
-        }],
-    })
+    Ok(ModelPrepared { prepared, outputs })
 }
 #[allow(clippy::too_many_arguments)]
 fn edit(

@@ -5843,6 +5843,26 @@ Usage: column (pick a center and set the height or top level)	Verwendung: column
 Pick points on the active level or project plane and set the section.	Punkte auf der aktiven Ebene oder Projektebene wählen und den Querschnitt festlegen.
 Roof	Dach
 Roof outline	Dachumriss
+Roof shape	Dachform
+Single slope	Einzelne Dachfläche
+Gable	Satteldach
+Hip	Walmdach
+Choose a pitch above 0° and below 90°.	Wählen Sie eine Neigung über 0° und unter 90°.
+Draw a rectangle aligned with X and Y. The ridge follows the longer side.	Zeichnen Sie ein achsparalleles Rechteck. Der First verläuft parallel zur längeren Seite.
+Add materials in Project to choose a roof finish.	Legen Sie unter „Projekt“ Materialien für den Dachaufbau an.
+Base material	Grundmaterial
+Roof covering	Dachdeckung
+Covering thickness	Deckungsstärke
+Vertical thickness added above the base	Zusätzliche senkrechte Stärke über der Grundschicht
+Each slope and layer becomes a separately editable part.	Jede Dachfläche und jede Schicht wird als einzeln bearbeitbares Teil angelegt.
+Choose a positive pitch for a gable or hip roof	Wählen Sie für ein Sattel- oder Walmdach eine Neigung über 0°.
+Draw a rectangle parallel to X and Y for a gable or hip roof	Zeichnen Sie für ein Sattel- oder Walmdach ein achsparalleles Rechteck.
+Edit each existing roof part separately	Bearbeiten Sie die vorhandenen Dachteile einzeln.
+Give the roof a name	Geben Sie dem Dach einen Namen.
+Use mm for roof construction formulas	Verwenden Sie für Formeln im Dachaufbau Millimeter.
+Roof thickness must be positive and pitch must be at least 0° and less than 90°	Die Dachstärke muss positiv sein. Die Dachneigung muss mindestens 0° und weniger als 90° betragen.
+The roof needs a closed outline without crossings and with a positive area	Das Dach benötigt einen geschlossenen Umriss ohne Überschneidungen und mit positiver Fläche.
+Roof corners must be distinct and clear of other edges	Die Eckpunkte des Dachs dürfen weder zusammenfallen noch auf anderen Kanten liegen.
 Roof pitch	Dachneigung
 Low edge offset	Versatz der Unterkante
 Height of the lowest underside above this level	Höhe der tiefsten Dachunterseite über dieser Ebene

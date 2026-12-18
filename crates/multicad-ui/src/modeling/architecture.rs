@@ -15,6 +15,7 @@ mod level_placement;
 mod linked;
 mod paving;
 mod pedestal;
+mod roof;
 mod stair_placement;
 mod structural;
 mod visual;
@@ -162,6 +163,7 @@ pub enum ArchitectureCommand {
         edit: Option<EntityId>,
         name: String,
         roof: model::RoofDefinition,
+        construction: model::RoofConstruction,
     },
     Structural {
         edit: Option<EntityId>,
@@ -222,9 +224,20 @@ impl ArchitectureCommand {
                 name,
                 ceiling,
             } => model::prepare_ceiling(session, revision, actor, *edit, name, ceiling),
-            Self::Roof { edit, name, roof } => {
-                model::prepare_roof(session, revision, actor, *edit, name, roof)
-            }
+            Self::Roof {
+                edit,
+                name,
+                roof,
+                construction,
+            } => model::prepare_roof_construction(
+                session,
+                revision,
+                actor,
+                *edit,
+                name,
+                roof,
+                construction,
+            ),
             Self::Structural {
                 edit,
                 name,
@@ -351,6 +364,10 @@ pub(super) struct ArchitecturePanel {
     height: DimensionField,
     paving: Option<paving::Fields>,
     ceiling: ceiling::Fields,
+    roof_shape: model::RoofShape,
+    roof_material: Option<EntityId>,
+    covering_material: Option<EntityId>,
+    covering_thickness: DimensionField,
     roof_pitch: DimensionField,
     roof_direction: DimensionField,
     slab_thickness: DimensionField,
@@ -488,6 +505,10 @@ impl ArchitecturePanel {
                 .then(|| paving::Fields::new(document, kind == ArchitectureKind::Ramp))
                 .transpose()?,
             ceiling: ceiling::Fields::new()?,
+            roof_shape: model::RoofShape::Single,
+            roof_material: None,
+            covering_material: None,
+            covering_thickness: mm(20.)?,
             roof_pitch: DimensionField::from_dimension(&model::angle(0.), "deg")?,
             roof_direction: DimensionField::from_dimension(&model::angle(0.), "deg")?,
             slab_thickness: mm(model::DEFAULT_LEVEL_SLAB_THICKNESS_MM)?,
@@ -583,6 +604,11 @@ impl ArchitecturePanel {
             let mut panel = Self::new(document, name, ArchitectureKind::Roof)?;
             panel.feature = Some(feature);
             panel.body = roof.output.body;
+            if let Some(EntityData::Part { material, .. }) =
+                document.get(panel.body).map(|e| &e.data)
+            {
+                panel.roof_material = *material;
+            }
             panel.level = Some(roof.level);
             panel.outline = OutlineEditor::new(OutlineKind::RoofOutline, &roof.outline, true)?;
             panel.thickness = DimensionField::from_dimension(&roof.thickness, "mm")?;
@@ -1243,7 +1269,21 @@ impl ArchitecturePanel {
                     offset: self.elevation.resolve(document)?,
                     thickness: self.thickness.resolve(document)?,
                     pitch: self.roof_pitch.resolve(document)?,
-                    direction: self.roof_direction.resolve(document)?,
+                    direction: if self.roof_shape == model::RoofShape::Single {
+                        self.roof_direction.resolve(document)?
+                    } else {
+                        model::angle(0.)
+                    },
+                },
+                construction: model::RoofConstruction {
+                    shape: self.roof_shape,
+                    base_material: self.roof_material,
+                    covering: match self.covering_material {
+                        Some(material) => {
+                            Some((self.covering_thickness.resolve(document)?, material))
+                        }
+                        None => None,
+                    },
                 },
             },
             ArchitectureKind::Slab | ArchitectureKind::Pedestal => {
@@ -1451,32 +1491,7 @@ impl ArchitecturePanel {
                 }
                 changed |= self.ceiling.show(ui, document, self.level);
             }
-            ArchitectureKind::Roof => {
-                use crate::localization::text;
-                ui.label(text("Level"));
-                changed |= Self::level_combo(ui, "roof-level", &levels, &mut self.level, None);
-                changed |= self.elevation.show(
-                    ui,
-                    text("Low edge offset"),
-                    text("Height of the lowest underside above this level"),
-                );
-                changed |= self.thickness.show(
-                    ui,
-                    text("Vertical thickness"),
-                    text("Measured vertically between roof faces"),
-                );
-                changed |=
-                    self.roof_pitch
-                        .show(ui, text("Roof pitch"), text("Use 0° for a flat roof"));
-                changed |= self.roof_direction.show(
-                    ui,
-                    text("Uphill direction"),
-                    text("Angle from +X toward +Y"),
-                );
-                ui.small(text("0° pitch makes a flat roof. For a slope, 0° rises toward +X and 90° toward +Y."));
-                changed |= self.show_room_outline(ui, document);
-                changed |= self.outline.show(ui, document, text("the roof plan"));
-            }
+            ArchitectureKind::Roof => changed |= self.show_roof(ui, document, &levels),
             ArchitectureKind::Slab => changed |= self.show_slab(ui, document, &levels),
             ArchitectureKind::Pedestal => changed |= self.show_pedestal(ui, document, &levels),
             ArchitectureKind::Stair => {

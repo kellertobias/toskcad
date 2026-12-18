@@ -112,40 +112,23 @@ pub fn prepare_roof(
     name: &str,
     roof: &RoofDefinition,
 ) -> Result<ModelPrepared, CommandError> {
-    roof.resolve(session.document(), session.parameters())?;
-    let inputs = roof.inputs()?;
-    let body = roof.output.body;
-    let definition = definition(ROOF_TYPE, roof)?;
-    if let Some(feature) = existing {
-        if read_roof(session.document(), feature)?.output != roof.output {
-            return Err(error("A roof edit keeps the original Part"));
-        }
-        edit(
-            session,
-            expected_revision,
-            actor,
-            "Edit roof",
-            feature,
-            definition,
-            inputs,
-            body,
-            vec![],
-        )
-    } else {
-        create(
-            session,
-            expected_revision,
-            actor,
-            "Create roof",
-            ArchitectureRequest {
-                feature: EntityId::new(),
-                body,
-                name: name.into(),
-                definition,
-                inputs,
-                material: None,
-            },
-            vec![],
-        )
-    }
+    let base_material =
+        existing.and_then(|_| match &session.document().get(roof.output.body)?.data {
+            EntityData::Part { material, .. } => *material,
+            _ => None,
+        });
+    prepare_roof_construction(
+        session,
+        expected_revision,
+        actor,
+        existing,
+        name,
+        roof,
+        &RoofConstruction {
+            base_material,
+            ..Default::default()
+        },
+    )
 }
+mod construction;
+pub use construction::*;
