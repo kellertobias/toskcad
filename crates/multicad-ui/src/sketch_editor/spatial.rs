@@ -26,7 +26,11 @@ impl Grip {
     }
 }
 
+mod workplanes;
+pub(super) use workplanes::WorkplaneEdit;
+
 pub(super) struct Draft {
+    plane: Option<Datum>,
     stamp: SessionStamp,
     pub(super) id: EntityId,
     name: String,
@@ -47,6 +51,7 @@ impl Draft {
         if p.iter().any(|v| !v.is_finite() || v.abs() > 1e9) {
             return Err("Use finite coordinates within ±1 billion mm".into());
         }
+        let starting = self.sketch.is_none();
         let mut next = self.sketch.clone();
         if let Some(s) = next.as_mut() {
             if let Some(grip) = self.grip {
@@ -73,7 +78,7 @@ impl Draft {
         self.sketch = next;
         self.grip = None;
         self.through = None;
-        self.arc = false;
+        self.arc &= starting;
         self.xyz = self.origin().map(|x| x.to_string());
         Ok(())
     }
@@ -86,7 +91,7 @@ impl Draft {
         }
     }
 
-    fn typed(&mut self) -> Result<(), String> {
+    fn coordinates(&self) -> Result<Point, String> {
         let mut point = [0.; 3];
         for (v, input) in point.iter_mut().zip(&self.xyz) {
             *v = input
@@ -95,7 +100,10 @@ impl Draft {
                 .parse()
                 .map_err(|_| "Enter X, Y and Z in millimeters")?;
         }
-        self.add(point)
+        Ok(point)
+    }
+    fn typed(&mut self) -> Result<(), String> {
+        self.add(self.coordinates()?)
     }
     fn action(&self) -> &'static str {
         if self.grip.is_some() {
@@ -255,7 +263,10 @@ impl SketchEditor {
             .as_ref()
             .map_or([0.; 3], |s| s.end())
             .map(|x| x.to_string());
+        self.spatial_return = None;
+        self.show_inspector = true;
         self.spatial = Some(Draft {
+            plane: Some(Datum::Xy),
             stamp: session.stamp(),
             id: id.unwrap_or_default(),
             name,
@@ -279,22 +290,31 @@ impl SketchEditor {
         session
             .validate_stamp(&draft.stamp)
             .map_err(|e| e.to_string())?;
-        let prepared = spatial::prepare(
-            session,
-            session.revision(),
-            Actor::local(draft.channel),
-            draft.id,
-            draft.name.clone(),
-            draft.sketch.as_ref().unwrap(),
-        )
-        .map_err(|e| e.to_string())?;
-        session.commit(prepared).map_err(|e| e.to_string())?;
+        let path = draft.sketch.as_ref().unwrap();
+        if !session.document().get(draft.id).is_some_and(|entity| {
+            entity.name == draft.name
+                && spatial::read(session.document(), draft.id).as_ref().ok() == Some(path)
+        }) {
+            let prepared = spatial::prepare(
+                session,
+                session.revision(),
+                Actor::local(draft.channel),
+                draft.id,
+                draft.name.clone(),
+                path,
+            )
+            .map_err(|e| e.to_string())?;
+            session.commit(prepared).map_err(|e| e.to_string())?;
+        }
         self.tree_selection = std::collections::BTreeSet::from([draft.id]);
         self.message = format!("{} · {}", draft.name, text("3D sketch saved"));
         self.spatial = None;
         Ok(())
     }
     pub(super) fn spatial_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
+        if self.workplane_controls(ui, session) {
+            return;
+        }
         let action = self.spatial.as_mut().unwrap().controls(ui);
         if action.cancel {
             self.cancel_model();

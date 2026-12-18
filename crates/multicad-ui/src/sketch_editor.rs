@@ -265,6 +265,7 @@ mod spatial;
 pub struct SketchEditor {
     pub(crate) generator: Option<generator::Editor>,
     spatial: Option<spatial::Draft>,
+    spatial_return: Option<Box<spatial::WorkplaneEdit>>,
     reference_image: Option<reference_image::Draft>,
     image_cache: reference_image::Cache,
     architecture: crate::architecture_view::Context,
@@ -428,6 +429,7 @@ impl Default for SketchEditor {
             site: None,
             generator: None,
             spatial: None,
+            spatial_return: None,
             reference_image: None,
             image_cache: Default::default(),
             show_source_tree: true,
@@ -3595,6 +3597,7 @@ impl SketchEditor {
             return Err("Apply or discard pending edits before opening a sketch".into());
         }
         self.cancel();
+        self.spatial_return = None;
         self.fresh_sketch = None;
         self.selected = Some(id);
         self.whole_sketch = None;
@@ -5945,9 +5948,11 @@ impl SketchEditor {
             && self.architecture.enabled
             && let Some(bounds) = scene.as_ref().and_then(|s| s.world_bounds())
         {
-            self.solid
-                .section
-                .architecture_slider(ui, bounds, &mut self.architecture.previous_section);
+            self.solid.section.architecture_slider(
+                ui,
+                bounds,
+                &mut self.architecture.previous_section,
+            );
         }
         let scene = self.solid.section.apply(scene, session.document(), cut);
         let source_picks = self.display_scene.as_ref().and_then(|source| {

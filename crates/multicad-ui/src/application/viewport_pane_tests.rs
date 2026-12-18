@@ -1069,6 +1069,87 @@ fn sketch_ribbon_custom_previews_xy_and_exposes_plane_options_before_commit() {
 }
 
 #[test]
+fn spatial_workplane_rectangle_uses_the_last_xyz_grip_and_keeps_the_view() {
+    use model::spatial;
+    use multicad_core::{constraint_sketch::source::Source, sketch::Datum};
+
+    let mut h = choose_sketch_from_common_ribbon("3D");
+    for (field, value) in [("X", "2"), ("Y", "3"), ("Z", "4")] {
+        h.type_into_field(field, value);
+    }
+    h.click_label("Set start point");
+    h.type_into_field("X", "12");
+    h.click_label("Add line");
+    let camera = h.app.current().sketch.camera;
+    h.click_label("YZ");
+    h.click_label("Rectangle");
+    let editor = &h.app.current().sketch;
+    assert!(editor.editing);
+    assert_eq!(editor.tool, Some(DrawTool::Rectangle));
+    assert_eq!(editor.camera, camera);
+    let id = editor.selected.unwrap();
+    h.until("a solved YZ workplane", |app| {
+        app.current().sketch.solved_for_tests(id).is_some()
+    });
+    let view = (camera, h.app.current().sketch.viewport_rect.unwrap());
+    for point in [[12., 13., 14.], [12., 43., 34.]] {
+        h.click_at(in_pane(view, point));
+    }
+    h.until("four solved rectangle edges", |app| {
+        app.current()
+            .sketch
+            .solved_for_tests(id)
+            .is_some_and(|s| s.curves.len() == 4)
+    });
+    h.click_label("Finish sketch");
+    assert!(h.app.current().sketch.spatial_active());
+    let doc = h.app.current().session.document();
+    let owner = spatial::workplane_owner(&doc.get(id).unwrap().data).unwrap();
+    let path = spatial::read(doc, owner).unwrap();
+    assert_eq!(path.start, [2., 3., 4.]);
+    assert_eq!(path.end(), [12., 3., 4.]);
+    let (source, frame, _) = Source::read(doc, id).unwrap();
+    assert_eq!(source.sketch.curves.len(), 4);
+    let mut expected = Datum::Yz.frame();
+    expected.origin = path.end();
+    assert_eq!(frame, expected);
+
+    let before = doc.clone();
+    h.click_label("Circle");
+    let other = h.app.current().sketch.selected.unwrap();
+    assert_ne!(other, id);
+    let doc = h.app.current().session.document();
+    assert_eq!(
+        spatial::workplane_owner(&doc.get(other).unwrap().data),
+        Some(owner)
+    );
+    h.click_label("Abort");
+    assert!(h.app.current().sketch.spatial_active());
+    assert_eq!(h.app.current().session.document(), &before);
+}
+
+#[test]
+fn spatial_workplane_abort_of_the_first_plane_restores_the_uncommitted_path() {
+    use model::spatial;
+    let mut h = choose_sketch_from_common_ribbon("3D");
+    let before = h.app.current().session.document().clone();
+    h.type_into_field("Z", "18");
+    h.click_label("Set start point");
+    h.click_label("Draw on plane");
+    assert!(h.app.current().sketch.editing);
+    h.click_label("Abort");
+    assert!(h.app.current().sketch.spatial_active());
+    assert_eq!(h.app.current().session.document(), &before);
+    h.click_label("Apply");
+    let doc = h.app.current().session.document();
+    let path = doc
+        .entities()
+        .find(|e| spatial::is_sketch(&e.data))
+        .unwrap();
+    assert_eq!(spatial::read(doc, path.id).unwrap().start, [0., 0., 18.]);
+}
+
+#[test]
 fn spatial_sketch_draws_with_xyz_and_a_vertex_snap_then_reopens_without_losing_ids() {
     use model::spatial;
     let (document, _) = stock_parts();
@@ -1193,5 +1274,72 @@ fn reference_image_on_native_face_can_be_scaled_and_moved_without_changing_the_c
     assert_eq!(
         h.app.current().sketch.displayed_reference(),
         Some(saved.placement)
+    );
+}
+
+#[test]
+fn spatial_workplane_keeps_native_tools_on_an_oblique_view_and_reopens() {
+    use multicad_core::{constraint_sketch::source::Source, model::spatial};
+    let mut h = choose_sketch_from_common_ribbon("3D");
+    h.click_label("View");
+    let eye = h.app.current().sketch.camera.basis()[2];
+    h.click_label("Draw on plane");
+    let id = h.app.current().sketch.selected.unwrap();
+    let doc = h.app.current().session.document();
+    let owner = spatial::workplane_owner(&doc.get(id).unwrap().data).unwrap();
+    let name = doc.get(id).unwrap().name.clone();
+    let (_, frame, _) = Source::read(doc, id).unwrap();
+    assert!(multicad_core::sketch::dot(frame.n, eye.map(f64::from)) > 0.99999);
+    for tool in DrawTool::ALL {
+        assert!(h.app.enabled(Command::Draw(tool)), "{tool:?}");
+    }
+    for op in crate::sketch_operations::OperationTool::ALL {
+        assert!(h.app.enabled(Command::SketchOperation(op)), "{op:?}");
+    }
+    for input in [
+        "rect 0 0 40 20",
+        "pick point 2",
+        "sketch-fillet 3",
+        "pick point 1",
+        "sketch-chamfer 2",
+        "line 45 0 50 0",
+        "circle 60 0 5",
+        "arc 100 0 110 0 100 10 cw",
+        "polyline 200 0 220 0 220 10 closed",
+        "spline 250 0 260 30 270 0 280 10",
+        "rect-center 300 0 305 5",
+        "rect-center2 350 0 355 5 345 5",
+        "rect3 380 0 390 0 395 5",
+        "circle2 400 0 410 0 8",
+        "circle3 430 0 440 0 435 5",
+        "text 450 20 5 Machine base",
+    ] {
+        // Publish the previous command revision before testing worker readiness.
+        h.frame(vec![]);
+        h.until("evaluated spatial profile", |app| {
+            app.current().sketch.solved_for_tests(id).is_some()
+        });
+        h.app.submit_line(input.into());
+        assert!(!h.app.message_error, "{input}: {}", h.app.message);
+    }
+    let before =
+        Source::read_for_evaluation(h.app.current().session.document(), id, h.revision(), None)
+            .unwrap();
+    assert!(before.0.sketch.curves.len() > 25);
+    h.click_label("Finish sketch");
+    let revision = h.revision();
+    h.click_label("Apply");
+    assert_eq!(h.revision(), revision);
+    h.click_label("Edit 3D sketch");
+    h.click_label(&format!("Edit {name}"));
+    assert_eq!(h.app.current().sketch.selected, Some(id));
+    let doc = h.app.current().session.document();
+    assert_eq!(
+        Source::read_for_evaluation(doc, id, h.revision(), None).unwrap(),
+        before
+    );
+    assert_eq!(
+        spatial::workplane_owner(&doc.get(id).unwrap().data),
+        Some(owner)
     );
 }

@@ -1137,6 +1137,28 @@ impl Application {
         {
             return Err("This command does not accept arguments yet".into());
         }
+        if self.mode == Mode::Model && self.current().sketch.spatial_active() {
+            use crate::sketch_editor::DrawTool;
+            match command {
+                Command::Draw(tool @ (DrawTool::Line | DrawTool::Polyline | DrawTool::Arc))
+                    if args.is_empty() =>
+                {
+                    return self
+                        .current_mut()
+                        .sketch
+                        .spatial_path_tool(tool == DrawTool::Arc);
+                }
+                Command::Draw(_) | Command::SketchSelect | Command::Construction
+                    if args.is_empty() =>
+                {
+                    let p = self.current_mut();
+                    p.sketch.start_workplane(&mut p.session, None)?;
+                    self.mode = Mode::Sketch;
+                    self.tab = 0;
+                }
+                _ => {}
+            }
+        }
         match command {
             Command::BooleanOperation(_)
             | Command::EquipmentPreset(_)
@@ -1366,7 +1388,10 @@ impl Application {
                     self.tab = 0;
                 }
             }
-            Command::Discard if self.current().sketch.image_active() => {
+            Command::Discard
+                if self.current().sketch.image_active()
+                    || self.current().sketch.spatial_active() =>
+            {
                 self.current_mut().sketch.cancel_model()
             }
             Command::Apply if self.current().sketch.spatial_active() => {
@@ -1904,7 +1929,8 @@ impl Application {
                 )?;
             }
             Command::FinishSketch => {
-                self.current_mut().sketch.finish()?;
+                let p = self.current_mut();
+                p.sketch.close_workplane(&mut p.session, false, channel)?;
                 self.mode = Mode::Model;
                 self.tab = 0;
                 self.resume_sheet_flange(channel, true)?;
@@ -1914,7 +1940,7 @@ impl Application {
                     return Err("No sketch is being edited".into());
                 }
                 let p = self.current_mut();
-                p.sketch.abort(&mut p.session, channel)?;
+                p.sketch.close_workplane(&mut p.session, true, channel)?;
                 p.editor.reload(&p.session);
                 p.sheet_pattern.set_authoring(false);
                 self.mode = Mode::Model;
@@ -3042,6 +3068,31 @@ impl Application {
                     ui.set_width(ui.available_width());
                     if self.choosing_sketch_plane() {
                         self.sketch_plane_ribbon(ui);
+                        return;
+                    }
+                    if self.mode == Mode::Model && self.current().sketch.spatial_active() {
+                        let sketch = &self.current().sketch;
+                        let chosen = crate::ribbon_ui::show_selectable(
+                            ui,
+                            &self.registry,
+                            Mode::Sketch,
+                            &self.registry.workspace(Mode::Sketch).tabs[0],
+                            true,
+                            |command| match command {
+                                Command::FinishSketch => sketch.spatial_ready(),
+                                Command::Dimension | Command::Delete => false,
+                                _ => true,
+                            },
+                            |_, label| label.to_owned(),
+                            |_| false,
+                        );
+                        if let Some(command) = chosen {
+                            action = Some(match command {
+                                Command::FinishSketch => Command::Apply,
+                                Command::AbortSketch => Command::Discard,
+                                other => other,
+                            });
+                        }
                         return;
                     }
                     let category = self.active_architecture_category();

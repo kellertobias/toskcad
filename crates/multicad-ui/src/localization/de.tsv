@@ -6131,3 +6131,7 @@ Inspect the center of mass and tipping moment.	Schwerpunkt und Kippmoment prüfe
 Inspect loads on connections.	Belastung der Verbindungen prüfen.
 Show displacement as a color scale.	Verschiebung als Farbskala anzeigen.
 Compare loads in a table.	Lasten in einer Tabelle vergleichen.
+Workplane	Arbeitsebene
+Draw on plane	Auf Ebene zeichnen
+Shapes use the plane through the last point. View follows the camera when you start drawing.	Formen liegen auf der Ebene durch den letzten Punkt. Ansicht übernimmt die Kamerarichtung beim Zeichnen.
+Finish sketch to return to the 3D path	Skizze abschließen, um zum 3D-Pfad zurückzukehren
