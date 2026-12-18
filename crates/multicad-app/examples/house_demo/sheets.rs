@@ -51,6 +51,7 @@ impl House {
             ("Cellar plan", [6000., 4300., -680.], [0., 0., -1.]),
             ("Living rooms", [6000., 4300., 2350.], [0., 0., -1.]),
             ("Bath and bedrooms", [6000., 4300., 5440.], [0., 0., -1.]),
+            ("Attic framing", [6000., 4300., 7800.], [0., 0., -1.]),
             ("Cross section", [6000., 5300., 0.], Y),
             ("Stair section", [6500., 4300., 0.], [-1., 0., 0.]),
         ] {
@@ -79,6 +80,11 @@ impl House {
                 },
                 other_cameras: vec![
                     model::NamedCamera {
+                        name: "Attic".into(),
+                        camera: camera([8500., 4550., 8320.], [5900., 3450., 7600.], 68.),
+                        focus: None,
+                    },
+                    model::NamedCamera {
                         name: "Garden".into(),
                         camera: camera([-13000., 22200., 12500.], [6100., 5000., 3000.], 34.),
                         focus: None,
@@ -93,6 +99,12 @@ impl House {
             },
             background_rgb: [161, 199, 223],
             lights: vec![
+                model::RenderLight::Point {
+                    name: "Loft light".into(),
+                    position_mm: [6600., 4000., 8750.],
+                    power_w: 100.,
+                    color_rgb: [255, 238, 211],
+                },
                 model::RenderLight::Sun {
                     name: "Morning".into(),
                     direction: [-0.65, 0.82, -1.],
@@ -111,7 +123,15 @@ impl House {
         let (_, edit) =
             model::prepare_render_scene(s, s.revision(), actor(), None, "Linden Street", &scene)?;
         s.commit(edit)?;
-        let model = Compiler::default().compile(s.document(), s.revision())?;
+        let model = Compiler::default()
+            .compile(s.document(), s.revision())
+            .map_err(|e| {
+                let item = e.entity.and_then(|id| s.document().get(id));
+                format!(
+                    "Rebuilding {} failed: {e}",
+                    item.map_or("house", |e| &e.name)
+                )
+            })?;
         let mut footprint = self.site.clone();
         footprint.extend(&self.entrance);
         footprint.extend(&self.roof);
@@ -130,7 +150,7 @@ impl House {
                 "Footpath   1 500",
                 "Grade datum   0",
                 "West bank   +520",
-                "Roof pitch   23 degrees",
+                "Roof pitch   30 degrees",
                 "Eaves   550",
             ],
         )];
@@ -242,15 +262,16 @@ impl House {
             .iter()
             .flat_map(|f| f.structure.iter().copied())
             .collect::<Vec<_>>();
+        solids.extend(&self.attic_parts);
         solids.extend(&self.roof);
         let mut section = view(
             "A-A through flights",
             solids.clone(),
-            [6500., 4300., 3300.],
+            [6500., 4300., 3800.],
             Y,
             Z,
         );
-        section.position_mm = [164., 141.];
+        section.position_mm = [164., 147.];
         section.kind = ViewKind::Section {
             offset_mm: 0.,
             range: SectionRange::Depth { depth_mm: 1900. },
@@ -272,6 +293,8 @@ impl House {
                 "Exposed basement wall   700",
                 "18 risers per level",
                 "Tread going   270",
+                "Attic floor   +7 000",
+                "Hip roof   30 degrees",
             ],
         );
         for (z, label) in [
@@ -285,7 +308,7 @@ impl House {
             cut.annotations.push(note(
                 [
                     31.,
-                    140. - (z - 3300.) / 50. - if z == 0. { 2. } else { 0. },
+                    146. - (z - 3800.) / 50. - if z == 0. { 2. } else { 0. },
                 ],
                 &format!("{z:+.0}  {label}"),
             ));
@@ -293,19 +316,55 @@ impl House {
         pages.push(cut);
         solids.extend(&self.entrance);
         solids.extend(self.floors.iter().flat_map(|f| f.trim.iter().copied()));
-        let mut front = view("Street elevation", solids, [6000., 0., 3300.], X, Z);
-        front.position_mm = [163., 141.];
+        let mut front = view("Street elevation", solids, [6000., 0., 3800.], X, Z);
+        front.position_mm = [163., 145.];
         pages.push(page(
             "A-06",
             "South elevation",
             front,
-            50,
+            55,
             &[
                 "STREET FRONT",
                 "Raised threshold   +1 000",
                 "Wall head   +6 700",
-                "Hip roof   23 degrees",
+                "Hip roof   30 degrees",
                 "Basement lights above grade",
+            ],
+        ));
+        let mut attic = view(
+            "Attic framing",
+            self.attic_parts.iter().chain(&self.roof).copied().collect(),
+            [6000., 4300., 7800.],
+            X,
+            Y,
+        );
+        attic.position_mm = [165., 138.];
+        attic.kind = ViewKind::Section {
+            offset_mm: 0.,
+            range: SectionRange::Depth { depth_mm: 1150. },
+            window: SectionWindow {
+                u_mm: None,
+                v_mm: None,
+            },
+        };
+        pages.push(page(
+            "A-07",
+            "Attic and roof framing",
+            attic,
+            50,
+            &[
+                "STORAGE ATTIC",
+                "Cut height   +7 800",
+                "Floor level   +7 000",
+                "Ladder opening   800 x 1 400",
+                "Spruce joists   80 x 274",
+                "Floor decking   26",
+                "ROOF",
+                "Pitch   30 degrees",
+                "Rafters   220 vertical",
+                "Decking   26 vertical",
+                "Standing seam steel   0.8",
+                "Raised seams   35",
             ],
         ));
         let s = &mut self.s;

@@ -27,7 +27,7 @@ fn linden_house_keeps_levels_stairwells_fixtures_and_sheets()
     levels.sort_by(|a, b| a.1.total_cmp(&b.1));
     assert_eq!(
         levels.iter().map(|l| l.1).collect::<Vec<_>>(),
-        [-2000., 1000., 4000.]
+        [-2000., 1000., 4000., 7000.]
     );
     let grade = model::ground(doc)?.unwrap().1;
     assert_eq!(grade.elevation_mm, 0.);
@@ -46,14 +46,41 @@ fn linden_house_keeps_levels_stairwells_fixtures_and_sheets()
     }
     assert_eq!(perimeters, 3);
     let roofs=doc.entities().filter(|e|matches!(&e.data,EntityData::Feature{definition,..} if definition.type_id==model::ROOF_TYPE)).collect::<Vec<_>>();
-    assert_eq!(roofs.len(), 4);
+    let mut layers = [0; 4];
     for e in roofs {
-        assert_eq!(model::read_roof(doc, e.id)?.level, levels[2].0);
+        let roof = model::read_roof(doc, e.id)?;
+        assert_eq!(roof.level, levels[3].0);
+        let part = doc.get(roof.output.body).unwrap();
+        let EntityData::Part {
+            material: Some(id), ..
+        } = part.data
+        else {
+            panic!("missing roof material on {}", part.name)
+        };
+        let name = &doc.get(id).unwrap().name;
+        let resolved = roof.resolve(doc, params)?;
+        assert!((resolved.pitch_rad.to_degrees() - 30.).abs() < 1e-6);
+        if part.name.ends_with("Base") {
+            assert_eq!(name, "Roof deck");
+            assert_eq!(resolved.thickness_mm, 26.);
+            layers[0] += 1;
+        } else if part.name.ends_with("Covering") {
+            assert_eq!(name, "Standing seam steel");
+            assert_eq!(resolved.thickness_mm, 0.8);
+            layers[1] += 1;
+        } else if part.name.contains("Rafter ") {
+            assert_eq!(name, "Spruce");
+            layers[2] += 1;
+        } else if part.name.contains("Standing seam ") {
+            layers[3] += 1;
+        }
     }
+    assert_eq!(layers, [4, 4, 38, 38]);
+    assert!(doc.entities().any(|e| e.name == "Loft ladder · tread 11"));
     let m = Compiler::default().compile(doc, 0)?;
     assert!(m.snapshot().references.for_model(doc)?.all_resolved());
     assert_eq!(model::stairs(doc).count(), 2);
-    for pair in levels.windows(2) {
+    for pair in levels[..3].windows(2) {
         assert!(model::stairs(doc).any(|e| {
             let stair = model::read_stair(doc, e.id).unwrap();
             stair.level == pair[0].0
@@ -61,9 +88,16 @@ fn linden_house_keeps_levels_stairwells_fixtures_and_sheets()
                 && stair.automatic_stairwell
         }));
     }
-    assert_eq!(model::slabs(doc).count(), 3);
+    assert_eq!(model::slabs(doc).count(), 4);
     for e in model::slabs(doc) {
         let slab = model::read_slab(doc, e.id)?;
+        if slab.level == levels[3].0 {
+            assert_eq!(slab.holes.len(), 1);
+            let area = 12300. * 8900. - 800. * 1400.;
+            let volume = m.solid(slab.output.body).unwrap().volume_mm3()?;
+            assert!((volume - area * 26.).abs() < 1.);
+            continue;
+        }
         assert!(!slab.room_walls.is_empty());
         let resolved = model::resolve_slab(doc, params, &slab)?;
         assert_eq!(resolved.top_mm - resolved.bottom_mm, 300.);
@@ -107,20 +141,22 @@ fn linden_house_keeps_levels_stairwells_fixtures_and_sheets()
         ("Cellar plan", [6000., 4300., -680.], [0., 0., -1.]),
         ("Living rooms", [6000., 4300., 2350.], [0., 0., -1.]),
         ("Bath and bedrooms", [6000., 4300., 5440.], [0., 0., -1.]),
+        ("Attic framing", [6000., 4300., 7800.], [0., 0., -1.]),
         ("Cross section", [6000., 5300., 0.], [0., 1., 0.]),
         ("Stair section", [6500., 4300., 0.], [-1., 0., 0.]),
     ] {
         assert!(doc.entities().any(|e| e.name==name && matches!(e.data,EntityData::Plane{origin_mm, normal:n,anchor:None} if origin_mm==point && n==normal)), "{name}");
     }
     let scene = model::read_render_scene(doc, model::render_scenes(doc).next().unwrap().id)?;
-    assert_eq!(scene.studio.other_cameras.len(), 2);
+    assert!(scene.studio.other_cameras.iter().any(|c| c.name == "Attic"));
+    assert_eq!(scene.studio.other_cameras.len(), 3);
     let book = drawings::books(doc).next().unwrap();
     let pages = drawings::read(doc, book)?
         .pages
         .into_iter()
         .map(|page| (book, page.id))
         .collect::<Vec<_>>();
-    assert_eq!(pages.len(), 6);
+    assert_eq!(pages.len(), 7);
     let evaluation = m.drawings(doc, 0, &Default::default())?;
     assert!(drawings::pdf::book_pdf(doc, 0, &pages, &evaluation)?.starts_with(b"%PDF-"));
     Ok(())

@@ -2,7 +2,6 @@ use super::*;
 use model::{
     Hinge, Justification, Opening, OpeningKind, StairForm, Swing, Turn, WallDefinition, WallRequest,
 };
-use multicad_precision::PortableMath as _;
 
 fn opening(opening_type: Id, segment: usize, offset: f64) -> Opening {
     Opening {
@@ -190,7 +189,7 @@ impl House {
             if i == 1 {
                 openings.push(opening(entry, 0, 5400.));
             }
-            let outer = self.wall(
+            self.wall(
                 i,
                 &format!("{level} perimeter"),
                 if i == 0 { basement } else { exterior },
@@ -215,27 +214,6 @@ impl House {
                     &[[a, 3200.], [b, 3200.]],
                     vec![],
                 )?;
-            }
-            if i == 2 {
-                let s = &mut self.s;
-                let ceiling = model::prepare_ceiling(
-                    s,
-                    s.revision(),
-                    actor(),
-                    None,
-                    "Loft lining",
-                    &model::CeilingDefinition {
-                        output: output(),
-                        level: self.levels[i],
-                        walls: vec![outer],
-                        upper_slab: None,
-                        distance: length(2660.),
-                        grid: None,
-                        recess: None,
-                    },
-                )?;
-                s.commit(ceiling.prepared)?;
-                self.roof.push(ceiling.outputs[0].body);
             }
         }
         for i in 0..2 {
@@ -265,45 +243,6 @@ impl House {
             s.commit(edit.prepared)?;
             self.floors[i].structure.push(stair.output.body);
         }
-        self.hips()
-    }
-    fn hips(&mut self) -> Result {
-        let [a, b, c, d] = [
-            [-700., -700.],
-            [12700., -700.],
-            [12700., 9300.],
-            [-700., 9300.],
-        ];
-        let (l, r) = ([4300., 4300.], [7700., 4300.]);
-        let pitch = 23_f64;
-        let s = &mut self.s;
-        for (side, bearing, points) in [
-            ("Street", 90., vec![a, b, r, l]),
-            ("East", 180., vec![b, c, r]),
-            ("Garden", -90., vec![c, d, l, r]),
-            ("West", 0., vec![d, a, l]),
-        ] {
-            let roof = model::RoofDefinition {
-                output: output(),
-                level: self.levels[2],
-                outline: points.into_iter().map(|p| p.map(length)).collect(),
-                offset: length(2700. - 550. * pitch.to_radians().portable_tan()),
-                thickness: length(180.),
-                pitch: angle(pitch),
-                direction: angle(bearing),
-            };
-            let edit = model::prepare_roof(
-                s,
-                s.revision(),
-                actor(),
-                None,
-                &format!("{side} pitch"),
-                &roof,
-            )?;
-            s.commit(edit.prepared)?;
-            self.roof.push(roof.output.body);
-        }
-        paint(s, &self.roof[..1], self.colors["Porcelain"])?;
-        paint(s, &self.roof[1..], self.colors["Slate"])
+        self.attic()
     }
 }

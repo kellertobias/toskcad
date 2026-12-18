@@ -180,7 +180,7 @@ Each reference records its file name (`cabinet.tcd`, `welded-workbench.tcd`, bot
 The references pin the cabinet's and the workbench's content, so regenerating either changes the apartment's pin. The app test `tests/apartment_demo.rs` compares the shipped file with a fresh build, including the pinned revision, and fails until the apartment is regenerated too. Until then, opening the shipped apartment reports that reference as changed rather than replacing it.
 
 
-## Linden House (CAD-743)
+## Linden House (CAD-743, CAD-745, CAD-746)
 
 Open **Examples → Linden House** or open `examples/house.tcd` directly. The file is self-contained. In **Model**, expand a floor to show its structure, windows and furnishings. The street runs along the south side. A side ramp and six risers provide two routes to the landing.
 
@@ -192,14 +192,17 @@ Open **Examples → Linden House** or open `examples/house.tcd` directly. The fi
 | Entrance floor | +1,000 |
 | Upper floor | +4,000 |
 | Wall head | +6,700 |
+| Attic floor | +7,000 |
 
-Each perimeter defines its own 300 mm floor slab. The two half-turn stairs cut openings in the floors above. Four sloping roof panels meet over the stair hall.
+Each perimeter defines its own 300 mm floor slab. The two half-turn stairs cut openings in the floors above. A ladder leads through an 800 × 1,400 mm opening to the storage attic. Expand **Hipped roof** and hide **Metal covering** and **Decking** to see the spruce rafters and ridge purlin. The 30° roof has a 26 mm deck and 0.8 mm steel covering, measured vertically. The raised seams and caps show the outer profiles of folded metal. They are simplified solids and overstate metal mass.
 
-Try `cutaway use Living rooms` in the command line. The other saved planes are `Cellar plan`, `Bath and bedrooms`, `Cross section` and `Stair section`. Use `cutaway off` to restore the exterior.
+In **Model → Architecture**, drag **Cut height** down the right side of the 3D viewport. The section cuts through the whole site, including the basement. Use **Reverse visible side** in the section menu to look up from below. Click the height readout to restore the full view. The 2D plan keeps its own cut.
 
-In **Render**, switch from **Street** to **Garden** or **Bathroom**. The bathroom uses level-hosted fixtures and a ceiling light. Window trim, taps and furniture are editable solids placed for this layout. If you move an opening, move its trim too.
+Try `cutaway use Living rooms` in the command line. The other saved planes are `Cellar plan`, `Bath and bedrooms`, `Attic framing`, `Cross section` and `Stair section`. Use `cutaway off` to restore the exterior.
 
-**Drawings** contains six A3 sheets. A-01 shows the site and roof at 1:125. A-02 through A-04 show the three floor plans at 1:50. A-05 cuts through the stair flights and A-06 faces the entrance. The floor dimensions reference wall faces. Room names and elevation labels are drawing notes. This is a concept study. Building regulations, accessibility and structural performance have not been assessed.
+In **Render**, switch from **Street** to **Garden**, **Bathroom** or **Attic**. The bathroom uses level-hosted fixtures and a ceiling light. Window trim, taps and furniture are editable solids placed for this layout. If you move an opening, move its trim too.
+
+**Drawings** contains seven A3 sheets. A-01 shows the site and roof at 1:125. A-02 through A-04 show the three floor plans at 1:50. A-05 cuts through the stair flights and A-06 faces the entrance. A-07 cuts the roof at +7,800 mm to show the attic. The floor dimensions reference wall faces. Room names and elevation labels are drawing notes. This is a concept study. Building regulations, accessibility and structural performance have not been assessed.
 
 To rebuild, choose a new output directory. The generator reopens the file and exports the drawing book there. For a catalog preview, export the Street camera as a PNG and pass that path as the second argument on a second run in a new directory.
 

@@ -180,6 +180,7 @@ mod tests {
                     &["Basement"],
                     &["Ground floor"],
                     &["Upper floor"],
+                    &["Attic"],
                     &["Hipped roof"],
                 ],
                 "toolcase.tcd" => {

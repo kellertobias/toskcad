@@ -1,4 +1,5 @@
 //! Generate Linden House and its checked drawing set. See docs/architecture/demo-projects.md.
+mod attic;
 mod building;
 #[path = "../support/example_hierarchy.rs"]
 #[allow(dead_code)]
@@ -61,6 +62,8 @@ struct House {
     levels: [Id; 3],
     floors: [Floor; 3],
     site: Vec<Id>,
+    attic_level: Id,
+    attic_parts: Vec<Id>,
     roof: Vec<Id>,
     entrance: Vec<Id>,
 }
@@ -73,6 +76,9 @@ impl House {
             ("Concrete", [150, 147, 136], 2400.),
             ("Slate", [57, 72, 86], 2700.),
             ("Oak", [178, 113, 62], 700.),
+            ("Spruce", [209, 157, 101], 450.),
+            ("Roof deck", [190, 140, 80], 540.),
+            ("Standing seam steel", [65, 87, 100], 7850.),
             ("Glazing", [76, 127, 148], 2500.),
             ("Porcelain", [236, 240, 238], 2200.),
             ("Zinc", [91, 107, 111], 7100.),
@@ -110,8 +116,22 @@ impl House {
             s.commit(edit)?;
             levels[i] = id;
         }
+        let (attic_level, attic) = model::prepare_level(
+            &s,
+            s.revision(),
+            actor(),
+            "Attic",
+            &model::LevelDefinition {
+                elevation: length(7000.),
+                height: length(2800.),
+                slab_thickness: length(26.),
+            },
+        )?;
+        s.commit(attic)?;
         Ok(Self {
             s,
+            attic_level,
+            attic_parts: vec![],
             colors,
             levels,
             floors: Default::default(),
@@ -152,7 +172,41 @@ impl House {
             hierarchy::group(&mut self.s, parent, "Windows and doors", f.trim.clone())?;
             hierarchy::group(&mut self.s, parent, "Furnishings", f.plan.clone())?;
         }
-        hierarchy::group(&mut self.s, None, "Hipped roof", self.roof.clone())?;
+        // Expose the frame without hiding each seam and sheet individually.
+        for (name, members) in [("Attic", &self.attic_parts), ("Hipped roof", &self.roof)] {
+            let parent = hierarchy::container(
+                &mut self.s,
+                None,
+                name,
+                multicad_core::hierarchy::ContainerKind::Group,
+            )?;
+            let mut groups = std::collections::BTreeMap::<_, Vec<Id>>::new();
+            for &id in members {
+                let part = &self.s.document().get(id).ok_or("Missing attic part")?.name;
+                let group = if part.starts_with("Loft ladder") {
+                    "Ladder"
+                } else if part.starts_with("Loft lining") {
+                    "Ceiling"
+                } else if part.starts_with("Attic ") {
+                    "Floor and joists"
+                } else if part.ends_with("Base") {
+                    "Decking"
+                } else if part.ends_with("Covering")
+                    || part.contains("Standing seam")
+                    || part.ends_with("cap")
+                {
+                    "Metal covering"
+                } else if part.ends_with("fascia") || part.ends_with("Soffit") {
+                    "Fascia and soffit"
+                } else {
+                    "Timber frame"
+                };
+                groups.entry(group).or_default().push(id);
+            }
+            for (name, ids) in groups {
+                hierarchy::group(&mut self.s, Some(parent), name, ids)?;
+            }
+        }
         Ok(())
     }
 }
@@ -177,7 +231,8 @@ fn save(mut s: Session, dir: &Path, cover: Option<&String>) -> Result {
     let description = "Follow the path from Linden Street into a two-storey home. In Model try \
         ‘cutaway use Living rooms’ or ‘cutaway use Bath and bedrooms’. The basement rises 700 mm \
         above grade, then a 300 mm slab carries the entrance floor. Open Drawings for the plans \
-        and section, or Render for the street, garden and bathroom cameras. Concept study only.";
+        and sections, or Render for the street, garden, bathroom and attic cameras. In Architecture, \
+        drag the cut height down to explore the timber roof. Concept study only.";
     let edits = project_file::info::edits(
         s.document(),
         &FileInfo {
