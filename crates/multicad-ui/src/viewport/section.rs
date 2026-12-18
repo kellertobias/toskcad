@@ -1,6 +1,6 @@
 //! View-only clipping. It never creates a manufacturing face or modifies source.
-mod height;
 mod reference;
+mod slider;
 use super::{Ray, Scene};
 use multicad_core::document::{Document, EntityId};
 use std::{collections::BTreeSet, sync::Arc};
@@ -101,7 +101,7 @@ pub struct SectionView {
     axis: usize,
     offset_mm: f64,
     flipped: bool,
-    height_range: Option<[f64; 2]>,
+    architecture_bounds: Option<[[f64; 3]; 2]>,
 }
 impl SectionView {
     pub fn plane(&self) -> Option<SectionPlane> {
@@ -120,17 +120,16 @@ impl SectionView {
         if let Some(reference) = &self.reference {
             return reference.plane(self.flipped);
         }
-        // Architecture starts at the roof and cuts downwards. At the full
-        // extent keep the original scene, including pick and preview data.
-        let downward = self.height_range.is_some() && self.axis == 2;
-        if let Some([bottom, top]) = self.height_range
-            && self.axis == 2
-            && ((!self.flipped && self.offset_mm >= top)
-                || (self.flipped && self.offset_mm <= bottom))
-        {
+        // Architecture cuts from the high end of each axis. At full extent
+        // use the untouched scene for both rendering and picking.
+        if self.at_full_extent() {
             return None;
         }
-        let sign = if self.flipped != downward { -1. } else { 1. };
+        let sign = if self.flipped != self.architecture_bounds.is_some() {
+            -1.
+        } else {
+            1.
+        };
         SectionPlane::new(
             std::array::from_fn(|i| if i == self.axis { sign } else { 0. }),
             self.offset_mm * sign,
@@ -287,19 +286,7 @@ impl SectionView {
                 if self.reference.is_none() {
                     ui.horizontal(|ui| {
                         ui.label(crate::localization::text("Normal"));
-                        for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
-                            ui.selectable_value(
-                                &mut self.axis,
-                                axis,
-                                crate::localization::text(label),
-                            )
-                            .on_hover_text(
-                                crate::localization::localized_format!(
-                                    "Section perpendicular to {label}",
-                                    "Schnitt senkrecht zu {label}"
-                                ),
-                            );
-                        }
+                        self.axis_buttons(ui);
                     });
                     ui.horizontal(|ui| {
                         ui.label(crate::localization::text("Position · mm"));
@@ -314,26 +301,32 @@ impl SectionView {
                     });
                     if ui
                         .add_enabled(
-                            bounds.is_some(),
+                            self.architecture_bounds.or(bounds).is_some(),
                             egui::Button::new(crate::localization::text("Center in model")),
                         )
                         .on_hover_text(crate::localization::text(
                             "Place the section through the middle of the scene bounds",
                         ))
                         .clicked()
-                        && let Some(bounds) = bounds
+                        && let Some(bounds) = self.architecture_bounds.or(bounds)
                     {
                         self.offset_mm = (bounds[0][self.axis] + bounds[1][self.axis]) * 0.5;
                         self.enabled = true;
                     }
                 }
-                ui.checkbox(
-                    &mut self.flipped,
-                    crate::localization::text("Reverse visible side"),
-                )
-                .on_hover_text(crate::localization::text(
-                    "Keep the other side of the plane",
-                ));
+                let mut flipped = self.flipped;
+                if ui
+                    .checkbox(
+                        &mut flipped,
+                        crate::localization::text("Reverse visible side"),
+                    )
+                    .on_hover_text(crate::localization::text(
+                        "Keep the other side of the plane",
+                    ))
+                    .changed()
+                {
+                    self.reverse_side();
+                }
                 ui.small(crate::localization::text(
                     "Display cut only · no source changes",
                 ));
@@ -346,8 +339,8 @@ impl SectionView {
         rect: Rect,
         bounds: Option<[[f64; 3]; 2]>,
     ) {
-        if self.height_range.is_some() && self.reference.is_none() && self.axis == 2 {
-            return; // the slider already reports the cut height
+        if self.architecture_bounds.is_some() && self.reference.is_none() {
+            return; // the slider already reports the cut coordinate
         }
         let (Some(plane), Some(bounds)) = (self.requested_plane(), bounds) else {
             return;

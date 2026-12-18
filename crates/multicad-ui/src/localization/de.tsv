@@ -1003,6 +1003,8 @@ Cut contours	Schnittkonturen
 Cut direction	Schnittrichtung
 Cut external thread	Außengewinde schneiden
 Cut finds visible intersecting bodies in the chosen component scope. Preview computes exact solid intersections.	Der Ausschnitt findet sichtbare Körper im gewählten Komponentenbereich, die sich mit ihm überschneiden. Die Vorschau berechnet die exakten Volumenschnitte.
+Cut X	Schnitt X
+Cut Y	Schnitt Y
 Cut height	Schnitthöhe
 Show full model	Gesamtes Modell anzeigen
 Cut internal thread	Innengewinde schneiden

@@ -1087,12 +1087,7 @@ fn command_sets_panel_force_positions_and_load_without_using_the_diagram() {
     assert_eq!(study.load_n, 150.);
 }
 
-#[test]
-fn architecture_height_slider_cuts_down_reverses_and_restores_the_model_section() {
-    let (mut h, part) = native_box();
-    run(&mut h, "cutaway new 40 0 0 1 0 0 Right half");
-    let revision = h.revision();
-    h.click_label("Architecture");
+fn architecture_slider_center(h: &mut Harness) -> egui::Pos2 {
     h.frame(vec![]);
     let out = h.render(vec![]);
     let viewport = h.app.current().sketch.viewport_rect.unwrap();
@@ -1112,6 +1107,17 @@ fn architecture_height_slider_cuts_down_reverses_and_restores_the_model_section(
         ((track.y0 + track.y1) * 0.5) as f32,
     );
     assert!(viewport.contains(center) && center.x > viewport.right() - 100.);
+    out.drop_without_applying_deltas();
+    center
+}
+
+#[test]
+fn architecture_height_slider_cuts_down_reverses_and_restores_the_model_section() {
+    let (mut h, part) = native_box();
+    run(&mut h, "cutaway new 40 0 0 1 0 0 Right half");
+    let revision = h.revision();
+    h.click_label("Architecture");
+    let center = architecture_slider_center(&mut h);
     let hits = |h: &mut Harness, x, z| {
         h.frame(vec![]);
         let ray = crate::viewport::Ray::new([x, -10., z], [0., 1., 0.]).unwrap();
@@ -1137,6 +1143,42 @@ fn architecture_height_slider_cuts_down_reverses_and_restores_the_model_section(
     h.click_label("Wood");
     assert_eq!(hits(&mut h, 5., 18.), None);
     assert_eq!(hits(&mut h, 65., 2.), Some(part));
+    assert_eq!(h.revision(), revision);
+}
+
+#[test]
+fn architecture_slider_switches_axes_at_the_same_fraction_and_resets_either_side() {
+    let (mut h, part) = native_box();
+    let revision = h.revision();
+    h.click_label("Architecture");
+    let center = architecture_slider_center(&mut h);
+    // Probe downwards on both sides of X = 40 and Y = 25 in the 80 × 50 box.
+    let visible = |h: &mut Harness| {
+        h.frame(vec![]);
+        let scene = crate::viewport::painted_scene(&h.ctx).unwrap();
+        [[35., 20.], [45., 20.], [35., 30.], [45., 30.]].map(|[x, y]| {
+            let ray = crate::viewport::Ray::new([x, y, 30.], [0., 0., -1.]).unwrap();
+            scene.pick_face(ray).is_some_and(|p| p.instance == part)
+        })
+    };
+    h.click_label("X");
+    assert_eq!(visible(&mut h), [true; 4]);
+    h.click_at(center);
+    assert_eq!(visible(&mut h), [true, false, true, false]);
+    h.click_label("Y");
+    assert_eq!(visible(&mut h), [true, true, false, false]);
+    h.click_label("Cut Y");
+    assert_eq!(visible(&mut h), [true; 4]);
+    h.click_at(center);
+    run(&mut h, "cutaway reverse");
+    assert_eq!(visible(&mut h), [false, false, true, true]);
+    h.click_label("X");
+    assert_eq!(visible(&mut h), [false, true, false, true]);
+    h.click_label("Cut X");
+    assert_eq!(visible(&mut h), [true; 4]);
+    h.click_label("Z");
+    assert!(h.texts().iter().any(|t| t == "Cut height"));
+    assert_eq!(visible(&mut h), [true; 4]);
     assert_eq!(h.revision(), revision);
 }
 

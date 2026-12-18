@@ -198,7 +198,7 @@ impl SectionView {
         self.enabled = true;
     }
     pub(crate) fn reverse(&mut self) {
-        self.flipped = !self.flipped;
+        self.reverse_side();
         self.enabled = true;
     }
     pub(crate) fn disable(&mut self) {

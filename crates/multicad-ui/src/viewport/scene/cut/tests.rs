@@ -344,8 +344,10 @@ fn linden_house_hatches_walls_and_slabs_without_filling_stairwell() {
         .compile(&doc, 0)
         .unwrap();
     let scene = crate::modeling::native_fixture::scene(&doc, model.snapshot(), 1).unwrap();
-    let inspect = |body, z, sign| {
-        let plane = SectionPlane::new([0., 0., sign], z * sign).unwrap();
+    let inspect = |body, axis: usize, coordinate: f64, sign: f64| {
+        let mut normal = [0.; 3];
+        normal[axis] = sign;
+        let plane = SectionPlane::new(normal, coordinate * sign).unwrap();
         let view = scene.sectioned(&doc, plane, None).unwrap();
         let cut = &view.cut_meshes[&body];
         let mut lines = 0;
@@ -362,15 +364,18 @@ fn linden_house_hatches_walls_and_slabs_without_filling_stairwell() {
             match cut.face_color(face) {
                 Some([48, 54, 60, 255]) => {
                     lines += 1;
-                    assert!((a[2] - z) * sign < 0.);
+                    assert!((a[axis] - coordinate) * sign < 0.);
                 }
                 Some([238, 235, 223, 255]) => {
-                    area += 0.5 * cross(sub(b, a), sub(c, a))[2].abs();
+                    area += 0.5 * cross(sub(b, a), sub(c, a))[axis].abs();
                 }
                 _ => {}
             }
         }
-        assert!(lines > 50, "Missing section hatch at {z} mm");
+        assert!(
+            lines > if axis == 2 { 50 } else { 20 },
+            "Missing section hatch along axis {axis} at {coordinate} mm"
+        );
         area
     };
     let walls = model::walls(&doc)
@@ -386,8 +391,13 @@ fn linden_house_hatches_walls_and_slabs_without_filling_stairwell() {
         .unwrap();
     let expected = model.solid(slab.output.body).unwrap().volume_mm3().unwrap() / 300.;
     for sign in [-1., 1.] {
-        let area = inspect(slab.output.body, 3850., sign);
+        let area = inspect(slab.output.body, 2, 3850., sign);
         assert!((area - expected).abs() < 1., "Stair opening area mismatch");
-        inspect(walls.output.body, 5200., sign);
+        inspect(walls.output.body, 2, 5200., sign);
+        // The narrow X cut passes through the stairwell. The Y cut spans the slab.
+        for (axis, coordinate, width) in [(0, 6140., 5740.), (1, 4260., 12300.)] {
+            let area = inspect(slab.output.body, axis, coordinate, sign);
+            assert!((area - width * 300.).abs() < 1.);
+        }
     }
 }
