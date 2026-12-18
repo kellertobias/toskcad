@@ -2117,6 +2117,9 @@ impl ModelToolController {
     ) -> (Option<EntityId>, Option<String>) {
         super::fdm_aid::seed_target(document, selection)
     }
+    pub(crate) fn planting_active(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.planting_active())
+    }
     pub fn begin_planting(
         &mut self,
         session: &Session,

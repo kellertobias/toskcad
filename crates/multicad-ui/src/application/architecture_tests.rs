@@ -1539,6 +1539,93 @@ fn plan_reference_toggles_draw_other_floors_without_making_them_pickable() {
 }
 
 #[test]
+fn architecture_elevation_outline_locates_grade_independently_of_the_floors() {
+    use super::ui_harness::Harness;
+    use multicad_core::model;
+    let mut session = Session::new(Document::new("Site and floors").unwrap()).unwrap();
+    for (name, z) in [("Cellar", -2000.), ("Entrance", 1000.)] {
+        let (_, action) = model::prepare_level(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            name,
+            &model::LevelDefinition {
+                elevation: model::length(z),
+                height: model::length(2700.),
+                slab_thickness: model::length(300.),
+            },
+        )
+        .unwrap();
+        session.commit(action).unwrap();
+    }
+    for grade in [None, Some(0.), Some(1000.), Some(-2500.)] {
+        if let Some(elevation_mm) = grade {
+            let action = model::prepare_ground(
+                &session,
+                session.revision(),
+                Actor::local(Channel::Ui),
+                Some(&model::GroundDefinition {
+                    elevation_mm,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+            session.commit(action).unwrap();
+        }
+        let mut h = Harness::with_size(session.document().clone(), egui::vec2(1024., 600.));
+        h.click_label("Architecture");
+        h.frame(vec![]);
+        let out = h.render(vec![]);
+        let viewport = h.app.current().sketch.viewport_rect.unwrap();
+        let mut ticks = vec![];
+        let mut ground = None;
+        let mut labels = vec![];
+        for entry in &out.shapes {
+            match &entry.shape {
+                egui::Shape::LineSegment { points: [a, b], .. }
+                    if a.y == b.y && viewport.contains(*a) =>
+                {
+                    if (a.x - viewport.left() - 23.).abs() < 1. && (b.x - a.x - 8.).abs() < 0.1 {
+                        ticks.push(a.y);
+                    }
+                    if (a.x - viewport.left() - 20.).abs() < 1. && (b.x - a.x - 13.).abs() < 0.1 {
+                        ground = Some(a.y);
+                    }
+                }
+                egui::Shape::Text(t)
+                    if viewport.contains(t.pos)
+                        && t.pos.x < viewport.left() + 140.
+                        && t.pos.y > viewport.top() + 58. =>
+                {
+                    labels.push((t.galley.text().to_owned(), t.visual_bounding_rect()));
+                }
+                _ => {}
+            }
+        }
+        ticks.sort_by(f32::total_cmp);
+        assert_eq!(ticks.len(), 4);
+        assert_eq!(
+            labels.iter().any(|(t, _)| t == "Site ground"),
+            grade.is_some()
+        );
+        if let Some(z) = grade {
+            let expected = ticks[0] + (ticks[2] - ticks[0]) * (1000. - z) as f32 / 3000.;
+            assert!((ground.unwrap() - expected).abs() < 0.2);
+            let name = labels.iter().find(|(t, _)| t == "Site ground").unwrap().1;
+            assert!(labels.iter().any(|(t, r)| t == &format!("{z} mm")
+                && (r.center().y - name.center().y - 13.).abs() < 2.));
+            for (text, rect) in &labels {
+                if text != "Site ground" {
+                    assert!(!rect.shrink(1.).intersects(name.shrink(1.)), "{labels:?}");
+                }
+            }
+        } else {
+            assert!(ground.is_none());
+        }
+    }
+}
+
+#[test]
 fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level() {
     use super::ui_harness::Harness;
     use multicad_core::model;

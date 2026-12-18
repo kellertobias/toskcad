@@ -749,6 +749,9 @@ impl ArchitecturePanel {
             self.kind.label()
         }
     }
+    pub(super) fn planting_active(&self) -> bool {
+        self.plant.is_some()
+    }
     pub(crate) fn awaiting_plant_placement(&self) -> bool {
         self.plant
             .as_ref()

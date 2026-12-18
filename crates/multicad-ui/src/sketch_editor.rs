@@ -6752,7 +6752,7 @@ impl SketchEditor {
                 if self.envelopes {
                     Self::paint_envelopes(painter, scene, rect, camera);
                 }
-                if !self.architecture.planar() && self.envelopes {
+                if !self.architecture.planar() && self.envelopes && self.model.planting_active() {
                     Self::paint_plant_root_spaces(painter, scene, rect, camera);
                 }
                 if self.guides {

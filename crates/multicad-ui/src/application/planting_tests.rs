@@ -126,6 +126,16 @@ fn edit_plant(h: &mut Harness, instance: EntityId) {
     assert!(h.modeling());
 }
 
+const ROOT_COLOR: egui::Color32 = egui::Color32::from_rgb(157, 181, 108);
+
+fn assert_no_root_guides(h: &mut Harness) {
+    let frame = h.render(vec![]);
+    assert!(!frame.shapes.iter().any(|clip| {
+        matches!(&clip.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == ROOT_COLOR)
+    }));
+    frame.drop_without_applying_deltas();
+}
+
 fn assert_root_depth_is_painted(h: &mut Harness, plant: EntityId, depth: f64) {
     let space = h.app.current().scene.visible().unwrap().plant_root_spaces()[&plant];
     assert_eq!(space.depth_mm, depth);
@@ -152,7 +162,7 @@ fn assert_root_depth_is_painted(h: &mut Harness, plant: EntityId, depth: f64) {
         let egui::Shape::LineSegment { points, stroke } = &clip.shape else {
             continue;
         };
-        if stroke.color != egui::Color32::from_rgb(157, 181, 108) {
+        if stroke.color != ROOT_COLOR {
             continue;
         }
         let offsets = points.map(|p| p - ends[0]);
@@ -250,9 +260,10 @@ fn native_planting_catalog_sizes_and_places_the_same_tree_and_shrub_in_both_view
         ),
         tree
     );
-    assert_root_depth_is_painted(&mut h, tree, 1250.);
+    assert_no_root_guides(&mut h);
     show_catalog(&mut h);
     h.click_label("Generic shrub");
+    assert_root_depth_is_painted(&mut h, tree, 1250.);
     assert!(h.texts().iter().any(|label| label == "Spread"));
     assert!(!h.texts().iter().any(|label| label == "Trunk diameter"));
     h.type_into_field("Height", "950");
@@ -279,7 +290,12 @@ fn native_planting_catalog_sizes_and_places_the_same_tree_and_shrub_in_both_view
         ),
         tree
     );
+    assert_no_root_guides(&mut h);
+    show_catalog(&mut h);
+    h.click_label("Generic tree");
     assert_root_depth_is_painted(&mut h, tree, 1650.);
+    h.click_label("Cancel");
+    assert_no_root_guides(&mut h);
     h.click_label("3D");
     assert_eq!(
         check_plant(
@@ -316,7 +332,8 @@ fn native_planting_catalog_sizes_and_places_the_same_tree_and_shrub_in_both_view
     .unwrap()
     .project
     .document;
-    let reopened = Harness::new(reopened);
+    let mut reopened = Harness::new(reopened);
+    assert_no_root_guides(&mut reopened);
     assert_eq!(
         check_plant(
             &reopened,

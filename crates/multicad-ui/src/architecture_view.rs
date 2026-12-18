@@ -55,6 +55,7 @@ pub struct Level {
 pub struct Levels {
     pub stamp: (EntityId, u64),
     pub rows: Vec<Level>,
+    ground_mm: Option<f64>,
     pub diagnostics: Vec<String>,
     membership: BTreeMap<EntityId, Option<EntityId>>,
 }
@@ -120,9 +121,15 @@ impl Levels {
         let mut result = Self {
             stamp: (document.id(), revision),
             rows,
+            ground_mm: None,
             diagnostics: vec![],
             membership: BTreeMap::new(),
         };
+        match model::ground(document) {
+            Ok(Some((_, ground))) => result.ground_mm = Some(ground.elevation_mm),
+            Ok(None) => {}
+            Err(error) => result.diagnostics.push(error.to_string()),
+        }
         let mut slab_depths = BTreeMap::new();
         for entity in document.entities() {
             let source = match &entity.data {

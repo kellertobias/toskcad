@@ -112,7 +112,7 @@ impl Levels {
                 (row.id.is_some() && elevation.is_finite()).then_some((row, elevation))
             })
             .collect();
-        if rows.is_empty() {
+        if rows.is_empty() && self.ground_mm.is_none() {
             return;
         }
         rows.sort_by(|(a, za), (b, zb)| {
@@ -121,8 +121,8 @@ impl Levels {
                 .then_with(|| a.id.cmp(&b.id))
         });
         let width = (viewport.width() * 0.28).clamp(112., 132.);
-        let height = (rows.len() as f32 * LABEL_PITCH)
-            .max(visible_height.min(104. + 84. * rows.len() as f32));
+        let count = (rows.len() + usize::from(self.ground_mm.is_some())) as f32;
+        let height = (count * LABEL_PITCH).max(visible_height.min(104. + 84. * count));
         let scroll = height > visible_height;
         let id = ui.id().with(("architecture-elevation", self.stamp.0));
         egui::Area::new(id)
@@ -153,10 +153,17 @@ impl Levels {
                                 .max_height(visible_height)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
-                                    paint_outline(ui, &rows, height, active, follow_active)
+                                    paint_outline(
+                                        ui,
+                                        &rows,
+                                        self.ground_mm,
+                                        height,
+                                        active,
+                                        follow_active,
+                                    )
                                 });
                         } else {
-                            paint_outline(ui, &rows, height, active, false);
+                            paint_outline(ui, &rows, self.ground_mm, height, active, false);
                         }
                     });
                 let clip = frame.response.rect.shrink(1.);
@@ -176,6 +183,7 @@ impl Levels {
 fn paint_outline(
     ui: &mut egui::Ui,
     rows: &[(&Level, f64)],
+    ground_mm: Option<f64>,
     height: f32,
     active: Option<EntityId>,
     follow_active: bool,
@@ -186,22 +194,22 @@ fn paint_outline(
     let high = rows
         .iter()
         .map(|(row, z)| z + row.wall_height(*z))
+        .chain(ground_mm)
         .fold(f64::NEG_INFINITY, f64::max);
     let low = rows
         .iter()
         .map(|(row, z)| z - row.slab_thickness_mm.unwrap_or_default())
+        .chain(ground_mm)
         .fold(f64::INFINITY, f64::min);
     let span = high - low;
-    let ticks: Vec<_> = rows
-        .iter()
-        .map(|(_, elevation)| {
-            if span > 0. {
-                plot.top() + ((high - elevation) / span) as f32 * plot.height()
-            } else {
-                plot.center().y
-            }
-        })
-        .collect();
+    let project = |z: f64| {
+        if span > 0. {
+            plot.top() + ((high - z) / span) as f32 * plot.height()
+        } else {
+            plot.center().y
+        }
+    };
+    let ticks: Vec<_> = rows.iter().map(|(_, z)| project(*z)).collect();
     let painter = ui.painter_at(canvas);
     let axis = canvas.left() + 3.;
     let scale = plot.height() / span.max(0.001) as f32;
@@ -209,21 +217,30 @@ fn paint_outline(
         .iter()
         .map(|(row, _)| (row.slab_thickness_mm.unwrap_or_default() as f32 * scale).max(1.5))
         .collect();
-    let mut previous = plot.top() - LABEL_PITCH;
+    // Ground participates in label spacing only. It never bounds a wall
+    // or acquires a slab, even if a floor sits exactly at grade.
     let mut labels: Vec<_> = ticks
         .iter()
         .zip(&depths)
-        .map(|(&tick, &depth)| {
-            let y = tick + depth * 0.5;
-            previous = y.max(previous + LABEL_PITCH);
-            previous
-        })
+        .map(|(&tick, &depth)| tick + depth * 0.5)
         .collect();
+    let ground = ground_mm.map(|z| {
+        let slot = rows.partition_point(|(_, elevation)| *elevation >= z);
+        labels.insert(slot, project(z));
+        (slot, z)
+    });
+    let mut previous = plot.top() - LABEL_PITCH;
+    for label in &mut labels {
+        *label = label.max(previous + LABEL_PITCH);
+        previous = *label;
+    }
     let mut next = plot.bottom() + LABEL_PITCH;
     for label in labels.iter_mut().rev() {
         *label = label.min(next - LABEL_PITCH);
         next = *label;
     }
+
+    let ground = ground.map(|(slot, z)| (slot, z, labels.remove(slot)));
 
     // The vertical datum stops at each slab face. Keep the section open at both ends.
     for (pair, depth) in ticks.windows(2).zip(&depths) {
@@ -313,7 +330,17 @@ fn paint_outline(
             } else {
                 labels[index - 1] + 21.
             };
-            let wall_y = top.max(above).min(label - 21.);
+            let mut wall_y = top.max(above).min(label - 21.);
+            if let Some((slot, _, ground_y)) = ground
+                && slot == index
+                && (wall_y - ground_y).abs() < 21.
+            {
+                wall_y = if wall_y <= ground_y && ground_y - 21. >= above {
+                    ground_y - 21.
+                } else {
+                    ground_y + 21.
+                };
+            }
             if (wall_y - top).abs() > 0.5 {
                 painter.line_segment(
                     [pos2(axis, top), pos2(start - 3., wall_y)],
@@ -357,5 +384,42 @@ fn paint_outline(
                 ui.scroll_to_rect(row_rect, Some(Align::Center));
             }
         }
+    }
+    if let Some((_, z, label)) = ground {
+        let y = project(z);
+        let green = Color32::from_rgb(157, 213, 147);
+        let tail = axis + TICK_WIDTH + 2.;
+        painter.line_segment([pos2(axis - 3., y), pos2(tail, y)], Stroke::new(1.5, green));
+        for x in [axis, axis + 4., axis + 8.] {
+            painter.line_segment([pos2(x, y), pos2(x - 3., y + 4.)], Stroke::new(1., green));
+        }
+        let start = axis + TICK_WIDTH + 6.;
+        painter.line_segment(
+            [pos2(tail, y), pos2(start - 2., label)],
+            Stroke::new(1., green),
+        );
+        let name = localization::text("Site ground");
+        let value = elevation_label(z);
+        for (text, offset, size) in [(name, -0.5, 12.), (value.as_str(), 0.5, 11.)] {
+            painter.text(
+                pos2(start, label + LINE_HEIGHT * offset),
+                Align2::LEFT_CENTER,
+                text,
+                FontId::proportional(size),
+                green,
+            );
+        }
+        let area = Rect::from_min_max(
+            pos2(start, label - LINE_HEIGHT),
+            pos2(canvas.right(), label + LINE_HEIGHT),
+        );
+        ui.interact(area, ui.id().with("site-ground"), egui::Sense::hover())
+            .widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::Label,
+                    true,
+                    format!("{name} · {value}"),
+                )
+            });
     }
 }
