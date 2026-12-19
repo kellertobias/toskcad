@@ -1975,6 +1975,27 @@ impl ModelToolController {
         matches!(&self.form, Some(ModelForm::Cabinet(form)) if form.panel_body().is_none())
     }
 
+    pub(crate) fn drag_cabinet_shelf(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        camera: crate::camera::Camera,
+        session: &Session,
+    ) {
+        if let Some(ModelForm::Cabinet(form)) = &mut self.form
+            && form.drag_shelf(response, camera, session)
+        {
+            let stamp = form.stamp();
+            // Keep the first deadline during a continuous drag, so moving the
+            // pointer cannot postpone every native preview until release.
+            let pending = self.auto_preview;
+            self.schedule_auto_preview(ui, stamp);
+            if let Some((_, deadline)) = pending {
+                self.auto_preview = Some((stamp, deadline));
+            }
+        }
+    }
+
     /// Envelope dimensions of the open Panel / carcass form, for the viewport.
     pub fn cabinet_guide(
         &mut self,

@@ -5989,7 +5989,7 @@ impl SketchEditor {
             self.initial_model_bounds(scene.as_deref())
         };
         let cabinet = self.model.cabinet_active() && !developed_view && !self.architecture.planar();
-        let cabinet_guide = self.model.cabinet_guide(session);
+        let mut cabinet_guide = self.model.cabinet_guide(session);
         let layout_changed = self.viewport_panes.cabinet_layout(
             &mut self.camera,
             cabinet,
@@ -6082,6 +6082,11 @@ impl SketchEditor {
             }
         }
         let reference_camera = self.viewport_panes.is_split() && !self.camera.perspective;
+        if cabinet && reference_camera && !self.measurement.active() {
+            self.model
+                .drag_cabinet_shelf(ui, &response, self.camera, session);
+            cabinet_guide = self.model.cabinet_guide(session);
+        }
         let pan_fixed_view = developed_view || self.architecture.planar() || reference_camera;
         use crate::camera_gestures::Navigation;
         let navigation = if pan_fixed_view {

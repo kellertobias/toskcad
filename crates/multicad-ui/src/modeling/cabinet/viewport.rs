@@ -83,7 +83,7 @@ impl CabinetPanel {
     }
 
     pub(in crate::modeling) fn dragging(&self) -> bool {
-        self.resize.active() || self.pose.active()
+        self.shelf_drag.is_some() || self.resize.active() || self.pose.active()
     }
 
     #[cfg(test)]

@@ -266,6 +266,7 @@ pub(super) struct CabinetPanel {
     setback: DimensionField,
     clearance: DimensionField,
     options: Option<CabinetFields>,
+    shelf_drag: Option<(cabinet_edit::ShelfHandle, egui::Pos2)>,
     group: bool,
     // Both: front band on carcasses, chosen edges on panels.
     banded: bool,
@@ -341,6 +342,7 @@ impl CabinetPanel {
             setback: field(20., "mm"),
             clearance: field(1., "mm"),
             options: None,
+            shelf_drag: None,
             group: true,
             banded: true,
             band: field(2., "mm"),
@@ -436,6 +438,89 @@ impl CabinetPanel {
             self.guide = Some((self.stamp, revision, guide));
         }
         self.guide.as_ref().and_then(|(.., g)| g.as_ref())
+    }
+    pub(super) fn drag_shelf(
+        &mut self,
+        response: &egui::Response,
+        camera: crate::camera::Camera,
+        session: &Session,
+    ) -> bool {
+        let Some(guide) = self.guide(session.document(), session.revision()) else {
+            return false;
+        };
+        let hover = response
+            .hover_pos()
+            .and_then(|pos| guide.shelf_at(camera, response.rect, pos));
+        let primary = egui::PointerButton::Primary;
+        if response.ctx.input(|i| i.pointer.button_pressed(primary)) {
+            self.shelf_drag = hover.zip(response.hover_pos());
+        }
+        let dragging = response.dragged_by(primary) || response.drag_stopped_by(primary);
+        let drag = self.shelf_drag;
+        if !response.ctx.input(|i| i.pointer.primary_down()) {
+            self.shelf_drag = None;
+        }
+        if hover.is_some() || drag.is_some() {
+            response
+                .ctx
+                .set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
+        let (Some((handle, press)), Some(pos)) = (drag, response.interact_pointer_pos()) else {
+            return false;
+        };
+        if !dragging {
+            return false;
+        }
+        let delta = f64::from((press.y - pos.y) / camera.scale);
+        match self.move_shelf(session, handle, delta) {
+            Ok(changed) => changed,
+            Err(error) => {
+                egui::Tooltip::always_open(
+                    response.ctx.clone(),
+                    response.layer_id,
+                    response.id.with("shelf-error"),
+                    pos,
+                )
+                .show(|ui| {
+                    ui.label(error);
+                });
+                false
+            }
+        }
+    }
+
+    fn move_shelf(
+        &mut self,
+        session: &Session,
+        handle: cabinet_edit::ShelfHandle,
+        delta: f64,
+    ) -> Result<bool, String> {
+        let Some(current) = &self.options else {
+            return Ok(false);
+        };
+        let mut next = current.clone();
+        if !next.move_shelf(session.document(), handle, delta)? {
+            return Ok(false);
+        }
+        let original = self.options.replace(next);
+        let checked = self.request(session.document(), true).and_then(|command| {
+            let CabinetCommand::Carcass { request, .. } = command else {
+                return Err("Select a cabinet".into());
+            };
+            cabinet_edit::carcass_guide(session.document(), &request.definition)
+        });
+        match checked {
+            Ok(guide) => {
+                self.stamp.changed();
+                self.error = None;
+                self.guide = Some((self.stamp, session.revision(), Some(guide)));
+                Ok(true)
+            }
+            Err(error) => {
+                self.options = original;
+                Err(error)
+            }
+        }
     }
     /// Open an applied panel: a carcass panel opens its carcass.
     pub fn existing(document: &Document, feature: EntityId) -> Result<Self, String> {

@@ -126,8 +126,16 @@ pub struct CabinetGuide {
     pub shelves: Vec<GuideShelf>,
     pub notes: Vec<([f64; 3], String)>,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ShelfHandle {
+    pub key: u32,
+    pub height: f64,
+    pub level: Option<u32>,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct GuideShelf {
+    handle: Option<ShelfHandle>,
+    thickness: f64,
     pub corners: [[f64; 3]; 4],
     pub label: String,
     pub adjustable: Option<bool>,
@@ -292,6 +300,15 @@ pub fn carcass_guide(
                 (format!("Shelf {} · {}", index + 1, format_mm(height)), None)
             };
             Some(GuideShelf {
+                handle: explicit.map(|(_, s)| ShelfHandle {
+                    key: index,
+                    height,
+                    level: match s.support {
+                        model::ShelfSupport::Fixed => None,
+                        model::ShelfSupport::System32 { level } => Some(level),
+                    },
+                }),
+                thickness: b.thickness_mm,
                 corners: [top, add(top, lu), add(add(top, lu), wv), add(top, wv)],
                 label,
                 adjustable,
@@ -308,6 +325,35 @@ pub fn carcass_guide(
 }
 
 impl CabinetGuide {
+    pub(super) fn shelf_at(
+        &self,
+        camera: Camera,
+        rect: egui::Rect,
+        pos: egui::Pos2,
+    ) -> Option<ShelfHandle> {
+        if camera.perspective || !rect.contains(pos) {
+            return None;
+        }
+        self.shelves
+            .iter()
+            .filter_map(|s| {
+                let handle = s.handle?;
+                let project = |p: [f64; 3]| {
+                    let [x, y, _] = camera.project(p.map(|v| v as f32), rect);
+                    egui::pos2(x, y)
+                };
+                let mut corner = s.corners[1];
+                corner[2] += s.thickness;
+                let bounds = egui::Rect::from_two_pos(project(s.corners[0]), project(corner));
+                bounds
+                    .expand(5.)
+                    .contains(pos)
+                    .then_some((handle, (bounds.center().y - pos.y).abs()))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(h, _)| h)
+    }
+
     /// View framing follows the draft envelope and dimension extension lines,
     /// including an empty document before its first native Preview.
     pub fn fit_points(&self) -> Vec<[f32; 3]> {

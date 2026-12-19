@@ -161,6 +161,34 @@ pub(super) fn value(
         .value_in(multicad_core::parameters::Unit::Millimeter, Some(p))
 }
 impl CabinetFields {
+    pub(super) fn move_shelf(
+        &mut self,
+        document: &Document,
+        handle: cabinet_edit::ShelfHandle,
+        delta: f64,
+    ) -> Result<bool, String> {
+        let Some(row) = self.shelves.iter_mut().find(|row| row.key == handle.key) else {
+            return Ok(false);
+        };
+        if let Some(start) = handle.level {
+            let target = (f64::from(start) + delta / model::SYSTEM32_PITCH_MM)
+                .round()
+                .max(0.) as u32;
+            if row.level == target {
+                return Ok(false);
+            }
+            row.level = target;
+        } else {
+            let target = ((handle.height + delta) * 1000.).round() / 1000.;
+            let p = parameters::evaluate(document).map_err(|e| e.to_string())?;
+            if (value(&row.underside, document, &p)? - target).abs() < 0.0005 {
+                return Ok(false);
+            }
+            row.underside.set_exact_literal(target, "mm");
+        }
+        Ok(true)
+    }
+
     pub(super) fn new(stock: Option<EntityId>, thickness: f64) -> Self {
         Self {
             toe: field(100., "mm"),
@@ -348,6 +376,9 @@ impl CabinetFields {
     ) -> bool {
         let mut changed = false;
         ui.strong(crate::localization::text("Individual shelves"));
+        ui.small(crate::localization::text(
+            "Drag a shelf in Front to change its height. System 32 shelves snap to hole levels.",
+        ));
         ui.label(crate::localization::text("Default shelf material / stock"));
         changed |= stock_combo(ui, "default-shelf-stock", stocks, &mut self.stock, false).0;
         ui.small(crate::localization::text(

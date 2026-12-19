@@ -1019,6 +1019,141 @@ fn a_staged_frame_member_is_visible_from_other_panes_before_apply() {
 }
 
 #[test]
+fn cabinet_drag_repositions_saved_shelves_on_their_own_supports() {
+    use multicad_core::project_file::{self, ProjectFile};
+    let mut setup = Harness::new(Document::new("Shelf drag").unwrap());
+    for command in ["materials", "new-panel-stock", "apply", "model", "cabinet"] {
+        setup.app.submit_line(command.into());
+        setup.frame(vec![]);
+    }
+    let ready = |app: &Application| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    };
+    setup.until("initial cabinet", ready);
+    setup.app.submit_line("apply".into());
+    setup.frame(vec![]);
+    let doc = setup.app.current().session.document();
+    let id = model::carcasses(doc).next().unwrap().id;
+    let (_, feature, body) = model::carcass_panels(doc, id)
+        .unwrap()
+        .into_iter()
+        .find(|(role, ..)| matches!(role, model::PanelRole::Shelf { index: 0 }))
+        .unwrap();
+    for adjustable in [false, true] {
+        let mut session = Session::new(doc.clone()).unwrap();
+        if adjustable {
+            let mut def = model::read_carcass(doc, id).unwrap();
+            def.construction = model::Construction::TopBottomFullWidth;
+            def.cabinet.as_mut().unwrap().shelves[0].support =
+                model::ShelfSupport::System32 { level: 6 };
+            let edit =
+                model::prepare_carcass_edit(&session, 0, Actor::local(Channel::Ui), id, &def)
+                    .unwrap();
+            session.commit(edit.model.prepared).unwrap();
+        }
+        let original = session.document();
+        let mut h = Harness::new(original.clone());
+        let initial = h
+            .app
+            .current()
+            .scene
+            .visible()
+            .unwrap()
+            .native_instance_bounds(body)
+            .unwrap()[0][2];
+        let target = initial + if adjustable { 64. } else { 57. };
+        for cancel in [true, false] {
+            let p = h.app.current_mut();
+            p.sketch
+                .begin_feature_edit(&p.session, &p.resources, &p.scene, feature, Channel::Ui)
+                .unwrap();
+            h.frame(vec![]);
+            h.frame(vec![]);
+            let views = h.app.current().sketch.viewport_panes_for_tests();
+            let front = views[orthographic_index(&views, 1)];
+            let at = |z: f64| in_pane(front, [160., 20., z as f32]);
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let start = at(initial);
+            h.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+            let end = at(initial + 57.);
+            h.frame(vec![egui::Event::PointerMoved(end)]);
+            h.until("live dragged shelf before releasing", |app| {
+                let p = app.current();
+                p.sketch
+                    .model_preview_scene(&p.session, &p.resources)
+                    .and_then(|s| s.native_instance_bounds(body))
+                    .is_some_and(|b| (b[0][2] - target).abs() < 0.01)
+            });
+            assert_eq!(h.app.current().session.document(), original);
+            assert!(!ready(&h.app));
+            // An impossible position may not replace the last valid candidate.
+            h.frame(vec![egui::Event::PointerMoved(at(850.))]);
+            h.frame(vec![button(at(850.), false)]);
+            h.until("valid shelf after release", ready);
+            h.app
+                .submit_line(if cancel { "discard" } else { "apply" }.into());
+            h.frame(vec![]);
+            if cancel {
+                assert_eq!(h.app.current().session.document(), original);
+            }
+        }
+        wait_scene(&mut h, 1);
+        let mut bytes = Vec::new();
+        project_file::write(
+            &ProjectFile::new(h.app.current().session.document().clone()).unwrap(),
+            &mut bytes,
+            Default::default(),
+        )
+        .unwrap();
+        let saved = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        let opened = Harness::new(saved.clone());
+        let z = opened
+            .app
+            .current()
+            .scene
+            .visible()
+            .unwrap()
+            .native_instance_bounds(body)
+            .unwrap()[0][2];
+        assert!((z - target).abs() < 0.01);
+        let shelf = &model::read_carcass(&saved, id)
+            .unwrap()
+            .cabinet
+            .unwrap()
+            .shelves[0];
+        if adjustable {
+            assert_eq!(shelf.support, model::ShelfSupport::System32 { level: 8 });
+        } else {
+            assert!(
+                (shelf
+                    .underside
+                    .value_in(multicad_core::parameters::Unit::Millimeter, None)
+                    .unwrap()
+                    - target)
+                    .abs()
+                    < 0.01
+            );
+        }
+        h.app.submit_line("undo".into());
+        h.frame(vec![]);
+        assert_eq!(h.app.current().session.document(), original);
+    }
+}
+
+#[test]
 fn cabinet_pairs_live_front_guides_with_a_clean_preview_and_restores_layout() {
     for multi in [false, true] {
         let mut h = Harness::new(Document::new("Live cabinet").unwrap());
