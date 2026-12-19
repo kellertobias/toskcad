@@ -245,7 +245,9 @@ impl SketchEditor {
     pub(crate) fn waiting_for_draw_point(&self) -> bool {
         self.editing
             && self.tool.is_some_and(|tool| {
-                !tool.corner() && (tool != DrawTool::Text || self.text_tool.editing.is_none())
+                !tool.corner()
+                    && (tool != DrawTool::Text
+                        || self.text_tool.editing.is_none() && self.text_tool.pick.is_none())
             })
             && self.first.is_none()
             && self.spline_poles.is_empty()

@@ -810,6 +810,13 @@ fn collinear(a: &Span, b: &Span) -> bool {
 }
 impl SpanPen {
     fn push(&mut self, control: [f64; 2], end: [f64; 2]) {
+        if self.error.is_some() {
+            return;
+        }
+        if self.contours.len() >= MAX_TEXT_CONTOURS || self.current.len() > MAX_CONTOUR_POLES / 2 {
+            self.error = Some("Glyph exceeds the sketch outline budget".into());
+            return;
+        }
         if same(self.at, end) && same(self.at, control) {
             return;
         }

@@ -4741,7 +4741,7 @@ impl SketchEditor {
                     else if self.picking{Some(Owner::Plane)}
                     else if self.moving{Some(Owner::Move)}
                     else if self.operations.tool().is_some(){Some(Owner::Operation)}
-                    else if self.tool.is_some_and(|tool|tool.guide(0,0).finish_action || (tool == DrawTool::Text && self.text_tool.editing.is_some())){Some(Owner::Drawing)}else{None};
+                    else if self.tool.is_some_and(|tool|tool.guide(0,0).finish_action || (tool == DrawTool::Text && (self.text_tool.editing.is_some() || self.text_tool.draft.path.is_some()))){Some(Owner::Drawing)}else{None};
                 let accent=if sketch_mode{crate::registry::Mode::Sketch.color()}else{crate::registry::Mode::Model.color()};
                 crate::inspector_actions::scope_with_preview(ui,owner,accent,owner == Some(Owner::Model),|ui| {
                         if self.image_active(){self.image_inspector(ui,session);return;}
@@ -7264,6 +7264,9 @@ impl SketchEditor {
         }
         // Placement changes only the frame. Read solved geometry and occurrence
         // stamps from the committed source, including for a new face attachment.
+        if sketch_mode && self.editing && self.tool == Some(DrawTool::Text) {
+            self.drag_text(session, &response, rect);
+        }
         let doc = self
             .constraints
             .preview_document()
@@ -7389,7 +7392,7 @@ impl SketchEditor {
                 }
                 continue;
             }
-            if let Ok((source, frame, _)) =
+            if let Ok((mut source, frame, _)) =
                 self.read_sketch_with_hash(doc, e.id, session.revision(), source_hash)
             {
                 let frame = if self.selected == Some(e.id) && self.preview.is_some() {
@@ -7529,11 +7532,24 @@ impl SketchEditor {
                     })
                     .map(|c| c.id)
                     .collect();
-                let shape_highlight = if self.selected == Some(e.id) {
+                let mut shape_highlight = if self.selected == Some(e.id) {
                     self.element_highlight(session.document())
                 } else {
                     Default::default()
                 };
+                if self.editing
+                    && self.selected == Some(e.id)
+                    && self.tool == Some(DrawTool::Text)
+                    && let Some(anchor) =
+                        self.preview_text(&mut source.geometry, &mut shape_highlight)
+                {
+                    let world = surface.point(anchor);
+                    let stroke = Stroke::new(1.5, Color32::from_rgb(255, 176, 64));
+                    painter.circle_stroke(project(world, &self.camera), 4., stroke);
+                    for pane in &passive {
+                        pane.painter.circle_stroke(pane.project(world), 4., stroke);
+                    }
+                }
                 for g in &source.geometry {
                     let construction = constrained.as_ref().is_some_and(|(source, _, _)| {
                         source
@@ -10997,7 +11013,7 @@ mod tests {
         );
         assert_eq!(editor.text_tool.draft, placed[0].style);
         assert_eq!(session.document(), &before, "selection changes nothing");
-        // The active tool selects letters. Placement requires New text mode.
+        // The active tool selects letters, and another click in empty space places a copy.
         editor.clear_text_edit();
         click_sketch(&ctx, &mut editor, &mut session, stem);
         assert_eq!(texts(&session).len(), 1);
@@ -11005,9 +11021,6 @@ mod tests {
             editor.text_tool.editing.as_ref().map(|text| text.id),
             Some(placed[0].id)
         );
-        click_sketch(&ctx, &mut editor, &mut session, [-60., -40.]);
-        assert_eq!(texts(&session).len(), 1);
-        editor.clear_text_edit();
         click_sketch(&ctx, &mut editor, &mut session, [-60., -40.]);
         assert_eq!(texts(&session).len(), 2, "{}", editor.message);
     }

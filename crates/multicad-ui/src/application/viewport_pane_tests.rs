@@ -1627,3 +1627,73 @@ fn spatial_workplane_keeps_native_tools_on_an_oblique_view_and_reopens() {
         Some(owner)
     );
 }
+
+#[test]
+fn sketch_text_pointer_drag_and_live_draft_in_planar_and_spatial_views() {
+    use super::sketch_select_tests::SketchHarness;
+    for spatial in [false, true] {
+        let mut s = if spatial {
+            let mut h = choose_sketch_from_common_ribbon("3D");
+            h.click_label("View");
+            h.click_label("Draw on plane");
+            SketchHarness { h }
+        } else {
+            SketchHarness::new()
+        };
+        s.settle();
+        s.tool(DrawTool::Text);
+        s.h.type_into_field("Text content", "H");
+        s.click([0., 0.], egui::Vec2::ZERO);
+        let original = s.source().sketch.texts[0].clone();
+        let revision = s.h.revision();
+        s.h.type_into_field("Text content", "HHHHH");
+        let mut extended = original.clone();
+        extended.style.text = "HHHHH".into();
+        let extra = extended.contours().unwrap()[4].poles[0];
+        assert!(
+            s.highlighted_at(extra),
+            "draft appears while typing, spatial={spatial}"
+        );
+        assert_eq!(
+            s.source().sketch.texts.as_slice(),
+            std::slice::from_ref(&original)
+        );
+        s.h.click_label("Cancel");
+        s.settle();
+        s.h.click_label("Text 1 “H”");
+        s.settle();
+        let from = s.screen(original.style.position_mm);
+        let dest = [12., 8.];
+        let to = s.screen(dest);
+        let event = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: Default::default(),
+        };
+        s.h.frame(vec![egui::Event::PointerMoved(from), event(from, true)]);
+        s.h.frame(vec![egui::Event::PointerMoved(to)]);
+        assert_eq!(s.h.revision(), revision);
+        let mut moved = original.clone();
+        moved.style.position_mm = dest;
+        assert!(
+            s.highlighted_at(moved.contours().unwrap()[0].poles[0]),
+            "drag preview spatial={spatial}"
+        );
+        s.h.frame(vec![event(to, false)]);
+        s.settle();
+        assert_eq!(
+            s.h.revision(),
+            revision + 1,
+            "drag commits once spatial={spatial}"
+        );
+        let after = s.source().sketch.texts[0].clone();
+        assert_eq!(original.id, after.id);
+        for (a, b) in after.style.position_mm.into_iter().zip(dest) {
+            assert!((a - b).abs() < 0.001, "{a} {b}");
+        }
+        s.h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+        s.settle();
+        assert_eq!(s.source().sketch.texts, [original]);
+    }
+}

@@ -34,6 +34,9 @@ impl TextPath {
         }
         Ok(())
     }
+    pub fn length_mm(&self, geometry: &[Geometry]) -> Result<f64, DocumentError> {
+        Ok(self.resolve(geometry)?.total)
+    }
     pub fn frame(&self, geometry: &[Geometry]) -> Result<(Point, Point), DocumentError> {
         let route = self.resolve(geometry)?;
         route.frame(0.)

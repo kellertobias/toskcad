@@ -19,7 +19,15 @@ fn sketch_text_edits_the_selected_object_and_delete_is_undoable() {
     let original = sketch.source().sketch.texts[0].clone();
     let revision = sketch.h.revision();
 
-    sketch.h.click_label("New text");
+    assert!(
+        !sketch
+            .h
+            .texts()
+            .iter()
+            .any(|label| matches!(label.as_str(), "New text" | "Position X" | "Position Y"))
+    );
+    sketch.h.click_label("Cancel");
+    sketch.tool(DrawTool::Text);
     sketch.h.type_into_field("Text content", "Unplaced draft");
     // Click just outside the rendered left contour. The screen-space
     // tolerance must select the H even with sketch snapping enabled.
@@ -121,9 +129,10 @@ fn sketch_text_edits_the_selected_object_and_delete_is_undoable() {
     assert_eq!(sketch.source().sketch.texts, saved);
 
     sketch.h.click_label("Text 1 “HELLO”");
-    sketch.h.click_label("New text");
-    sketch.h.type_into_field("Text content", "B");
     sketch.click([30., 0.], egui::Vec2::ZERO);
+    sketch.h.type_into_field("Text content", "B");
+    sketch.h.click_label("Apply");
+    sketch.settle();
     let texts = sketch.source().sketch.texts;
     assert_eq!(texts.len(), 2);
     assert_eq!(texts[0], saved[0]);
@@ -799,4 +808,71 @@ fn after_drawing_without_esc_a_click_on_an_edge_selects_it() {
     // Polyline keeps going: the status line names it.
     s.tool(DrawTool::Polyline);
     assert!(s.message().starts_with("Polyline · "), "{}", s.message());
+}
+
+#[test]
+fn sketch_text_path_picks_drawn_shapes_and_detaches_without_moving_the_anchor() {
+    for circle in [true, false] {
+        let mut s = SketchHarness::new();
+        if circle {
+            s.draw(DrawTool::Circle, &["0", "0", "20"]);
+        } else {
+            s.draw(DrawTool::Rectangle, &["-20", "-10", "20", "10"]);
+        }
+        s.tool(DrawTool::Text);
+        s.h.type_into_field("Text content", "HO");
+        s.h.click_label("Follow path");
+        s.click([20., 0.], egui::Vec2::ZERO);
+        assert!(s.source().sketch.texts.is_empty());
+        s.h.click_label("Apply");
+        s.settle();
+        let source = s.source();
+        let label = &source.sketch.texts[0];
+        let path = label.style.path.as_ref().unwrap();
+        assert_eq!(path.curves.len(), if circle { 1 } else { 4 });
+        let geometry = source.sketch.curve_geometry().unwrap();
+        assert_eq!(label.contours_on(&geometry).unwrap().len(), 3);
+        let anchor = path.frame(&geometry).unwrap().0;
+        s.h.click_label("Detach");
+        s.h.click_label("Apply");
+        s.settle();
+        let after = s.source().sketch.texts[0].clone();
+        assert!(after.style.path.is_none());
+        assert_eq!(after.style.position_mm, anchor);
+        assert_eq!(after.id, label.id);
+    }
+}
+
+#[test]
+fn sketch_text_can_extend_a_short_initial_baseline_before_applying() {
+    let mut s = SketchHarness::new();
+    s.draw(DrawTool::Line, &["0", "0", "4", "0"]);
+    s.draw(DrawTool::Line, &["4", "0", "40", "0"]);
+    s.tool(DrawTool::Text);
+    s.h.type_into_field("Text content", "HELLO");
+    s.h.click_label("Follow path");
+    s.click([2., 0.], egui::Vec2::ZERO);
+    assert!(s.source().sketch.texts.is_empty());
+    assert!(
+        s.h.texts()
+            .iter()
+            .any(|label| label.contains("does not fit")),
+        "{:?}",
+        s.h.texts()
+    );
+    s.h.click_label("Add edge");
+    s.click([25., 0.], egui::Vec2::ZERO);
+    s.h.click_label("Apply");
+    s.settle();
+    let source = s.source();
+    assert_eq!(
+        source.sketch.texts[0]
+            .style
+            .path
+            .as_ref()
+            .unwrap()
+            .curves
+            .len(),
+        2
+    );
 }

@@ -62,8 +62,14 @@ impl SystemFont {
     pub fn index(&self) -> u32 {
         self.index
     }
+    pub fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
+    pub fn fingerprint(bytes: &[u8]) -> [u8; 32] {
+        Sha256::digest(bytes).into()
+    }
     pub fn matches(&self, bytes: &[u8]) -> bool {
-        self.digest == <[u8; 32]>::from(Sha256::digest(bytes))
+        self.digest == Self::fingerprint(bytes)
     }
     pub fn covers(&self, text: &str) -> bool {
         text.chars()
@@ -94,7 +100,7 @@ impl SystemFont {
         let stored = Self {
             name,
             index,
-            digest: Sha256::digest(bytes).into(),
+            digest: Self::fingerprint(bytes),
             cap_height: font.cap_height,
             line_pitch: font.line_pitch,
             glyphs,

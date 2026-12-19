@@ -11,6 +11,7 @@ struct Installed {
     name: String,
     index: u32,
     file: PathBuf,
+    digest: [u8; 32],
 }
 
 fn read(path: &Path) -> Option<Vec<u8>> {
@@ -44,15 +45,17 @@ fn scan(root: &Path, depth: usize, out: &mut Vec<Installed>) {
                 })
             && let Some(data) = read(&file)
         {
-            out.extend(
-                system_font_faces(&data)
-                    .into_iter()
-                    .map(|(index, name)| Installed {
-                        name,
-                        index,
-                        file: file.clone(),
-                    }),
-            );
+            let faces = system_font_faces(&data);
+            if faces.is_empty() {
+                continue;
+            }
+            let digest = SystemFont::fingerprint(&data);
+            out.extend(faces.into_iter().map(|(index, name)| Installed {
+                name,
+                index,
+                file: file.clone(),
+                digest,
+            }));
         }
     }
 }
@@ -99,7 +102,12 @@ fn catalog(ctx: &egui::Context) -> Option<&'static [Installed]> {
     });
     DATA.get().map(Vec::as_slice)
 }
-pub(super) fn picker(ui: &mut egui::Ui, draft: &mut TextStyle) -> Result<(), String> {
+pub(super) type Lookup = ([u8; 32], u32, String);
+pub(super) fn picker(
+    ui: &mut egui::Ui,
+    draft: &mut TextStyle,
+    last: &mut Option<Lookup>,
+) -> Result<(), String> {
     let list = catalog(ui.ctx());
     let mut choice = None;
     ui.label(crate::localization::text("Font"));
@@ -123,7 +131,9 @@ pub(super) fn picker(ui: &mut egui::Ui, draft: &mut TextStyle) -> Result<(), Str
                 for face in list {
                     if ui
                         .selectable_label(
-                            draft.system_font.is_some() && draft.font_name() == face.name,
+                            draft.system_font.as_ref().is_some_and(|s| {
+                                s.digest() == face.digest && s.index() == face.index
+                            }),
                             &face.name,
                         )
                         .clicked()
@@ -136,6 +146,7 @@ pub(super) fn picker(ui: &mut egui::Ui, draft: &mut TextStyle) -> Result<(), Str
             }
         });
     if let Some(face) = choice {
+        *last = None;
         let data = read(&face.file).ok_or("Font file unavailable")?;
         let font =
             SystemFont::from_bytes(&data, face.index, &draft.text).map_err(|e| e.to_string())?;
@@ -144,9 +155,14 @@ pub(super) fn picker(ui: &mut egui::Ui, draft: &mut TextStyle) -> Result<(), Str
         && !stored.covers(&draft.text)
         && let Some(list) = list
     {
+        let key = (stored.digest(), stored.index(), draft.text.clone());
+        if last.as_ref() == Some(&key) {
+            return Ok(());
+        }
+        *last = Some(key);
         for face in list
             .iter()
-            .filter(|f| f.name == stored.name() && f.index == stored.index())
+            .filter(|f| f.digest == stored.digest() && f.index == stored.index())
         {
             if let Some(data) = read(&face.file)
                 && stored.matches(&data)
@@ -157,6 +173,8 @@ pub(super) fn picker(ui: &mut egui::Ui, draft: &mut TextStyle) -> Result<(), Str
                 break;
             }
         }
+    } else {
+        *last = None;
     }
     Ok(())
 }
