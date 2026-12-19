@@ -9,7 +9,7 @@ use multicad_model::{Compiler, GeometryBackend, Model};
 use multicad_precision::PortableMath as _;
 
 fn apartment() -> Session {
-    let mut bytes = include_bytes!("../../../examples/apartment.tcd").as_slice();
+    let mut bytes = include_bytes!("../../../examples/legacy/apartment.tcd").as_slice();
     let opened = project_file::read(
         &mut bytes,
         Default::default(),

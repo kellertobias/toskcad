@@ -170,14 +170,23 @@ mod tests {
                     &["Drill guide", "Body", "Printed drill-guide body"],
                     &["Drill guide", "Sliding fence", "Left clamp"],
                 ],
-                "apartment.tcd" => &[
-                    &["Rooms", "Living room", "Sofa"],
-                    &["Rooms", "Workshop", "Workbench"],
-                    &["Rooms", "Workshop", "Cabinet"],
-                ],
+                "pantry-shelves.tcd" => &[&["Pantry shelves"]],
+                "kitchen-base.tcd" => &[&["Kitchen base"]],
+                "dining-table.tcd" => &[&["Dining table"]],
+                "reading-table.tcd" => &[&["Reading table"]],
+                "sofa.tcd" => &[&["Sofa"]],
+                "window-seat.tcd" => &[&["Window seat"]],
+                "bed.tcd" => &[&["Bed"]],
+                "wardrobe.tcd" => &[&["Wardrobe"]],
+                "vanity.tcd" => &[&["Vanity"]],
+                "mirror.tcd" => &[&["Mirror"]],
+                "linen-cabinet.tcd" => &[&["Linen cabinet"]],
+                "towel-rail.tcd" => &[&["Towel rail"]],
                 "house.tcd" => &[
                     &["Linden Street"],
-                    &["Basement"],
+                    &["Basement", "Furnishings", "Workbench"],
+                    &["Basement", "Furnishings", "Cabinet"],
+                    &["Upper floor", "Furnishings", "Bed"],
                     &["Ground floor"],
                     &["Upper floor"],
                     &["Attic"],
@@ -225,6 +234,18 @@ mod tests {
                 "wall-plug.tcd" => &[&["Wall plug"]],
                 other => panic!("Add expected Model tree paths for {other}"),
             };
+            if entry.file == "house.tcd" {
+                let furnishings: Vec<_> = tree
+                    .rows(&session)
+                    .unwrap()
+                    .iter()
+                    .filter(|row| row.name == "Furnishings")
+                    .map(|row| row.id)
+                    .collect();
+                for id in furnishings {
+                    tree.set_expanded(id, true);
+                }
+            }
             let visible = paths(&mut tree, &session);
             for path in required {
                 assert!(

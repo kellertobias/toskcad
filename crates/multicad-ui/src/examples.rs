@@ -225,7 +225,7 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<Vec<ManifestEntry>, String> {
     Ok(entries)
 }
 
-fn read_card(path: &Path) -> Result<ProjectCard, String> {
+pub(crate) fn read_card(path: &Path) -> Result<ProjectCard, String> {
     let file = fs::File::open(path).map_err(|e| e.to_string())?;
     project_file::card(
         &mut BufReader::new(file),

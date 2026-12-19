@@ -1,10 +1,13 @@
 //! Generate Linden House and its checked drawing set. See docs/architecture/demo-projects.md.
 mod attic;
 mod building;
+mod furniture;
 #[path = "../support/example_hierarchy.rs"]
 #[allow(dead_code)]
 mod hierarchy;
 mod interior;
+#[path = "../support/native_preview.rs"]
+mod native_preview;
 mod sheets;
 mod site;
 
@@ -21,7 +24,7 @@ use multicad_model::Compiler;
 use std::{fs, path::Path};
 type Error = Box<dyn std::error::Error>;
 type Result<T = ()> = std::result::Result<T, Error>;
-const TITLE: &str = "Linden House";
+const TITLE: &str = "Linden House and Workshop";
 const LEVELS: [(&str, f64); 3] = [
     ("Basement", -2000.),
     ("Ground floor", 1000.),
@@ -68,8 +71,8 @@ struct House {
     entrance: Vec<Id>,
 }
 impl House {
-    fn new() -> Result<Self> {
-        let mut doc = Document::new(TITLE)?;
+    fn palette(title: &str) -> Result<(Document, std::collections::BTreeMap<&'static str, Id>)> {
+        let mut doc = Document::new(title)?;
         let mut colors = std::collections::BTreeMap::new();
         for (name, [r, g, b], density) in [
             ("Lime render", [242, 232, 210], 1600.),
@@ -99,6 +102,10 @@ impl House {
             colors.insert(name, material.id);
             doc.insert(material)?;
         }
+        Ok((doc, colors))
+    }
+    fn new() -> Result<Self> {
+        let (doc, colors) = Self::palette(TITLE)?;
         let mut s = Session::new(doc)?;
         let mut levels = [Id::nil(); 3];
         for (i, (name, z)) in LEVELS.into_iter().enumerate() {
@@ -226,9 +233,11 @@ fn save(mut s: Session, dir: &Path, cover: Option<&String>) -> Result {
         };
         Some(multicad_ui::preview_capture::preview_from(&image)?)
     } else {
-        None
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/house.tcd");
+        let old = multicad_model::project_references::open_project(&shipped)?;
+        project_file::info::read(&old)?.preview
     };
-    let description = "Follow the path from Linden Street into a two-storey home. In Model try \
+    let description = "Explore a two-storey home and its basement workshop. Choose Cellar plan for the welded bench and cabinet. Related examples open the editable furniture. In Model try \
         ‘cutaway use Living rooms’ or ‘cutaway use Bath and bedrooms’. The basement rises 700 mm \
         above grade, then a 300 mm slab carries the entrance floor. Open Drawings for the plans \
         and sections, or Render for the street, garden, bathroom and attic cameras. In Architecture, \
@@ -279,6 +288,7 @@ fn main() -> Result {
     house.structure()?;
     house.landscape()?;
     house.furnish()?;
+    furniture::install(&mut house, dir)?;
     house.organize()?;
     house.views()?;
     save(house.s, dir, args.get(1))

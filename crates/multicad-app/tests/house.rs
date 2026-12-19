@@ -149,7 +149,28 @@ fn linden_house_keeps_levels_stairwells_fixtures_and_sheets()
     }
     let scene = model::read_render_scene(doc, model::render_scenes(doc).next().unwrap().id)?;
     assert!(scene.studio.other_cameras.iter().any(|c| c.name == "Attic"));
-    assert_eq!(scene.studio.other_cameras.len(), 3);
+    assert!(
+        scene
+            .studio
+            .other_cameras
+            .iter()
+            .any(|c| c.name == "Workshop")
+    );
+    assert_eq!(scene.studio.other_cameras.len(), 4);
+    let sources = symbols::project_sources(doc)?;
+    assert_eq!(sources.len(), 14);
+    for (_, source) in sources {
+        let placed = symbols::instances(doc, source.definition)?;
+        assert_eq!(placed.len(), 1);
+        assert!(
+            m.snapshot()
+                .leaf_occurrences
+                .keys()
+                .any(|key| key.root == placed[0].1.instance),
+            "{}",
+            source.path
+        );
+    }
     let book = drawings::books(doc).next().unwrap();
     let pages = drawings::read(doc, book)?
         .pages

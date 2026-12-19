@@ -1,4 +1,4 @@
-//! The shipped apartment demo (CAD-185), `examples/apartment.tcd`: it opens
+//! The archived apartment fixture (CAD-185), `examples/legacy/apartment.tcd`: it opens
 //! through the native project store with its name, description and
 //! preview; four named rooms are bounded by editable walls with door and
 //! window openings over one floor slab; the workshop holds a pinned
@@ -30,7 +30,7 @@ use multicad_model::{
 use std::path::{Path, PathBuf};
 
 fn shipped() -> PathBuf {
-    demo::repository().join(demo::SHIPPED_PATH)
+    examples().join("legacy/apartment.tcd")
 }
 fn examples() -> PathBuf {
     demo::repository().join("examples")
@@ -172,7 +172,7 @@ fn shipped_file_opens_with_rooms_walls_openings_and_both_workshop_references() {
         assert_eq!(definition.name, name.unwrap_or(source.name()));
         assert!(definition.revision.starts_with("source "));
     }
-    let checks = check_references(&document, Some(&shipped()), &[]).unwrap();
+    let checks = check_references(&document, Some(&shipped()), &[examples()]).unwrap();
     assert_eq!(checks.len(), 2);
     for check in &checks {
         assert_eq!(
@@ -268,14 +268,15 @@ fn shipped_file_opens_with_rooms_walls_openings_and_both_workshop_references() {
 }
 
 #[test]
-fn the_examples_gallery_copies_the_referenced_examples_next_to_the_apartment() {
+fn the_combined_house_replaces_the_apartment_and_copies_all_furniture() {
     use multicad_ui::examples;
     let catalog = examples::load(&examples()).unwrap();
+    assert!(catalog.entries.iter().all(|e| e.file != "apartment.tcd"));
     let index = catalog
         .entries
         .iter()
-        .position(|e| e.file == "apartment.tcd")
-        .expect("the apartment is listed in examples.json");
+        .position(|e| e.file == "house.tcd")
+        .unwrap();
     assert_eq!(
         referenced_files(&shipped()).unwrap(),
         SOURCES.map(PathBuf::from).to_vec()
@@ -285,18 +286,19 @@ fn the_examples_gallery_copies_the_referenced_examples_next_to_the_apartment() {
     let mut dependencies = catalog.dependencies(index, Some(&resolver)).unwrap();
     dependencies.sort();
     // The cabinet brings its own hardware library along.
-    assert_eq!(
-        dependencies,
-        [
-            "cabinet.tcd",
-            "libraries/cabinet-hardware-library.tcd",
-            "welded-workbench.tcd"
-        ]
-    );
+    let mut expected = referenced_files(&examples().join("house.tcd"))
+        .unwrap()
+        .into_iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect::<Vec<_>>();
+    expected.push("libraries/cabinet-hardware-library.tcd".into());
+    expected.sort();
+    assert_eq!(expected.len(), 15);
+    assert_eq!(dependencies, expected);
     let directory = tempfile::tempdir().unwrap();
     let copies = directory.path().join("ToskCAD Examples");
     let copy = examples::instantiate(&catalog, index, &copies, Some(&resolver)).unwrap();
-    assert_eq!(copy.copied_dependencies.len(), 3);
+    assert_eq!(copy.copied_dependencies.len(), 15);
     let document = open_project(&copy.path).unwrap();
     for (check, file) in check_references(&document, Some(&copy.path), &[])
         .unwrap()
@@ -431,7 +433,7 @@ fn walls_and_the_reference_stay_editable_through_save_and_reopen() {
 
 #[test]
 fn generator_rebuilds_the_shipped_project() {
-    let mut built = demo::build(&shipped()).unwrap();
+    let mut built = demo::build(&examples().join("apartment.tcd")).unwrap();
     demo::finish(&mut built).unwrap();
     let fresh = built.session.document();
     let shipped = open_project(&shipped()).unwrap();

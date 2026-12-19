@@ -2906,7 +2906,7 @@ fn rust_model_worker_publishes_all_bundled_project_scenes() {
     let mut store = crate::files::ProjectStore::new(scratch.path().join("recovery"));
     let mut worker = Backend::factory(GeometryBackend::Rust).unwrap()();
     for (index, (name, expected_leaves)) in [
-        ("apartment.tcd", 107),
+        ("legacy/apartment.tcd", 107),
         ("cabinet.tcd", 64),
         ("heavy-books.tcd", 40),
         ("linked-motion.tcd", 11),

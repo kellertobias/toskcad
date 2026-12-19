@@ -327,6 +327,7 @@ impl Application {
                 listing: listing.as_ref(),
             },
         );
+        self.related_examples(ui);
         let result = match action {
             None => Ok(()),
             Some(SidebarAction::ChooseImage) => self.choose_preview_image(),

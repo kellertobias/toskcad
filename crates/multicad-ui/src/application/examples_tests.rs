@@ -432,6 +432,65 @@ fn choosing_a_card_opens_an_editable_copy_and_originals_cannot_be_overwritten() 
 }
 
 #[test]
+fn related_projects_open_the_placed_copy_and_return_to_the_same_house() {
+    let f = fixture("related");
+    let mut app = app_with(&f, vec![]);
+    let ctx = egui::Context::default();
+    let house = cards_files(&f)
+        .iter()
+        .position(|v| v == "house.tcd")
+        .unwrap();
+    app.open_example(house).unwrap();
+    drain(&mut app);
+    for (name, file) in [
+        ("Bed", "bed.tcd"),
+        ("Linden House and Workshop", "house.tcd"),
+    ] {
+        app.mode = Mode::Parameters;
+        let mut screen = settle(&ctx, &mut app);
+        for _ in 0..6 {
+            if screen
+                .texts
+                .iter()
+                .any(|(t, p)| t == name && p.x < 330. && p.y > 120.)
+            {
+                break;
+            }
+            frame(
+                &ctx,
+                &mut app,
+                vec![
+                    egui::Event::PointerMoved(egui::pos2(175., 700.)),
+                    egui::Event::MouseWheel {
+                        phase: egui::TouchPhase::Move,
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0., -105.),
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+            screen = settle(&ctx, &mut app);
+        }
+        let at = screen
+            .texts
+            .iter()
+            .rev()
+            .find(|(t, p)| t == name && p.x < 330. && p.y > 120.)
+            .unwrap_or_else(|| panic!("Missing {name} in {:?}", screen.texts))
+            .1;
+        click(&ctx, &mut app, at);
+        drain(&mut app);
+        assert_eq!(
+            app.current().path.as_ref(),
+            Some(&f.copies.join(file)),
+            "{}",
+            app.message
+        );
+    }
+    assert_eq!(app.projects.len(), 2);
+}
+
+#[test]
 fn missing_or_malformed_bundles_show_actionable_messages() {
     let f = fixture("broken");
     let mut missing = library(&f);

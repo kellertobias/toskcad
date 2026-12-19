@@ -1,7 +1,7 @@
 # Project references (CAD-185)
 
 A project can place a pinned reference to another native `.tcd` project, for
-example the shipped welded workbench in the apartment's workshop. A reference
+example the shipped welded workbench in the house's workshop. A reference
 is an ordinary pinned symbol ([ADR-0024](0024-pinned-symbol-variants.md))
 whose content is the whole physical model of the referenced project, plus a
 record of where that content came from.
@@ -122,7 +122,7 @@ revision, the state and the file.
 (macOS) and `resources/examples` next to the executable (Windows and Linux
 archive layout), the same layout the Examples gallery
 (`multicad_ui::examples::candidates`, CAD-186) packages. A user's copy of the
-apartment saved in another folder therefore still resolves the workbench from
+house saved in another folder therefore still resolves the workbench from
 the installation.
 
 The gallery copies an example together with the files it references:

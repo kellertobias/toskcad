@@ -7,7 +7,7 @@ use multicad_model::{Compiler, GeometryBackend, drawing_preview_sources};
 use std::f64::consts::{PI, TAU};
 
 fn fixture(number: &str) -> (Document, Page) {
-    let bytes = include_bytes!("../../../examples/apartment.tcd");
+    let bytes = include_bytes!("../../../examples/legacy/apartment.tcd");
     let document = project_file::read(
         &mut bytes.as_slice(),
         Default::default(),

@@ -75,7 +75,7 @@ fn portable_smoke(directory: &Path, examples_root: &Path) -> Result<(), Error> {
             Some(&resolver),
         )?)
     };
-    let apartment = instantiate("apartment.tcd")?;
+    let house = instantiate("house.tcd")?;
     if !copies
         .join("libraries/cabinet-hardware-library.tcd")
         .is_file()
@@ -83,7 +83,7 @@ fn portable_smoke(directory: &Path, examples_root: &Path) -> Result<(), Error> {
         return Err("The embedded example did not copy its linked Library".into());
     }
     store
-        .open_project(&apartment.path)
+        .open_project(&house.path)
         .map_err(|error| error.to_string())?;
     let drill_guide = instantiate("drill-guide.tcd")?;
     let original = std::fs::read(&drill_guide.path)?;

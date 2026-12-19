@@ -181,6 +181,69 @@ impl Application {
         });
         Ok(())
     }
+    /// Dependency links point down to the actual placed files. The reverse
+    /// direction is just navigation and never becomes a project dependency.
+    pub(super) fn related_examples(&mut self, ui: &mut egui::Ui) {
+        let Some(Ok(catalog)) = &self.examples.catalog else {
+            return;
+        };
+        let doc = self.current().session.document().id();
+        let Some(current) = catalog
+            .entries
+            .iter()
+            .find(|e| e.card.as_ref().is_ok_and(|c| c.document == doc))
+        else {
+            return;
+        };
+        let mut selected = None;
+        let mut first = true;
+        for (index, entry) in catalog.entries.iter().enumerate() {
+            let Ok(card) = &entry.card else { continue };
+            if current.requires.contains(&entry.file) || entry.requires.contains(&current.file) {
+                if first {
+                    ui.separator();
+                    ui.strong(crate::localization::localized_format!(
+                        "Related examples",
+                        "Verknüpfte Beispiele"
+                    ));
+                    first = false;
+                }
+                if ui.link(&card.info.name).clicked() {
+                    selected = Some((index, entry.file.clone(), card.document));
+                }
+            }
+        }
+        let Some((index, file, target)) = selected else {
+            return;
+        };
+        if let Some(tab) = self
+            .projects
+            .iter()
+            .position(|p| p.session.document().id() == target)
+        {
+            self.activate_project(tab);
+            return;
+        }
+        // Prefer an edited sibling over copying a new revision. A different
+        // project with the same filename must never be treated as this source.
+        let local = self
+            .current()
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|p| p.join(file));
+        let result = if let Some(path) =
+            local.filter(|p| examples::read_card(p).is_ok_and(|c| c.document == target))
+        {
+            self.load_path(path)
+        } else {
+            self.open_example(index)
+        };
+        if let Err(message) = result {
+            self.message = message;
+            self.message_error = true;
+        }
+    }
     /// True when `path` lies inside the bundled examples folder.
     pub(super) fn protects_bundled_example(&self, path: &Path) -> bool {
         self.examples

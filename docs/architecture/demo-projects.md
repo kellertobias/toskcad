@@ -24,12 +24,12 @@ Source: [`examples.rs`](../../crates/multicad-ui/src/examples.rs) (catalog, loca
   "version": 1,
   "examples": [
     { "file": "welded-workbench.tcd" },
-    { "file": "apartment.tcd", "requires": ["cabinet.tcd", "welded-workbench.tcd"] }
+    { "file": "house.tcd", "requires": ["cabinet.tcd", "welded-workbench.tcd"] }
   ]
 }
 ```
 
-The intended order is cabinet (CAD-182), workbench, front panel, apartment (CAD-185), and Toolcase (CAD-291). A new demo must be added here. Packaging refuses an unlisted `.tcd`. At run time an unlisted top-level `.tcd` is still shown after the listed ones, sorted by name.
+The catalog order follows examples.json. The short excerpt above omits the other furniture. A new demo must be added here. Packaging refuses an unlisted `.tcd`. At run time an unlisted top-level `.tcd` is still shown after the listed ones, sorted by name.
 
 ### Package layout and validation
 
@@ -56,7 +56,7 @@ Selecting a card copies the example, then opens the copy through the ordinary op
 - **The example itself:** written as `<file>.tcd`. If that file exists unchanged, it is reused. If the user changed it, it is kept and a new copy `<stem> 2.tcd` (3, 4, …) is written. Files are written to a temporary name and renamed, and copies are made writable.
 - **Origin:** the status line reads "Opened your editable copy of the example “…” · path · the bundled original stays unchanged". The tab shows the copy's file name.
 - **Protection:** Save, Save As and the replace confirmation refuse any destination inside the bundled examples folder, including new names. Opening a bundled original with Open, a recent entry or the operating system opens a copy instead.
-- **Hook for cross-file references:** `ExampleLibrary::resolver` (`examples::DependencyResolver`) receives a bundled `.tcd` path and returns the bundled files it references. `bundled_examples::library()` and the self-test install `project_references::referenced_files`, which returns the stored paths of the file's [project references](project-references.md). The apartment's copy therefore gets `cabinet.tcd` (with the cabinet's own `libraries/cabinet-hardware-library.tcd`) and `welded-workbench.tcd` beside it, where its references find their sources again. The manifest's `requires` lists the same files so packaging copies them.
+- **Hook for cross-file references:** `ExampleLibrary::resolver` (`examples::DependencyResolver`) receives a bundled `.tcd` path and returns the bundled files it references. `bundled_examples::library()` and the self-test install `project_references::referenced_files`, which returns the stored paths of the file's [project references](project-references.md). The house copy therefore gets `cabinet.tcd` (with the cabinet's own `libraries/cabinet-hardware-library.tcd`) and `welded-workbench.tcd` beside it, where its references find their sources again. The manifest's `requires` lists the same files so packaging copies them.
 
 ### Limitations
 
@@ -134,55 +134,25 @@ Tables come from `multicad_model::schedules`. After a parameter edit they are st
 
 ### Reuse in other demos
 
-The whole file is the reusable unit. Another project places it as a pinned [project reference](project-references.md): its 20 Parts become one static symbol definition, with the relative path, document identity and source hash of `welded-workbench.tcd`. The apartment demo (CAD-185) uses this in its workshop.
+The whole file is the reusable unit. Another project places it as a pinned [project reference](project-references.md): its 20 Parts become one static symbol definition, with the relative path, document identity and source hash of `welded-workbench.tcd`. Linden House and Workshop uses this in its workshop.
 
 ### Preview
 
 The preview is rendered without a GPU by the generator: an orthographic isometric view of the native solids' tessellation, flat-shaded in the material colors, then downscaled and encoded by `preview_capture::preview_from`.
 
-## Apartment with workshop (CAD-185)
+## Linden House and Workshop (CAD-743, CAD-745, CAD-746, CAD-760)
 
-`examples/apartment.tcd`, generated next to the workbench it references by
+Open **Examples → Linden House and Workshop**. In **Project → Related examples** select a piece of furniture to open its editable copy. From that project, follow **Linden House and Workshop** back to the house. The reverse link comes from the catalog. Only the house stores references to the furniture. Save any changes to a piece and refresh its reference in the house.
 
-```sh
-cargo run -p multicad-app --example apartment_demo --locked --offline -- examples/apartment.tcd
-```
+| Location | Placed projects in the Examples folder |
+| --- | --- |
+| Basement | Existing welded-workbench and cabinet with its hardware library, plus pantry-shelves |
+| Ground floor | kitchen-base, dining-table, reading-table, sofa, window-seat |
+| Upper floor | bed, wardrobe, vanity, mirror, linen-cabinet, towel-rail |
 
-### Design choices
+Each listed name is a separate .tcd file. The 12 new furniture examples contain grouped solids editable in Model. Appliances, sinks, sanitary fixtures and lights retain their equipment families and hosts. Taps, bath mat and trim stay local. The old apartment remains a regression fixture under examples/legacy and is excluded from packages.
 
-| Item | Choice |
-|---|---|
-| Envelope | Exterior wall loop on a 10 000 × 8 000 mm centerline, 300 mm masonry (with a 45° section hatch), 2600 mm high; outside 10 300 × 8 300 mm |
-| Partitions | 120 mm plaster board, the default wall hatch: one long partition at y = 4400 between the front and back rooms, one at x = 6000 between living room and kitchen, one at x = 4500 between bedroom and workshop. Partitions end at the faces of the walls they meet |
-| Rooms (clear) | Living room 5790 × 4190 (24.3 m²), kitchen 3790 × 4190 (15.9 m²), bedroom 4290 × 3390 (14.5 m²), workshop 5290 × 3390 (17.9 m²) |
-| Access | Entrance door 1000 × 2100 into the living room; 900 × 2100 doors from the living room into the kitchen, the bedroom and the workshop, each swinging into the room it serves |
-| Windows | Six 1200 mm high windows with a 900 mm sill: two in the front wall, one in the kitchen side wall, one each in the bedroom and workshop back wall, one in the living room side wall |
-| Floor | One 200 mm screed slab on the "Apartment floor" level, 150 mm beyond the wall faces |
-| Furniture | Placeholder boxes, not manufacturing data: sofa and coffee table, bed and wardrobe, kitchen counter and dining table |
-| Workshop | Pinned [project references](project-references.md) to `welded-workbench.tcd`, its 1500 × 1000 top at x 5150–6650, y 6800–7800 under the back window, and to `cabinet.tcd`, turned −90° with its back on the right wall (x 9332–9850 including the doors, y 5400–6200, 2000 high, all 64 leaves including its pinned hardware) |
-
-Room names are drawing notes; the canonical model has no room entity. No building-code, egress, accessibility or structural compliance is claimed.
-
-### Drawings
-
-Three A3 pages with the standard title block:
-
-- **AP-101** floor plan at 1:50: walls cut 1000 mm above the floor with hatching, door gaps with leaves and swing arcs, window panes, furniture and the referenced cabinet and workbench; room names with clear areas; overall outside dimensions and clear room widths and depths (associative to the wall faces);
-- **AP-102** a fitted isometric view of the furnished apartment;
-- **AP-103** the workshop references at 1:25 from above and from the front, with notes naming each reference's source file and pinned revision.
-
-### References
-
-Each reference records its file name (`cabinet.tcd`, `welded-workbench.tcd`, both next to the apartment), the source document identity and hash, and pins the source's physical content as a static symbol definition with revision `source <hash>`. The workshop sheet AP-103 prints both. The cabinet's own pinned hardware symbols arrive as ordinary materialized geometry inside the cabinet's pin; the hardware library is needed only to edit the cabinet itself, not to open the apartment.
-
-### Regeneration and drift
-
-The references pin the cabinet's and the workbench's content, so regenerating either changes the apartment's pin. The app test `tests/apartment_demo.rs` compares the shipped file with a fresh build, including the pinned revision, and fails until the apartment is regenerated too. Until then, opening the shipped apartment reports that reference as changed rather than replacing it.
-
-
-## Linden House (CAD-743, CAD-745, CAD-746)
-
-Open **Examples → Linden House** or open `examples/house.tcd` directly. The file is self-contained. In **Model**, expand a floor to show its structure, windows and furnishings. The street runs along the south side. A side ramp and six risers provide two routes to the landing.
+The house keeps pinned geometry even when opened without its sources. In **Model**, expand a floor to show its structure, windows and furnishings. The street runs along the south side. A side ramp and six risers provide two routes to the landing.
 
 | Datum | Elevation in mm |
 | --- | ---: |
@@ -200,11 +170,11 @@ In **Model → Architecture**, drag **Cut height** down the right side of the 3D
 
 Try `cutaway use Living rooms` in the command line. The other saved planes are `Cellar plan`, `Bath and bedrooms`, `Attic framing`, `Cross section` and `Stair section`. Use `cutaway off` to restore the exterior.
 
-In **Render**, switch from **Street** to **Garden**, **Bathroom** or **Attic**. The bathroom uses level-hosted fixtures and a ceiling light. Window trim, taps and furniture are editable solids placed for this layout. If you move an opening, move its trim too.
+In **Render**, switch from **Street** to **Garden**, **Bathroom** or **Attic**. The bathroom uses level-hosted fixtures and a ceiling light. Window trim and taps are editable solids placed for this layout. If you move an opening, move its trim too.
 
 **Drawings** contains seven A3 sheets. A-01 shows the site and roof at 1:125. A-02 through A-04 show the three floor plans at 1:50. A-05 cuts through the stair flights and A-06 faces the entrance. A-07 cuts the roof at +7,800 mm to show the attic. The floor dimensions reference wall faces. Room names and elevation labels are drawing notes. This is a concept study. Building regulations, accessibility and structural performance have not been assessed.
 
-To rebuild, choose a new output directory. The generator reopens the file and exports the drawing book there. For a catalog preview, export the Street camera as a PNG and pass that path as the second argument on a second run in a new directory.
+To rebuild, choose a new output directory. Run from the repository root with the shipped workbench, cabinet and house cover available. Copy the generated house and all twelve furniture files together into examples/ after verification. The generator reopens the file and exports the drawing book there. For a catalog preview, export the Street camera as a PNG and pass that path as the second argument on a second run in a new directory.
 
 ```sh
 cargo run --locked -p multicad-app --example house_demo -- artifacts/house

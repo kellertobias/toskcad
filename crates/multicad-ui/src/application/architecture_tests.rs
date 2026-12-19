@@ -3298,7 +3298,7 @@ fn preset_commands_open_the_chosen_native_form_and_navigation_preserves_it_until
 #[test]
 fn saved_feature_edit_does_not_highlight_the_previous_creation_tool() {
     use crate::modeling::native_fixture::NativeBackend;
-    let bytes = include_bytes!("../../../../examples/apartment.tcd");
+    let bytes = include_bytes!("../../../../examples/legacy/apartment.tcd");
     let project = multicad_core::project_file::read(
         &mut &bytes[..],
         multicad_core::project_file::FileLimits::default(),

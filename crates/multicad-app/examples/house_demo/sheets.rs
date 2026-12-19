@@ -80,6 +80,11 @@ impl House {
                 },
                 other_cameras: vec![
                     model::NamedCamera {
+                        name: "Workshop".into(),
+                        camera: camera([2300., 370., -550.], [2030., 2610., -1050.], 76.),
+                        focus: None,
+                    },
+                    model::NamedCamera {
                         name: "Attic".into(),
                         camera: camera([8500., 4550., 8320.], [5900., 3450., 7600.], 68.),
                         focus: None,
@@ -99,6 +104,12 @@ impl House {
             },
             background_rgb: [161, 199, 223],
             lights: vec![
+                model::RenderLight::Point {
+                    name: "Workshop light".into(),
+                    position_mm: [2250., 1270., 450.],
+                    power_w: 130.,
+                    color_rgb: [255, 245, 224],
+                },
                 model::RenderLight::Point {
                     name: "Loft light".into(),
                     position_mm: [6600., 4000., 8750.],

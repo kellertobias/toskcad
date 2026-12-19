@@ -474,7 +474,7 @@ mod tests {
     fn rust_worker_opens_and_restores_the_saved_apartment_isometric() {
         let directory = tempfile::tempdir().unwrap();
         let cache = cache::Cache::isolated(directory.path().to_owned());
-        let session = open_example("apartment.tcd");
+        let session = open_example("legacy/apartment.tcd");
         let document = session.document();
         let book = drawings::books(document).next().unwrap();
         let drawing = drawings::read(document, book).unwrap();
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn cold_apartment_plan_preview_keeps_its_native_dimensions() {
-        let mut session = open_example("apartment.tcd");
+        let mut session = open_example("legacy/apartment.tcd");
         let document = session.document();
         let book = drawings::books(document).next().unwrap();
         let drawing = drawings::read(document, book).unwrap();
@@ -648,7 +648,7 @@ mod tests {
     #[test]
     fn cold_expanded_apartment_plan_preview() {
         use multicad_core::document::EntityData;
-        let mut session = open_example("apartment.tcd");
+        let mut session = open_example("legacy/apartment.tcd");
         let book = drawings::books(session.document()).next().unwrap();
         let mut page = drawings::read(session.document(), book).unwrap().pages[0].clone();
         let drawings::ViewSource::Model { entities } = &mut page.views[0].source else {
