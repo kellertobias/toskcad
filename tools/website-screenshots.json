@@ -7,7 +7,7 @@
     "front-panel-inspector": "2ba5868830ab8089b4faf6f888302d492bb4274a7bbf16b01b82e7ea97f7d0d5",
     "house-drawings": "9cf7080e5766a3982af01be41ac7ea54c05ba2384524273e7d1349929798b792",
     "house-reference": "1469a3c4b836ec4281f3a1b2da69ed3bb8cb65250f78f4245ceca7d4947c6a9c",
-    "logo-construction": "c6fec0d6fc4f489d3be9288e3c6ac375dfd48e84e5eadadcf392e5d6d671640e",
+    "logo-construction": "2c2fd18458c542e8e6b2673aaeb12c390f94f6ec63630f9ac4cd3fbc32ecaa10",
     "move-corner": "2fba0110623dd5979b3bac3d767d924b07bda77419b9db9d52368e307aec5e6b",
     "move-corner-detail": "b505f78cf2a4991ae42ee5cbbb1e46e97da5d7bd2cb42f571933e4a9578968de",
     "move-edge": "49607eecca94f625ac44c01cc69dafbd0f3770b16af549f32e29245f83f3be0b",
@@ -30,8 +30,8 @@
   },
   "captures": {
     "logo-construction": {
-      "png": "68c17ff654b0e53f8883bd15632d4e748bec390f5b3ed96f43a6ba41372622af",
-      "state": "2a7955807915daaca745c7d3f11e94a9c71635d1fc3d1fd1754a5e0fc47032b8"
+      "png": "abe5fdfea7805605d980498dc502803754bb4bc0efd7008e78b1e6d2728176b2",
+      "state": "2fc5e7d62ea0361e5298eb2231db12438af5804a72c635b269f3de5f13d9d9b9"
     },
     "workbench-weld-inspector": {
       "png": "562a0501745b97dbb0375013c483b1de59ed88f9597bd3542b8b87506ae9e6ef",

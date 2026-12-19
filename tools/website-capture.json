@@ -6,9 +6,9 @@
     "archive": "397e25af7a7e425737acd46847712c02fa7e370185d55a1ab50ea755c7fc1d77",
     "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.48.2",
     "run": "https://github.com/kellertobias/toskcad/actions/runs/50037975688",
-    "website": "95fbb8f3a7dd787aaa957b1e981c3aaa746f4e54befff871e4e08b10da1ade55",
+    "website": "c030655cf10fe76ddfbcc3a10cef1e97daef64ee08fed95f5d9529af1c886d33",
     "downloads": {
-      "toskcad-logo.tcd": "7a8bb99b2d2351327371bee23074edc4df48b2d5fcda33db1c0615a5a0f83a60"
+      "toskcad-logo.tcd": "360b743a6b7c6fc1d4389e383ab7ab7e6a4171e84ad969a9a7bbfaa4668231e4"
     },
     "overrides": {
       "logo-construction": {
