@@ -212,7 +212,10 @@ pub fn carcass_guide(
         for base in r.panels.iter().filter(|panel| {
             matches!(
                 panel.role,
-                PanelRole::Bottom | PanelRole::FrontPlinth | PanelRole::RearPlinth
+                PanelRole::Bottom
+                    | PanelRole::UpperRail
+                    | PanelRole::FrontPlinth
+                    | PanelRole::RearPlinth
             )
         }) {
             let b = base.panel;

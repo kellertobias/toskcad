@@ -77,6 +77,8 @@ pub struct CabinetArgs {
     #[serde(default)]
     pub front_plinth: bool,
     #[serde(default)]
+    pub upper_rail_height: Option<Quantity>,
+    #[serde(default)]
     pub rear_plinth: bool,
     pub shelf_stock: String,
     pub shelves: Vec<ShelfArgs>,
@@ -143,6 +145,7 @@ impl CabinetArgs {
         Ok(model::CabinetOptions {
             toe_clearance: q(&self.toe_clearance, d, e)?,
             front_plinth: self.front_plinth,
+            upper_rail_height: opt(&self.upper_rail_height, d, e)?,
             rear_plinth: self.rear_plinth,
             shelf_stock: id(&self.shelf_stock)?,
             shelves,

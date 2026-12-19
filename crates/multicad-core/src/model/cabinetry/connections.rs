@@ -78,8 +78,12 @@ fn pairs(
         .into_iter()
         .map(|(role, _, body)| (role, body))
         .collect();
-    let mut horizontal = vec![PanelRole::Top, PanelRole::Bottom];
-    horizontal.extend(
+    let mut joined: Vec<_> = definition
+        .upper_role()
+        .into_iter()
+        .chain([PanelRole::Bottom])
+        .collect();
+    joined.extend(
         cabinet
             .shelves
             .iter()
@@ -87,7 +91,7 @@ fn pairs(
             .map(|s| PanelRole::Shelf { index: s.key }),
     );
     let mut out = vec![];
-    for role in horizontal {
+    for role in joined {
         for side in [PanelRole::LeftSide, PanelRole::RightSide] {
             if let (Some(a), Some(b)) = (panels.get(&side), panels.get(&role)) {
                 out.push(PanelJointPair { a: *a, b: *b });
@@ -248,7 +252,7 @@ pub(super) fn pin_definition(
             start: length(toe + thickness + mm(&cabinet.pins.start)? - side_bottom),
             end: length(
                 side_bottom + side.width_mm
-                    - (resolved.size_mm[1] - thickness - mm(&cabinet.pins.end_clearance)?),
+                    - (resolved.ceiling_mm - mm(&cabinet.pins.end_clearance)?),
             ),
             count: None,
             diameter: cabinet.pins.diameter.clone(),

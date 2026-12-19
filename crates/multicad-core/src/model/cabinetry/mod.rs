@@ -131,6 +131,7 @@ pub enum PanelRole {
     Top,
     Bottom,
     Back,
+    UpperRail,
     FrontPlinth,
     RearPlinth,
     Shelf { index: u32 },
@@ -143,6 +144,7 @@ impl PanelRole {
             Self::Top => "top".into(),
             Self::Bottom => "bottom".into(),
             Self::Back => "back".into(),
+            Self::UpperRail => "upper front rail".into(),
             Self::FrontPlinth => "front toe-kick".into(),
             Self::RearPlinth => "rear toe-kick".into(),
             Self::Shelf { index } => format!("shelf {}", index + 1),
@@ -196,6 +198,8 @@ pub enum Construction {
     SidesFullHeight,
     /// Full-width top and bottom; sides fit between them.
     TopBottomFullWidth,
+    /// A full-width bottom with sides reaching the rim. No lid.
+    OpenTop,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -445,14 +449,21 @@ impl CarcassDefinition {
         }
         out
     }
+    pub(super) fn upper_role(&self) -> Option<PanelRole> {
+        if self.construction != Construction::OpenTop {
+            return Some(PanelRole::Top);
+        }
+        self.cabinet
+            .as_ref()?
+            .upper_rail_height
+            .as_ref()
+            .map(|_| PanelRole::UpperRail)
+    }
     /// The panel roles this carcass generates, in display order.
     pub fn roles(&self) -> Vec<PanelRole> {
-        let mut roles = vec![
-            PanelRole::LeftSide,
-            PanelRole::RightSide,
-            PanelRole::Top,
-            PanelRole::Bottom,
-        ];
+        let mut roles = vec![PanelRole::LeftSide, PanelRole::RightSide];
+        roles.extend(self.upper_role());
+        roles.push(PanelRole::Bottom);
         if !matches!(self.back, Back::None) {
             roles.push(PanelRole::Back);
         }

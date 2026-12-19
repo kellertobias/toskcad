@@ -271,6 +271,7 @@ pub struct ResolvedCarcass {
     pub origin: [f64; 3],
     pub rotation_rad: f64,
     pub size_mm: [f64; 3],
+    pub(super) ceiling_mm: f64,
     pub panels: Vec<CarcassPanel>,
 }
 
@@ -322,6 +323,17 @@ pub fn resolve_carcass(
         .as_ref()
         .map(|b| band(b, p))
         .transpose()?;
+    let open = carcass.construction == Construction::OpenTop;
+    let ceiling = if open { h } else { h - t };
+    let rail = carcass
+        .cabinet
+        .as_ref()
+        .and_then(|c| c.upper_rail_height.as_ref())
+        .map(|r| mm(r, p))
+        .transpose()?;
+    if rail.is_some() && !open {
+        return Err(invalid("Choose Open top for an upper front rail"));
+    }
     // Depth of the sides, top and bottom, and where shelves stop at the rear.
     let (body_depth, rear, back) = match &carcass.back {
         Back::None => (d, d, None),
@@ -334,7 +346,7 @@ pub fn resolve_carcass(
                 ));
             }
             let y = d - r - bt;
-            (d, y, Some(([t, y, toe + t], [w - t, d - r, h - t])))
+            (d, y, Some(([t, y, toe + t], [w - t, d - r, ceiling])))
         }
         Back::Overlay { stock } => {
             let bt = stock_thickness(&read_panel_stock(document, *stock)?);
@@ -346,6 +358,7 @@ pub fn resolve_carcass(
     };
     let (sides_z, plates_x) = match carcass.construction {
         Construction::SidesFullHeight => ([0., h], [t, w - t]),
+        Construction::OpenTop => ([toe + t, h], [0., w]),
         Construction::TopBottomFullWidth => ([toe + t, h - t], [0., w]),
     };
     let mut boxes = vec![
@@ -359,17 +372,26 @@ pub fn resolve_carcass(
             [w - t, 0., sides_z[0]],
             [w, body_depth, sides_z[1]],
         ),
-        (
+    ];
+    if !open {
+        boxes.push((
             PanelRole::Top,
             [plates_x[0], 0., h - t],
             [plates_x[1], body_depth, h],
-        ),
-        (
-            PanelRole::Bottom,
-            [plates_x[0], 0., toe],
-            [plates_x[1], body_depth, toe + t],
-        ),
-    ];
+        ));
+    } else if let Some(height) = rail {
+        if height <= EPS || h - height <= toe + t + EPS || rear <= t + EPS {
+            return Err(invalid(
+                "Upper front rail must fit between the bottom panel and the open rim, in front of the back",
+            ));
+        }
+        boxes.push((PanelRole::UpperRail, [t, 0., h - height], [w - t, t, h]));
+    }
+    boxes.push((
+        PanelRole::Bottom,
+        [plates_x[0], 0., toe],
+        [plates_x[1], body_depth, toe + t],
+    ));
     if let Some((min, max)) = back {
         boxes.push((PanelRole::Back, min, max));
     }
@@ -409,7 +431,7 @@ pub fn resolve_carcass(
             return Err(invalid("The shelf setback or clearance leaves no shelf"));
         }
     }
-    let interior = h - 2. * t;
+    let interior = ceiling - t;
     let mut shelf_spans = Vec::with_capacity(count);
     let bottoms: Vec<f64> = if let Some(cabinet) = &carcass.cabinet {
         read_panel_stock(document, cabinet.shelf_stock)?;
@@ -421,7 +443,7 @@ pub fn resolve_carcass(
                 document,
                 shelf.stock.unwrap_or(cabinet.shelf_stock),
             )?);
-            if z < toe + t - EPS || z + thickness > h - t + EPS {
+            if z < toe + t - EPS || z + thickness > ceiling + EPS {
                 return Err(invalid(format!(
                     "Shelf {} underside/thickness does not fit between the bottom and top panels",
                     shelf.key + 1
@@ -440,6 +462,13 @@ pub fn resolve_carcass(
                 // Older files store a front reference, including parameter-driven depths.
                 setback + depth
             };
+            if rail.is_some_and(|height| end - depth < t - EPS && z + thickness > h - height + EPS)
+            {
+                return Err(invalid(format!(
+                    "Shelf {} intersects the upper front rail",
+                    shelf.key + 1
+                )));
+            }
             shelf_spans.push((end - depth, end));
             if depth <= EPS || end > rear + EPS || end - depth < setback - EPS {
                 return Err(invalid(format!(
@@ -459,7 +488,7 @@ pub fn resolve_carcass(
             if matches!(shelf.support, ShelfSupport::System32 { .. }) {
                 let diameter = mm(&cabinet.pins.diameter, p)?;
                 let start = toe + t + mm(&cabinet.pins.start, p)?;
-                let end = h - t - mm(&cabinet.pins.end_clearance, p)?;
+                let end = ceiling - mm(&cabinet.pins.end_clearance, p)?;
                 let center = z - diameter / 2.;
                 let level = (center - start) / SYSTEM32_PITCH_MM;
                 if diameter <= EPS
@@ -498,7 +527,7 @@ pub fn resolve_carcass(
                 let mut out = vec![];
                 for (i, o) in offsets.iter().enumerate() {
                     let z = t + mm(o, p)?;
-                    if z < t - EPS || z + t > h - t + EPS {
+                    if z < t - EPS || z + t > ceiling + EPS {
                         return Err(invalid(format!(
                             "Shelf {} is outside the cabinet interior",
                             i + 1
@@ -556,7 +585,7 @@ pub fn resolve_carcass(
                 PanelRole::LeftSide | PanelRole::RightSide => {
                     (1, 2, min, GrainAxis::V, [front, None, None, None])
                 }
-                PanelRole::FrontPlinth | PanelRole::RearPlinth => {
+                PanelRole::UpperRail | PanelRole::FrontPlinth | PanelRole::RearPlinth => {
                     (0, 2, [min[0], max[1], min[2]], GrainAxis::U, [None; 4])
                 }
                 PanelRole::Back => (0, 2, [min[0], max[1], min[2]], GrainAxis::V, [None; 4]),
@@ -587,6 +616,7 @@ pub fn resolve_carcass(
         origin,
         rotation_rad,
         size_mm: [w, h, d],
+        ceiling_mm: ceiling,
         panels,
     })
 }

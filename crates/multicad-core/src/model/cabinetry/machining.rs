@@ -1728,7 +1728,7 @@ pub fn shelf_support_offsets(
         read_panel_stock(document, c.shelf_stock).map(|s| stock_thickness(&s))
     })?;
     let bottom = resolved.origin[2] + toe + t;
-    let interior = resolved.size_mm[1] - toe - 2. * t;
+    let interior = resolved.ceiling_mm - toe - t;
     let mut sides = [vec![], vec![]];
     for (role, _, part) in carcass_panels(document, carcass)? {
         let i = match role {

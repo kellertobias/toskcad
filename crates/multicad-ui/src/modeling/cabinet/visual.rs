@@ -52,6 +52,7 @@ pub(super) struct Values {
     pub depth: Option<f64>,
     pub toe: Option<f64>,
     pub front_plinth: bool,
+    pub rail_height: Option<f64>,
     pub rear_plinth: bool,
     pub body: Option<f64>,
     pub back: Option<f64>,
@@ -83,6 +84,11 @@ fn carcass_front(
             .rect(w - t, 0., w, top)
             .rect(t, top - t, w - t, top)
             .rect(t, y0, w - t, y0 + t),
+        Construction::OpenTop => {
+            d.rect(0., y0, w, y0 + t)
+                .rect(0., y0 + t, t, top)
+                .rect(w - t, y0 + t, w, top)
+        }
         Construction::TopBottomFullWidth => d
             .rect(0., top - t, w, top)
             .rect(0., y0, w, y0 + t)
@@ -92,7 +98,12 @@ fn carcass_front(
 }
 
 pub(super) fn construction_art(construction: Construction) -> Diagram {
-    carcass_front(Diagram::new(), construction, 60., 70., 0., 7.)
+    let d = carcass_front(Diagram::new(), construction, 60., 70., 0., 7.);
+    if construction == Construction::OpenTop {
+        d.rect(7., 54., 53., 70.)
+    } else {
+        d
+    }
 }
 
 /// Plan section through the rear of a carcass for a back arrangement.
@@ -163,6 +174,12 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
     if toe > 0. && v.rear_plinth {
         d = d.rect(x0 + side_depth - t, 0., x0 + side_depth, toe);
     }
+    let open = choices.construction == Construction::OpenTop;
+    let ceiling = if open { h } else { h - t };
+    if open && let Some(height) = v.rail_height {
+        let bottom = h - (height as f32).clamp(0., box_h - t);
+        d = d.rect(t, bottom, w - t, h).rect(x0, bottom, x0 + t, h);
+    }
     d = d.outline_rect(x0, toe, x0 + side_depth, h, Line::Outline);
     d = match choices.back {
         BackKind::None => d,
@@ -170,7 +187,7 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
             x0 + depth - recess - bt,
             toe + t,
             x0 + depth - recess,
-            h - t,
+            ceiling,
         ),
         BackKind::Overlay => d.rect(x0 + side_depth, 0., x0 + depth, h),
     };
@@ -184,7 +201,7 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
             "Back recess",
         );
     }
-    let interior = (toe + t, h - t);
+    let interior = (toe + t, ceiling);
     for (index, shelf) in v.shelves.iter().enumerate() {
         let fallback = interior.0
             + (interior.1 - interior.0) * (index + 1) as f32 / (v.shelves.len() + 1) as f32;

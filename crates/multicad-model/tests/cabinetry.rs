@@ -198,6 +198,7 @@ fn explicit_cabinet(f: &Fixture) -> CarcassDefinition {
     definition.cabinet = Some(model::CabinetOptions {
         toe_clearance: length(100.),
         front_plinth: false,
+        upper_rail_height: None,
         rear_plinth: false,
         shelf_stock: f.ply,
         shelves: vec![
@@ -229,6 +230,7 @@ fn explicit_cabinet_plinths_are_independent_named_stock_panels_after_reopen() {
     for construction in [
         Construction::SidesFullHeight,
         Construction::TopBottomFullWidth,
+        Construction::OpenTop,
     ] {
         let mut f = fixture();
         let mut definition = explicit_cabinet(&f);
@@ -380,6 +382,75 @@ fn cabinet_rear_reference_moves_the_front_and_both_pin_rows_follow_the_shelf() {
     for gap in [-1., 300.] {
         def.cabinet.as_mut().unwrap().shelves[1].rear_setback = Some(length(gap));
         assert!(model::prepare_carcass_edit(&f.s, f.s.revision(), actor(), id, &def).is_err());
+    }
+}
+
+#[test]
+fn cabinet_open_top_has_only_a_vertical_optional_rail_with_owned_joinery() {
+    let mut f = fixture();
+    let mut def = explicit_cabinet(&f);
+    def.construction = Construction::OpenTop;
+    let c = def.cabinet.as_mut().unwrap();
+    c.upper_rail_height = Some(length(160.));
+    c.front_plinth = true;
+    c.rear_plinth = true;
+    let created = model::prepare_carcass(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        &CarcassRequest::new("Open", def.clone()),
+    )
+    .unwrap();
+    let id = created.carcass;
+    checked(&mut f.s, created.model.prepared);
+    let native = compile(&f.s);
+    let cuts = native.cut_list(f.s.document()).unwrap();
+    assert!(!cuts.iter().any(|r| r.name == "Open top"));
+    let rail = record(&cuts, "Open upper front rail");
+    pair(rail.cut.finished_mm, [764., 160.]);
+    let b = bounds(&native, &f.s, rail.part);
+    near(b.min[1], 0.);
+    near(b.max[1], 18.);
+    near(b.min[2], 1840.);
+    near(b.max[2], 2000.);
+    near(
+        bounds(&native, &f.s, record(&cuts, "Open left side").part).max[2],
+        2000.,
+    );
+    assert_eq!(model::panel_joints(f.s.document()).count(), 6);
+    let mut bytes = Vec::new();
+    project_file::write(
+        &ProjectFile::new(f.s.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let doc = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let mut s = Session::new(doc).unwrap();
+    let mut edited = model::read_carcass(s.document(), id).unwrap();
+    assert_eq!(
+        edited.cabinet.as_ref().unwrap().upper_rail_height,
+        Some(length(160.))
+    );
+    edited.cabinet.as_mut().unwrap().upper_rail_height = None;
+    let edit = model::prepare_carcass_edit(&s, 0, actor(), id, &edited).unwrap();
+    checked(&mut s, edit.model.prepared);
+    assert_eq!(model::panel_joints(s.document()).count(), 4);
+    let cuts = compile(&s).cut_list(s.document()).unwrap();
+    assert!(
+        !cuts
+            .iter()
+            .any(|r| r.name == "Open top" || r.name == "Open upper front rail")
+    );
+    for name in ["Open front toe-kick", "Open rear toe-kick"] {
+        record(&cuts, name);
     }
 }
 

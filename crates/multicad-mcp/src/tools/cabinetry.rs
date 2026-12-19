@@ -71,6 +71,7 @@ pub enum BackKindArg {
 pub enum ConstructionArg {
     SidesFullHeight,
     TopBottomFullWidth,
+    OpenTop,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -322,6 +323,7 @@ pub(super) fn set_carcass(host: &dyn Host, call: &Request, args: CarcassArgs) ->
         depth: q(&args.depth, d, e)?,
         stock: id(&args.stock)?,
         construction: match args.construction {
+            Some(ConstructionArg::OpenTop) => Construction::OpenTop,
             Some(ConstructionArg::TopBottomFullWidth) => Construction::TopBottomFullWidth,
             _ => Construction::SidesFullHeight,
         },

@@ -247,6 +247,7 @@ impl CabinetFields {
         Ok(CabinetOptions {
             toe_clearance: self.toe.resolve(d)?,
             front_plinth: self.front_plinth,
+            upper_rail_height: None,
             rear_plinth: self.rear_plinth,
             shelf_stock: self.stock.ok_or("Choose the default shelf stock")?,
             shelves: self
@@ -565,7 +566,7 @@ impl CabinetFields {
         }
         ui.separator();
         ui.strong(crate::localization::text("Fixed connections"));
-        ui.small(crate::localization::text("Side, top, bottom and fixed-shelf connections. The back retains its inset or overlay construction."));
+        ui.small(crate::localization::text("Side, top or rail, bottom and fixed-shelf connections. The back retains its inset or overlay construction."));
         ui.horizontal(|ui| {
             changed |= ui
                 .radio_value(&mut self.domino, false, crate::localization::text("Dowels"))

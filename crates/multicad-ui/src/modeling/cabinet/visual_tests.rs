@@ -160,6 +160,16 @@ fn construction_and_back_choices_draw_what_they_produce() {
         visual::construction_art(Construction::SidesFullHeight),
         visual::construction_art(Construction::TopBottomFullWidth)
     );
+    form.construction = Construction::OpenTop;
+    let with_rail = form.schematic(s.document(), &stocks);
+    assert_ne!(with_rail, tops);
+    assert!(
+        widest(&with_rail)
+            .iter()
+            .any(|(w, h)| *w > 400. && (*h - 160.).abs() < 1e-3)
+    );
+    form.upper_rail = false;
+    assert_ne!(with_rail, form.schematic(s.document(), &stocks));
     let keys = |form: &CabinetPanel| form.schematic(s.document(), &stocks).keys();
     form.back = BackKind::Inset;
     assert!(keys(&form).contains(&visual::RECESS));

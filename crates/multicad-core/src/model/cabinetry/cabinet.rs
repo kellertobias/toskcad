@@ -155,6 +155,9 @@ pub struct CabinetOptions {
     pub toe_clearance: Dimension,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub front_plinth: bool,
+    /// Optional vertical fascia between the sides of an open-top cabinet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upper_rail_height: Option<Dimension>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rear_plinth: bool,
     pub shelf_stock: EntityId,
@@ -207,6 +210,7 @@ impl CabinetOptions {
     }
     pub(super) fn dimensions(&self) -> Vec<&Dimension> {
         let mut out = vec![&self.toe_clearance];
+        out.extend(&self.upper_rail_height);
         for shelf in &self.shelves {
             out.extend([&shelf.underside, &shelf.depth]);
             out.extend(&shelf.rear_setback);

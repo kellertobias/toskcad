@@ -257,6 +257,8 @@ pub(super) struct CabinetPanel {
     height: DimensionField,
     depth: DimensionField,
     construction: Construction,
+    upper_rail: bool,
+    rail_height: DimensionField,
     back: BackKind,
     back_stock: Option<EntityId>,
     recess: DimensionField,
@@ -329,6 +331,8 @@ impl CabinetPanel {
             height: field(720., "mm"),
             depth: field(560., "mm"),
             construction: Construction::SidesFullHeight,
+            upper_rail: true,
+            rail_height: field(160., "mm"),
             back: if thinnest.is_some() && thinnest != thickest {
                 BackKind::Inset
             } else {
@@ -545,6 +549,16 @@ impl CabinetPanel {
                 form.height = of(&c.height, "mm")?;
                 form.depth = of(&c.depth, "mm")?;
                 form.construction = c.construction;
+                if c.construction == Construction::OpenTop {
+                    let rail = c
+                        .cabinet
+                        .as_ref()
+                        .and_then(|cfg| cfg.upper_rail_height.as_ref());
+                    form.upper_rail = rail.is_some();
+                    if let Some(height) = rail {
+                        form.rail_height = of(height, "mm")?;
+                    }
+                }
                 (form.back, form.back_stock) = match &c.back {
                     Back::None => (BackKind::None, form.back_stock),
                     Back::Inset { stock, recess } => {
@@ -699,12 +713,19 @@ impl CabinetPanel {
                         count: self.shelf_count,
                     }
                 };
+                let mut cabinet = self
+                    .options
+                    .as_ref()
+                    .map(|o| o.spec(document))
+                    .transpose()?;
+                if self.construction == Construction::OpenTop
+                    && self.upper_rail
+                    && let Some(c) = &mut cabinet
+                {
+                    c.upper_rail_height = Some(self.rail_height.resolve(document)?);
+                }
                 let definition = CarcassDefinition {
-                    cabinet: self
-                        .options
-                        .as_ref()
-                        .map(|o| o.spec(document))
-                        .transpose()?,
+                    cabinet,
                     origin,
                     rotation: self.rotation.resolve(document)?,
                     width: self.width.resolve(document)?,
@@ -1039,6 +1060,7 @@ impl CabinetPanel {
             height: value(&self.height),
             depth: value(&self.depth),
             toe: self.options.as_ref().and_then(|o| value(&o.toe)),
+            rail_height: self.upper_rail.then(|| value(&self.rail_height)).flatten(),
             front_plinth: self.options.as_ref().is_some_and(|o| o.front_plinth),
             rear_plinth: self.options.as_ref().is_some_and(|o| o.rear_plinth),
             body,
@@ -1146,18 +1168,26 @@ impl CabinetPanel {
         }
         ui.separator();
         ui.strong(crate::localization::text("Construction"));
-        let constructions = [
-            (
-                Construction::SidesFullHeight,
-                "Full-height sides",
-                "Sides run floor to top; the top and bottom fit between them. Side edges show on top.",
-            ),
-            (
+        let mut constructions = vec![(
+            Construction::SidesFullHeight,
+            "Full-height sides",
+            "Sides run floor to top; the top and bottom fit between them. Side edges show on top.",
+        )];
+        if self.options.is_some() {
+            constructions.push((
+                Construction::OpenTop,
+                "Open top",
+                "The sides stand on the bottom. A vertical front rail leaves the top open.",
+            ));
+        }
+        // Keep the original lid on saved full-width cabinets until explicitly changed.
+        if self.options.is_none() || self.construction == Construction::TopBottomFullWidth {
+            constructions.push((
                 Construction::TopBottomFullWidth,
                 "Full-width top and bottom",
-                "Top and bottom span the full width; the sides fit between them. Top edges show at the sides.",
-            ),
-        ];
+                "The sides fit between the full-width top and bottom.",
+            ));
+        }
         let choices: Vec<Choice<'_, Construction>> = constructions
             .iter()
             .map(|(value, label, hint)| Choice {
@@ -1176,6 +1206,23 @@ impl CabinetPanel {
         );
         if let Some((.., hint)) = constructions.iter().find(|c| c.0 == self.construction) {
             ui.small(*hint);
+        }
+        if self.construction == Construction::OpenTop {
+            changed |= ui
+                .checkbox(
+                    &mut self.upper_rail,
+                    crate::localization::text("Upper front rail"),
+                )
+                .changed();
+            if self.upper_rail {
+                changed |= self.rail_height.show(
+                    ui,
+                    crate::localization::text("Rail height"),
+                    crate::localization::text(
+                        "From the top edge down. Leave room for the side joints.",
+                    ),
+                );
+            }
         }
         ui.strong(crate::localization::text("Back"));
         let backs = [
@@ -2435,6 +2482,41 @@ pub(in crate::modeling) mod tests {
             inspector_frame(ctx, form, s, vec![]).drop_without_applying_deltas();
         }
     }
+    #[test]
+    fn open_top_rail_is_independent_of_toe_kicks_in_preview() {
+        let s = session();
+        let mut form = CabinetPanel::cabinet(s.document(), "Rail controls".into());
+        let ctx = egui::Context::default();
+        for (label, expected) in [
+            ("Open top", true),
+            ("Front toe-kick", true),
+            ("Upper front rail", false),
+            ("Rear toe-kick", false),
+            ("Upper front rail", true),
+        ] {
+            inspector_click(&ctx, &mut form, &s, label);
+            let guide = form.guide(s.document(), s.revision()).unwrap();
+            assert_eq!(
+                guide.notes.iter().any(|(_, n)| n == "upper front rail"),
+                expected
+            );
+            let prepared = form
+                .request(s.document(), true)
+                .unwrap()
+                .prepare(&s, ui())
+                .unwrap();
+            let doc = prepared.prepared.document();
+            let native = Compiler::default().compile(doc, 1).unwrap();
+            let cuts = native.cut_list(doc).unwrap();
+            assert!(!cuts.iter().any(|r| r.name == "Rail controls top"));
+            assert_eq!(
+                cuts.iter()
+                    .any(|r| r.name == "Rail controls upper front rail"),
+                expected
+            );
+        }
+    }
+
     #[test]
     fn explicit_cabinet_inspector_add_remove_and_support_controls_keep_the_retained_row() {
         let s = session();
