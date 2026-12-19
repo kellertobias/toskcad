@@ -147,6 +147,7 @@ fn evaluate(
         prepared.parameters(),
     )
     .map_err(EditError::Input)?;
+    semantic.check_text_paths()?;
     let evaluation = semantic.evaluation.clone();
     Ok(SketchEdit {
         preview: evaluation.candidate.is_some().then_some(prepared),

@@ -221,6 +221,19 @@ impl EvaluatedSketch {
         geometry.extend(self.glyphs(&geometry)?);
         Ok(geometry)
     }
+    pub(crate) fn check_text_paths(&self) -> Result<(), crate::EditError> {
+        if self.solved().is_some()
+            && self
+                .canonical
+                .sketch
+                .texts
+                .iter()
+                .any(|t| t.style.path.is_some())
+        {
+            self.text_geometry().map_err(crate::EditError::Input)?;
+        }
+        Ok(())
+    }
     /// Exact derived glyph contours of the canonical text elements, as closed
     /// display/profile splines. They are never solver points or source curves.
     pub fn text_geometry(&self) -> Result<Vec<Geometry>, InputError> {

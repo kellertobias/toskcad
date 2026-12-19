@@ -180,6 +180,7 @@ pub(crate) fn prepare_edit_after(
             seed,
         )
         .map_err(EditError::Input)?;
+        evaluated.check_text_paths()?;
         let evaluation = evaluated.evaluation.clone();
         let preview = evaluation.candidate.is_some().then_some(prepared);
         return Ok(SketchEdit {

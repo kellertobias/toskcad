@@ -284,3 +284,37 @@ fn path_text_uses_solved_circle_and_round_trips_as_editable_geometry() {
             .contains("Text path")
     );
 }
+
+#[test]
+fn shortening_a_text_path_refuses_the_edit_without_changing_the_sketch() {
+    use multicad_core::constraint_sketch::text::TextPath;
+    let (mut session, sketch) = setup();
+    let mut source = Source::read_for_evaluation(session.document(), sketch, 0, None)
+        .unwrap()
+        .0;
+    let a = source.add_point([0., 0.]);
+    let b = source.add_point([40., 0.]);
+    let line = source.add_line(a, b);
+    let edit = multicad_solver::prepare_edit(&session, 0, actor(), sketch, source).unwrap();
+    session.commit(edit.preview.unwrap()).unwrap();
+    let mut style = TextStyle::new("HI", 5., [0., 0.]);
+    style.path = Some(TextPath {
+        curves: vec![line],
+        along_mm: 0.,
+        offset_mm: 0.,
+        reverse: false,
+    });
+    apply(&mut session, sketch, TextOperation::Add { style });
+    let revision = session.revision();
+    let before = session.document().clone();
+    let mut source = Source::read_for_evaluation(&before, sketch, revision, None)
+        .unwrap()
+        .0;
+    source.sketch.points[1].position_mm = [1., 0.];
+    let error = multicad_solver::prepare_edit(&session, revision, actor(), sketch, source)
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("fit"), "{error}");
+    assert_eq!(session.revision(), revision);
+    assert_eq!(session.document(), &before);
+}

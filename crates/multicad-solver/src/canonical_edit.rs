@@ -114,9 +114,7 @@ pub(crate) fn prepare_with(
         seed,
     )
     .map_err(EditError::Input)?;
-    if semantic.solved().is_some() && source.sketch.texts.iter().any(|t| t.style.path.is_some()) {
-        semantic.text_geometry().map_err(EditError::Input)?;
-    }
+    semantic.check_text_paths()?;
     let evaluation = semantic.evaluation.clone();
     Ok(SketchEdit {
         preview: evaluation.candidate.is_some().then_some(prepared),
