@@ -1628,10 +1628,14 @@ impl Compiler {
                     self.policy,
                     backend,
                 )?,
-                (model::STRUCTURAL_TYPE, 1) => {
-                    let source = model::read_structural(document, id)
-                        .and_then(|member| member.resolve(document, context.parameters()))
-                        .map_err(|e| error(Some(id), e))?;
+                (model::STRUCTURAL_TYPE | model::CABINET_FITTING_TYPE, 1) => {
+                    let source = if definition.type_id == model::CABINET_FITTING_TYPE {
+                        model::resolve_cabinet_fitting(document, context.parameters(), id)
+                    } else {
+                        model::read_structural(document, id)
+                            .and_then(|member| member.resolve(document, context.parameters()))
+                    }
+                    .map_err(|e| error(Some(id), e))?;
                     if backend == GeometryBackend::Rust {
                         crate::rust_backend::primitive(
                             id,

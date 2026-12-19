@@ -37,9 +37,20 @@ pub fn carcass_target(document: &Document, id: EntityId) -> Option<CarcassTarget
             EntityData::Group { .. } => model::carcasses(document)
                 .find(|e| model::read_carcass(document, e.id).is_ok_and(|c| c.group == Some(id)))
                 .map(|e| e.id),
-            EntityData::Part { .. } => model::panel_feature(document, id)
-                .and_then(|feature| carcass_of_panel(document, feature)),
-            EntityData::Feature { .. } => carcass_of_panel(document, id),
+            EntityData::Part { features, .. } => model::panel_feature(document, id)
+                .and_then(|feature| carcass_of_panel(document, feature))
+                .or_else(|| {
+                    features.iter().find_map(|f| {
+                        model::read_cabinet_fitting(document, *f)
+                            .ok()
+                            .map(|h| h.owner)
+                    })
+                }),
+            EntityData::Feature { .. } => carcass_of_panel(document, id).or_else(|| {
+                model::read_cabinet_fitting(document, id)
+                    .ok()
+                    .map(|h| h.owner)
+            }),
             _ => None,
         }
     }?;
@@ -125,6 +136,8 @@ pub struct CabinetGuide {
     pub dimensions: Vec<GuideDimension>,
     pub shelves: Vec<GuideShelf>,
     pub notes: Vec<([f64; 3], String)>,
+    openings: Vec<(u32, [[f64; 3]; 4])>,
+    pub(super) selected_bay: Option<u32>,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ShelfHandle {
@@ -319,6 +332,22 @@ pub fn carcass_guide(
         })
         .collect();
     Ok(CabinetGuide {
+        openings: r
+            .openings
+            .iter()
+            .map(|o| {
+                (
+                    o.key,
+                    [
+                        at(0., 0., o.floor),
+                        at(w, 0., o.floor),
+                        at(w, 0., o.ceiling),
+                        at(0., 0., o.ceiling),
+                    ],
+                )
+            })
+            .collect(),
+        selected_bay: None,
         rotation_rad: r.rotation_rad,
         edges,
         dimensions,
@@ -328,6 +357,30 @@ pub fn carcass_guide(
 }
 
 impl CabinetGuide {
+    pub(crate) fn paint_opening(&self, painter: &egui::Painter, camera: Camera, rect: egui::Rect) {
+        let Some(key) = self.selected_bay else { return };
+        let Some((_, corners)) = self.openings.iter().find(|(k, _)| *k == key) else {
+            return;
+        };
+        let points = corners.map(|a| {
+            let [x, y, _] = camera.project(a.map(|v| v as f32), rect);
+            egui::pos2(x, y)
+        });
+        let color = egui::Color32::from_rgb(50, 201, 250);
+        painter.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            color.gamma_multiply(0.13),
+            egui::Stroke::new(2., color),
+        ));
+        painter.text(
+            points[0] + egui::vec2(6., -5.),
+            egui::Align2::LEFT_BOTTOM,
+            model::bay_label(key),
+            egui::FontId::proportional(13.),
+            color,
+        );
+    }
+
     pub(super) fn shelf_at(
         &self,
         camera: Camera,

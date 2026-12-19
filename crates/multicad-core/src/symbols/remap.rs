@@ -126,6 +126,9 @@ fn provider(d: &Definition) -> Result<(), DocumentError> {
         model::PANEL_JOINT_CUT_TYPE => {
             typed::<model::PanelJointCutDefinition>(d)?.definition()?;
         }
+        model::CABINET_FITTING_TYPE => {
+            typed::<model::CabinetFittingDefinition>(d)?.definition()?;
+        }
         model::LOOSE_TENON_TYPE => {
             typed::<model::LooseTenonDefinition>(d)?.definition()?;
         }

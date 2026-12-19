@@ -273,6 +273,7 @@ pub struct ResolvedCarcass {
     pub size_mm: [f64; 3],
     pub(super) ceiling_mm: f64,
     pub panels: Vec<CarcassPanel>,
+    pub openings: Vec<CabinetOpening>,
 }
 
 /// Plan every panel of a carcass. Sizes that leave no interior, shelves that
@@ -570,6 +571,23 @@ pub fn resolve_carcass(
             [w - t - gap, end, z + thickness],
         ));
     }
+    let openings = if let Some(c) = &carcass.cabinet {
+        compartments::arrange(
+            c,
+            &mut boxes,
+            w,
+            t,
+            rear,
+            [toe + t, rail.map_or(ceiling, |r| h - r)],
+            if c.compartments.iter().any(|r| r.drawers > 0) {
+                mm(&c.pins.start, p)? + mm(&c.pins.diameter, p)? / 2.
+            } else {
+                0.
+            },
+        )?
+    } else {
+        Vec::new()
+    };
     let (s, c) = rotation_rad.portable_sin_cos();
     let rotate = |a: [f64; 3]| [a[0] * c - a[1] * s, a[0] * s + a[1] * c, a[2]];
     let place = |a: [f64; 3]| {
@@ -582,6 +600,29 @@ pub fn resolve_carcass(
             let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
             // (u axis, v axis, corner); thickness runs along u × v.
             let (u, v, corner, grain, edges) = match role {
+                PanelRole::Drawer {
+                    piece: DrawerPiece::Left | DrawerPiece::Right,
+                    ..
+                } => (1, 2, min, GrainAxis::U, [None; 4]),
+                PanelRole::Drawer {
+                    piece: DrawerPiece::Bottom,
+                    ..
+                } => (0, 1, min, GrainAxis::U, [None; 4]),
+                PanelRole::Drawer {
+                    piece: DrawerPiece::Front | DrawerPiece::Back,
+                    ..
+                }
+                | PanelRole::Door { .. } => (
+                    0,
+                    2,
+                    [min[0], max[1], min[2]],
+                    if matches!(role, PanelRole::Door { .. }) {
+                        GrainAxis::V
+                    } else {
+                        GrainAxis::U
+                    },
+                    [None; 4],
+                ),
                 PanelRole::LeftSide | PanelRole::RightSide => {
                     (1, 2, min, GrainAxis::V, [front, None, None, None])
                 }
@@ -617,6 +658,7 @@ pub fn resolve_carcass(
         rotation_rad,
         size_mm: [w, h, d],
         ceiling_mm: ceiling,
+        openings,
         panels,
     })
 }

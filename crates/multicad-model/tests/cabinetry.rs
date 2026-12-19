@@ -198,6 +198,7 @@ fn explicit_cabinet(f: &Fixture) -> CarcassDefinition {
     definition.cabinet = Some(model::CabinetOptions {
         toe_clearance: length(100.),
         front_plinth: false,
+        compartments: vec![],
         upper_rail_height: None,
         rear_plinth: false,
         shelf_stock: f.ply,
@@ -382,6 +383,122 @@ fn cabinet_rear_reference_moves_the_front_and_both_pin_rows_follow_the_shelf() {
     for gap in [-1., 300.] {
         def.cabinet.as_mut().unwrap().shelves[1].rear_setback = Some(length(gap));
         assert!(model::prepare_carcass_edit(&f.s, f.s.revision(), actor(), id, &def).is_err());
+    }
+}
+
+#[test]
+fn cabinet_compartments_keep_independent_panels_hardware_and_local_pin_rows() {
+    use model::CabinetCompartment as Bay;
+    for construction in [Construction::SidesFullHeight, Construction::OpenTop] {
+        let mut f = fixture();
+        let mut def = explicit_cabinet(&f);
+        def.construction = construction;
+        let c = def.cabinet.as_mut().unwrap();
+        let mut divider = c.shelves[0].clone();
+        divider.key = 5;
+        divider.underside = length(1400.);
+        c.shelves.push(divider);
+        c.compartments = vec![
+            Bay {
+                drawers: 2,
+                ..Default::default()
+            },
+            Bay {
+                bay: 1,
+                doors: 2,
+                pins: true,
+                ..Default::default()
+            },
+            Bay {
+                bay: 6,
+                pins: true,
+                ..Default::default()
+            },
+        ];
+        let created = model::prepare_carcass(
+            &f.s,
+            f.s.revision(),
+            actor(),
+            &CarcassRequest::new("Mixed", def),
+        )
+        .unwrap();
+        let id = created.carcass;
+        checked(&mut f.s, created.model.prepared);
+        let doc = f.s.document();
+        let native = compile(&f.s);
+        let cuts = native.cut_list(doc).unwrap();
+        let base = record(&cuts, "Mixed Base opening drawer 2 front").part;
+        let left = record(&cuts, "Mixed Above shelf 1 left door").part;
+        let right = record(&cuts, "Mixed Above shelf 1 right door").part;
+        assert_eq!(model::cabinet_fittings(doc).count(), 8);
+        assert!(
+            cuts.iter()
+                .all(|c| !c.name.contains("hinge") && !c.name.contains("slide"))
+        );
+        let door = bounds(&native, &f.s, left);
+        near(door.min[2], 520.);
+        near(door.max[2], 1398.);
+        near(bounds(&native, &f.s, right).min[0] - door.max[0], 2.);
+        assert!(bounds(&native, &f.s, base).max[2] < 500.);
+        for fitting in model::cabinet_fittings(doc) {
+            let h = model::read_cabinet_fitting(doc, fitting.id).unwrap();
+            let b = bounds(&native, &f.s, h.output.body);
+            match h.fitting {
+                model::CabinetFitting::Hinge { .. } => {
+                    assert!(b.min[2] > 518. && b.max[2] < 1400.);
+                    near(b.min[1], -6.);
+                }
+                model::CabinetFitting::Slide { .. } => assert!(b.min[2] > 118. && b.max[2] < 500.),
+            }
+        }
+        let rows = |s: &Session| {
+            compile(s)
+                .machining(s.document())
+                .unwrap()
+                .into_iter()
+                .filter(|r| r.kind == "shelf pins")
+                .flat_map(|r| r.holes)
+                .map(|h| h.center[2])
+                .collect::<Vec<_>>()
+        };
+        let z = rows(&f.s);
+        assert!(z.iter().all(|z| *z > 518. && (*z < 1400. || *z > 1418.)));
+        assert!(z.iter().any(|z| *z > 1418.));
+        assert!(z.iter().any(|z| (*z - 1051.).abs() < 1e-6));
+        let mut bytes = Vec::new();
+        project_file::write(
+            &ProjectFile::new(doc.clone()).unwrap(),
+            &mut bytes,
+            Default::default(),
+        )
+        .unwrap();
+        let saved = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        let mut s = Session::new(saved).unwrap();
+        let mut def = model::read_carcass(s.document(), id).unwrap();
+        let c = def.cabinet.as_mut().unwrap();
+        c.compartments[1].doors = 1;
+        c.compartments.pop();
+        let edit = model::prepare_carcass_edit(&s, 0, actor(), id, &def).unwrap();
+        checked(&mut s, edit.model.prepared);
+        assert!(s.document().get(right).is_none());
+        assert_eq!(model::cabinet_fittings(s.document()).count(), 6);
+        let next = compile(&s).cut_list(s.document()).unwrap();
+        assert_eq!(
+            record(&next, "Mixed Base opening drawer 2 front").part,
+            base
+        );
+        assert_eq!(record(&next, "Mixed Above shelf 1 left door").part, left);
+        assert!(rows(&s).iter().all(|z| *z < 1400.));
+        def.cabinet.as_mut().unwrap().compartments[0].drawers = 12;
+        let error = model::prepare_carcass_edit(&s, s.revision(), actor(), id, &def).unwrap_err();
+        assert!(error.to_string().contains("Base opening"));
     }
 }
 

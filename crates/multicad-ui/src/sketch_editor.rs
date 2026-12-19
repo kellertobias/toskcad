@@ -6787,10 +6787,11 @@ impl SketchEditor {
                         .paint(painter, weld_selection);
                 }
             }
-            if let Some(guide) = &cabinet_guide
-                && (!cabinet || !camera.perspective)
-            {
-                guide.paint(painter, camera, rect);
+            if let Some(guide) = &cabinet_guide {
+                guide.paint_opening(painter, camera, rect);
+                if !cabinet || !camera.perspective {
+                    guide.paint(painter, camera, rect);
+                }
             }
         }
         if !self.measurement.active()

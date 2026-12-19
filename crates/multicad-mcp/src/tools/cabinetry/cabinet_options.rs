@@ -71,6 +71,20 @@ impl PinArgs {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct CompartmentArgs {
+    /// 0 starts at the cabinet bottom. Otherwise one plus the fixed shelf key.
+    pub bay: u32,
+    #[serde(default)]
+    pub doors: u8,
+    #[serde(default)]
+    pub drawers: u8,
+    #[serde(default)]
+    pub pins: bool,
+    #[serde(default)]
+    pub right_hinge: bool,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CabinetArgs {
     /// Floor to bottom-panel underside; no front recess is implied.
     pub toe_clearance: Quantity,
@@ -82,6 +96,8 @@ pub struct CabinetArgs {
     pub rear_plinth: bool,
     pub shelf_stock: String,
     pub shelves: Vec<ShelfArgs>,
+    #[serde(default)]
+    pub compartments: Option<Vec<CompartmentArgs>>,
     #[serde(default)]
     pub joinery: JoineryArg,
     #[serde(default)]
@@ -149,6 +165,20 @@ impl CabinetArgs {
             rear_plinth: self.rear_plinth,
             shelf_stock: id(&self.shelf_stock)?,
             shelves,
+            compartments: self.compartments.as_ref().map_or_else(
+                || previous.map(|c| c.compartments.clone()).unwrap_or_default(),
+                |rows| {
+                    rows.iter()
+                        .map(|r| model::CabinetCompartment {
+                            bay: r.bay,
+                            doors: r.doors,
+                            drawers: r.drawers,
+                            pins: r.pins,
+                            right_hinge: r.right_hinge,
+                        })
+                        .collect()
+                },
+            ),
             joinery: match self.joinery {
                 JoineryArg::Dowels => {
                     model::CabinetJoinery::Dowels(Box::new(self.dowels.spec(d, e)?))

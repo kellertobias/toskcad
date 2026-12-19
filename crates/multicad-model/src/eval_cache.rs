@@ -132,6 +132,7 @@ pub fn cacheable_type(type_id: &str) -> bool {
         // checks the full member/material set before accepting a cache hit.
         model::FENCE_MEMBER_TYPE,
         model::PANEL_JOINT_CUT_TYPE,
+        model::CABINET_FITTING_TYPE,
         model::LOOSE_TENON_TYPE,
         model::MACHINING_CUT_TYPE,
         model::SHEET_TYPE,

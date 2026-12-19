@@ -785,6 +785,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::POSITIONED_GROOVE_CAPABILITY.into(),
         crate::model::POSITIONED_POCKET_CAPABILITY.into(),
         crate::model::ELONGATED_HOLE_CAPABILITY.into(),
+        "cabinetry.fitting.1".into(),
         crate::model::LOOSE_TENON_CAPABILITY.into(),
         crate::model::SHELF_PIN_CAPABILITY.into(),
         crate::model::INSIDE_FACE_CAPABILITY.into(),

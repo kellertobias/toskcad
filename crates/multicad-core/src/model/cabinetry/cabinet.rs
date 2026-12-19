@@ -162,6 +162,8 @@ pub struct CabinetOptions {
     pub rear_plinth: bool,
     pub shelf_stock: EntityId,
     pub shelves: Vec<CabinetShelf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compartments: Vec<CabinetCompartment>,
     pub joinery: CabinetJoinery,
     pub pins: CabinetPins,
 }
@@ -199,6 +201,7 @@ impl CabinetOptions {
                 return Err(invalid("Shelf stock identity is nil"));
             }
         }
+        self.validate_compartments()?;
         match &self.joinery {
             CabinetJoinery::Dowels(s) => s.validate()?,
             CabinetJoinery::Domino(s) => s.validate()?,

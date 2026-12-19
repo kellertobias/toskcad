@@ -11,7 +11,11 @@
 mod cabinet;
 mod chain;
 mod collision;
+mod compartments;
 mod connections;
+mod fittings;
+pub use compartments::*;
+pub use fittings::*;
 mod corner_guide;
 mod dowel;
 mod joint;
@@ -131,10 +135,21 @@ pub enum PanelRole {
     Top,
     Bottom,
     Back,
+    Door {
+        bay: u32,
+        right: bool,
+    },
+    Drawer {
+        bay: u32,
+        index: u8,
+        piece: DrawerPiece,
+    },
     UpperRail,
     FrontPlinth,
     RearPlinth,
-    Shelf { index: u32 },
+    Shelf {
+        index: u32,
+    },
 }
 impl PanelRole {
     pub fn label(self) -> String {
@@ -144,6 +159,14 @@ impl PanelRole {
             Self::Top => "top".into(),
             Self::Bottom => "bottom".into(),
             Self::Back => "back".into(),
+            Self::Door { bay, right } => format!(
+                "{} {} door",
+                bay_label(bay),
+                if right { "right" } else { "left" }
+            ),
+            Self::Drawer { bay, index, piece } => {
+                format!("{} drawer {} {}", bay_label(bay), index + 1, piece.label())
+            }
             Self::UpperRail => "upper front rail".into(),
             Self::FrontPlinth => "front toe-kick".into(),
             Self::RearPlinth => "rear toe-kick".into(),
@@ -468,6 +491,12 @@ impl CarcassDefinition {
             roles.push(PanelRole::Back);
         }
         if let Some(cabinet) = &self.cabinet {
+            roles.extend(
+                cabinet
+                    .compartments
+                    .iter()
+                    .flat_map(CabinetCompartment::roles),
+            );
             if cabinet.front_plinth {
                 roles.push(PanelRole::FrontPlinth);
             }
@@ -669,6 +698,13 @@ pub fn carcass_panels(
 }
 pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError> {
     paneling::validate_paneling(document)?;
+    let mut hardware = BTreeSet::new();
+    for entity in cabinet_fittings(document) {
+        let f = read_cabinet_fitting(document, entity.id)?;
+        if !hardware.insert((f.owner, f.fitting)) {
+            return Err(invalid("Duplicate cabinet hardware"));
+        }
+    }
     let mut box_ids = BTreeSet::new();
     for entity in wood_boxes(document) {
         let source = read_wood_box(document, entity.id)?;

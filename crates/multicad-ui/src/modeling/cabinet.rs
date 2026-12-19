@@ -441,7 +441,9 @@ impl CabinetPanel {
             };
             self.guide = Some((self.stamp, revision, guide));
         }
-        self.guide.as_ref().and_then(|(.., g)| g.as_ref())
+        let guide = self.guide.as_mut()?.2.as_mut()?;
+        guide.selected_bay = self.options.as_ref().and_then(|o| o.selected_bay);
+        Some(guide)
     }
     pub(super) fn drag_shelf(
         &mut self,
@@ -2481,6 +2483,42 @@ pub(in crate::modeling) mod tests {
         for _ in 0..3 {
             inspector_frame(ctx, form, s, vec![]).drop_without_applying_deltas();
         }
+    }
+    #[test]
+    fn compartment_selection_highlights_and_edits_only_one_opening() {
+        let s = session();
+        let mut form = CabinetPanel::cabinet(s.document(), "Zones".into());
+        let ctx = egui::Context::default();
+        for label in [
+            "Compartments",
+            "Above shelf 1",
+            "Double",
+            "System 32 hole rows",
+        ] {
+            inspector_click(&ctx, &mut form, &s, label);
+        }
+        let guide = form.guide(s.document(), s.revision()).unwrap();
+        assert_eq!(guide.selected_bay, Some(1));
+        inspector_click(&ctx, &mut form, &s, "Base opening");
+        inspector_click(&ctx, &mut form, &s, "Single");
+        assert_eq!(
+            form.guide(s.document(), s.revision()).unwrap().selected_bay,
+            Some(0)
+        );
+        let cfg = form.options.as_ref().unwrap().spec(s.document()).unwrap();
+        assert_eq!(cfg.compartments.len(), 2);
+        assert_eq!(cfg.compartments[0].doors, 1);
+        assert_eq!(cfg.compartments[1].doors, 2);
+        assert!(cfg.compartments[1].pins);
+        let prepared = form
+            .request(s.document(), true)
+            .unwrap()
+            .prepare(&s, ui())
+            .unwrap();
+        let doc = prepared.prepared.document();
+        let fitting = model::cabinet_fittings(doc).next().unwrap();
+        assert!(cabinet_edit::carcass_target(doc, fitting.id).is_some());
+        Compiler::default().compile(doc, 1).unwrap();
     }
     #[test]
     fn open_top_rail_is_independent_of_toe_kicks_in_preview() {

@@ -130,11 +130,10 @@ pub(super) fn clean_before_edit(
             .clone();
         }
     }
-    let adjustable = definition.cabinet.as_ref().is_some_and(|c| {
-        c.shelves
-            .iter()
-            .any(|s| matches!(s.support, ShelfSupport::System32 { .. }))
-    });
+    let adjustable = definition
+        .cabinet
+        .as_ref()
+        .is_some_and(CabinetOptions::wants_pins);
     if !adjustable {
         for (operation, _) in owned_machining(session.document(), id)? {
             let stage = Session::new(candidate)?;
@@ -196,6 +195,7 @@ pub(super) fn pin_definition(
             "Shelf-pin rows must leave material inside both shelf edges; increase row insets or reduce pin diameter",
         ));
     }
+    let mut rows_by_shelf = std::collections::BTreeMap::new();
     let mut positions = vec![];
     for shelf in cabinet
         .shelves
@@ -219,7 +219,9 @@ pub(super) fn pin_definition(
                 shelf.key + 1
             )));
         }
-        positions.extend([setback + front, setback + depth - rear]);
+        let rows = [setback + front, setback + depth - rear];
+        rows_by_shelf.insert(shelf.key, rows);
+        positions.extend(rows);
     }
     positions.sort_by(f64::total_cmp);
     positions.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
@@ -239,24 +241,98 @@ pub(super) fn pin_definition(
         targets,
         face: MachiningFace::Inside,
         suppressed: false,
-        kind: MachiningKind::ShelfPins {
-            along: PanelAxis::V,
-            rows: positions
-                .into_iter()
-                .map(|p| ShelfPinRow {
-                    from: RowEdge::Start,
-                    offset: length(p),
-                })
-                .collect(),
-            pitch: length(SYSTEM32_PITCH_MM),
-            start: length(toe + thickness + mm(&cabinet.pins.start)? - side_bottom),
-            end: length(
-                side_bottom + side.width_mm
-                    - (resolved.ceiling_mm - mm(&cabinet.pins.end_clearance)?),
-            ),
-            count: None,
-            diameter: cabinet.pins.diameter.clone(),
-            depth: cabinet.pins.depth.clone(),
+        kind: if cabinet.compartments.is_empty() {
+            MachiningKind::ShelfPins {
+                along: PanelAxis::V,
+                rows: positions
+                    .into_iter()
+                    .map(|p| ShelfPinRow {
+                        from: RowEdge::Start,
+                        offset: length(p),
+                    })
+                    .collect(),
+                pitch: length(SYSTEM32_PITCH_MM),
+                start: length(toe + thickness + mm(&cabinet.pins.start)? - side_bottom),
+                end: length(
+                    side_bottom + side.width_mm
+                        - (resolved.ceiling_mm - mm(&cabinet.pins.end_clearance)?),
+                ),
+                count: None,
+                diameter: cabinet.pins.diameter.clone(),
+                depth: cabinet.pins.depth.clone(),
+            }
+        } else {
+            // Keep the cabinet-wide phase, but omit other openings and fixed dividers.
+            let start = mm(&cabinet.pins.start)?;
+            let end_gap = mm(&cabinet.pins.end_clearance)?;
+            let datum = toe + thickness + start;
+            let mut holes = Vec::new();
+            for opening in &resolved.openings {
+                let enabled = cabinet
+                    .compartments
+                    .iter()
+                    .any(|c| c.bay == opening.key && c.pins);
+                if opening.adjustable.is_empty() && !enabled {
+                    continue;
+                }
+                let mut rows = Vec::new();
+                for key in &opening.adjustable {
+                    rows.extend(rows_by_shelf[key]);
+                }
+                if rows.is_empty() {
+                    rows.extend([front, opening.rear - rear]);
+                }
+                rows.sort_by(f64::total_cmp);
+                rows.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+                let low = opening.drawer_top + start;
+                let high = opening.ceiling - end_gap;
+                let first = ((low - datum - 1e-6) / SYSTEM32_PITCH_MM).ceil().max(0.);
+                let last = ((high - datum + 1e-6) / SYSTEM32_PITCH_MM).floor();
+                let label = bay_label(opening.key);
+                if rows.len() < 2
+                    || first > last
+                    || rows
+                        .windows(2)
+                        .any(|p| p[1] - p[0] < diameter + MIN_WALL_MM)
+                {
+                    return Err(invalid(format!(
+                        "{label}: no room for distinct System 32 rows. Check shelf depths, height and drawer clearance"
+                    )));
+                }
+                for &key in &opening.adjustable {
+                    let Some(CabinetShelf {
+                        support: ShelfSupport::System32 { level },
+                        ..
+                    }) = cabinet.shelf(key)
+                    else {
+                        continue;
+                    };
+                    if f64::from(*level) < first || f64::from(*level) > last {
+                        return Err(invalid(format!(
+                            "{label}: shelf {} needs a support level between {first} and {last}",
+                            key + 1
+                        )));
+                    }
+                }
+                if (last - first + 1.) * rows.len() as f64 + holes.len() as f64 > MAX_HOLES as f64 {
+                    return Err(invalid(format!(
+                        "{label}: System 32 exceeds {MAX_HOLES} holes per side"
+                    )));
+                }
+                for y in rows {
+                    for level in first as u32..=last as u32 {
+                        holes.push([
+                            length(y),
+                            length(datum + f64::from(level) * SYSTEM32_PITCH_MM - side_bottom),
+                        ]);
+                    }
+                }
+            }
+            MachiningKind::Drill {
+                holes,
+                diameter: cabinet.pins.diameter.clone(),
+                depth: Some(cabinet.pins.depth.clone()),
+            }
         },
     };
     operation.validate()?;
@@ -323,11 +399,7 @@ pub(super) fn finish(
                         .clone();
             }
         }
-        if cabinet
-            .shelves
-            .iter()
-            .any(|s| matches!(s.support, ShelfSupport::System32 { .. }))
-        {
+        if cabinet.wants_pins() {
             let existing = owned_machining(&candidate, id)?;
             if existing.len() > 1 {
                 return Err(error(
@@ -385,6 +457,7 @@ pub(super) fn finish(
                 .map(|(_, feature, body)| CreatedBody { feature, body }),
         );
     }
+    candidate = fittings::reconcile(&candidate, id, &definition, &mut outputs)?;
     base.model.prepared = session.prepare(Request {
         expected_revision,
         actor,

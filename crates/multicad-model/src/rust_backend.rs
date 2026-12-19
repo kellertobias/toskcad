@@ -88,6 +88,7 @@ pub(crate) fn validate_document(
                         model::PANEL_SCHEMA | model::RECIPE_PANEL_SCHEMA
                     )
                     | (model::PANEL_JOINT_CUT_TYPE, model::PANEL_JOINT_CUT_SCHEMA)
+                    | (model::CABINET_FITTING_TYPE, 1)
                     | (model::LOOSE_TENON_TYPE, model::LOOSE_TENON_SCHEMA)
                     | (model::MACHINING_CUT_TYPE, model::MACHINING_CUT_SCHEMA)
                     | (model::SHEET_TYPE, model::SHEET_SCHEMA)
