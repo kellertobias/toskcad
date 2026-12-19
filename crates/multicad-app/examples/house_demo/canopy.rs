@@ -60,7 +60,7 @@ impl House {
             let placement = SymbolPlaceRequest::new(
                 s.document(),
                 screw,
-                &format!("Canopy screw {n} · DIN 571 6 × 60"),
+                format!("Canopy screw {n} · DIN 571 6 × 60"),
                 Default::default(),
                 Placement {
                     translation_mm: [x, -264., 3490.],
