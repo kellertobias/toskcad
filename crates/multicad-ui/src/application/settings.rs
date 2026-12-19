@@ -688,6 +688,7 @@ mod tests {
         prefs.scale_step_percent = 25;
         prefs.title_logo = false;
         prefs.hide_model_start_guide = true;
+        prefs.drawing_blueprint = true;
         prefs.set_visible(Mode::Sketch, "Edit", false).unwrap();
         first.apply_preferences(prefs.clone());
         transfer(&mut first, Kind::ExportPreferences, Some(file.clone()));

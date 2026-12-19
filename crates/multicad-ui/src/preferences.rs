@@ -68,6 +68,8 @@ pub struct Preferences {
     /// new drawing pages (CAD-177). Existing pages keep their own setting.
     pub title_logo: bool,
     pub hide_model_start_guide: bool,
+    /// User display preference only. Printed sheets retain their authored colors.
+    pub drawing_blueprint: bool,
 }
 impl Preferences {
     /// Millimetres and every workbench visible in the established order.
@@ -79,6 +81,7 @@ impl Preferences {
             workbenches: BTreeMap::new(),
             title_logo: true,
             hide_model_start_guide: false,
+            drawing_blueprint: false,
         };
         preferences.normalize(registry);
         preferences
@@ -645,6 +648,7 @@ mod tests {
             language: LanguagePreference::System,
             title_logo: true,
             hide_model_start_guide: false,
+            drawing_blueprint: false,
             length_unit: LengthUnit::Inch,
             scale_step_percent: DEFAULT_SCALE_STEP_PERCENT,
             workbenches: BTreeMap::from([(

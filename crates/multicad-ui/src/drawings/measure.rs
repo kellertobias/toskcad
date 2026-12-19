@@ -209,7 +209,7 @@ impl DrawingEditor {
             .interact(area, ui.id().with("sheet-measure"), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::Crosshair);
         let painter = ui.painter().with_clip_rect(area);
-        let color = egui::Color32::from_rgb(25, 115, 180);
+        let color = self.sheet_view.palette().accent;
         let mark = |at| painter.circle_stroke(at, 5., egui::Stroke::new(1.7, color));
         let screen = |mm| picking::screen(paper, scale, mm);
         let view = page

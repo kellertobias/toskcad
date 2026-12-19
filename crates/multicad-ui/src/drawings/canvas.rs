@@ -15,12 +15,52 @@ use multicad_precision::PortableMath as _;
 /// evaluated geometry stay the same when the camera moves.
 #[derive(Default)]
 pub(super) struct SheetView {
+    pub(super) blueprint: bool,
     page: Option<EntityId>,
     zoom: f32,
     pan: egui::Vec2,
     middle: Option<egui::Pos2>,
     image_stamp: Option<multicad_core::commands::SessionStamp>,
     images: Vec<Underlay>,
+}
+
+/// Display colors never enter the drawing book or its export evaluation.
+#[derive(Clone, Copy)]
+pub(super) struct Palette {
+    pub paper: egui::Color32,
+    pub ink: egui::Color32,
+    pub hidden: egui::Color32,
+    pub border: egui::Color32,
+    pub accent: egui::Color32,
+    pub warning: egui::Color32,
+    pub selection: egui::Color32,
+}
+
+impl SheetView {
+    pub(super) fn palette(&self) -> Palette {
+        use egui::Color32;
+        if self.blueprint {
+            Palette {
+                paper: Color32::from_rgb(48, 116, 164),
+                ink: Color32::WHITE,
+                hidden: Color32::from_rgb(191, 224, 242),
+                border: Color32::from_rgb(149, 199, 230),
+                accent: Color32::from_rgb(255, 223, 100),
+                warning: Color32::from_rgb(255, 203, 184),
+                selection: Color32::from_rgb(20, 56, 90),
+            }
+        } else {
+            Palette {
+                paper: Color32::from_gray(250),
+                ink: Color32::BLACK,
+                hidden: Color32::from_gray(115),
+                border: Color32::from_gray(170),
+                accent: Color32::from_rgb(30, 110, 180),
+                warning: Color32::DARK_RED,
+                selection: Color32::from_rgb(184, 215, 251),
+            }
+        }
+    }
 }
 
 struct Underlay {
@@ -244,13 +284,24 @@ fn fit_paper(
     (padded.center(), scale)
 }
 
-fn fit_toolbar(ui: &egui::Ui, viewport: egui::Rect) -> egui::InnerResponse<bool> {
+fn fit_toolbar(
+    ui: &egui::Ui,
+    viewport: egui::Rect,
+    blueprint: &mut bool,
+) -> egui::InnerResponse<bool> {
+    use crate::localization::localized_format;
+    let light = localized_format!("Light", "Hell");
+    let blue = localized_format!("Blueprint", "Blaupause");
+    let display = localized_format!(
+        "Sheet colors affect the display only. Exports keep their original colors.",
+        "Die Blattfarben ändern nur die Anzeige. Exportierte Dateien behalten ihre Farben."
+    );
     egui::Area::new(ui.id().with("drawing-viewport-toolbar"))
         .order(egui::Order::Foreground)
         .movable(false)
         .pivot(egui::Align2::RIGHT_BOTTOM)
         .fixed_pos(viewport.right_bottom() - egui::Vec2::splat(12.))
-        .default_size(egui::Vec2::splat(32.))
+        .default_size(egui::vec2(176., 32.))
         .show(ui.ctx(), |ui| {
             ui.set_clip_rect(viewport);
             egui::Frame::new()
@@ -258,11 +309,16 @@ fn fit_toolbar(ui: &egui::Ui, viewport: egui::Rect) -> egui::InnerResponse<bool>
                 .corner_radius(8)
                 .inner_margin(4)
                 .show(ui, |ui| {
-                    crate::icons::compact_button(ui, crate::icons::Icon::Fit, "Fit sheet")
-                        .on_hover_text(crate::localization::text(
-                            "Reset the sheet view. Scroll to zoom or drag with the wheel button to pan.",
-                        ))
-                        .clicked()
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.;
+                        ui.selectable_value(blueprint, false, light).on_hover_text(&display);
+                        ui.selectable_value(blueprint, true, blue).on_hover_text(&display);
+                        crate::icons::compact_button(ui, crate::icons::Icon::Fit, "Fit sheet")
+                            .on_hover_text(crate::localization::text(
+                                "Reset the sheet view. Scroll to zoom or drag with the wheel button to pan.",
+                            ))
+                            .clicked()
+                    }).inner
                 })
                 .inner
         })
@@ -334,7 +390,8 @@ pub(super) fn show(
     if !available.is_positive() {
         return CanvasEvent::default();
     }
-    let toolbar = fit_toolbar(ui, available);
+    let toolbar = fit_toolbar(ui, available, &mut camera.blueprint);
+    let palette = camera.palette();
     if toolbar.inner {
         camera.fit();
     }
@@ -355,7 +412,7 @@ pub(super) fn show(
     });
     let page = following.as_ref().unwrap_or(page);
     let painter = ui.painter().with_clip_rect(available);
-    painter.rect_filled(paper, 0, egui::Color32::from_gray(250));
+    painter.rect_filled(paper, 0, palette.paper);
     camera.paint_images(&painter, paper, scale, page);
     painter.text(
         egui::pos2(paper.center().x, paper.top() - 12.),
@@ -373,7 +430,7 @@ pub(super) fn show(
     painter.rect_stroke(
         rect(layout.printable_mm),
         0,
-        egui::Stroke::new(0.8, egui::Color32::from_gray(170)),
+        egui::Stroke::new(0.8, palette.border),
         egui::StrokeKind::Inside,
     );
     for cell in &layout.title_cells {
@@ -381,10 +438,7 @@ pub(super) fn show(
         painter.rect_stroke(
             r,
             0,
-            egui::Stroke::new(
-                (drawings::CELL_MM as f32 * scale).max(0.6),
-                egui::Color32::BLACK,
-            ),
+            egui::Stroke::new((drawings::CELL_MM as f32 * scale).max(0.6), palette.ink),
             egui::StrokeKind::Inside,
         );
     }
@@ -392,10 +446,7 @@ pub(super) fn show(
         painter.rect_stroke(
             rect(frame),
             0,
-            egui::Stroke::new(
-                (drawings::FRAME_MM as f32 * scale).max(1.),
-                egui::Color32::BLACK,
-            ),
+            egui::Stroke::new((drawings::FRAME_MM as f32 * scale).max(1.), palette.ink),
             egui::StrokeKind::Inside,
         );
     }
@@ -410,7 +461,7 @@ pub(super) fn show(
         );
     }
     for text in render::layout_texts(&layout) {
-        paint_paper_text(&painter, paper.min, scale, text, egui::Color32::BLACK);
+        paint_paper_text(&painter, paper.min, scale, text, palette.ink);
     }
     let mut clicked = None;
     let mut dragged = None;
@@ -438,13 +489,7 @@ pub(super) fn show(
                         0.,
                         &label.text,
                     ) {
-                        paint_paper_text(
-                            &view_painter,
-                            paper.min,
-                            scale,
-                            text,
-                            egui::Color32::BLACK,
-                        );
+                        paint_paper_text(&view_painter, paper.min, scale, text, palette.ink);
                     }
                 }
                 let mut bounds = if view.detail_size().is_some() {
@@ -457,13 +502,14 @@ pub(super) fn show(
                     for point in &points {
                         bounds.extend_with(*point);
                     }
-                    let color = if let Some([r, g, b]) = vector.color_rgb {
-                        egui::Color32::from_rgb(r, g, b)
-                    } else if vector.role == VectorRole::Hidden {
-                        egui::Color32::from_gray(115)
-                    } else {
-                        egui::Color32::BLACK
-                    };
+                    let color =
+                        if let Some([r, g, b]) = vector.color_rgb.filter(|_| !camera.blueprint) {
+                            egui::Color32::from_rgb(r, g, b)
+                        } else if matches!(vector.role, VectorRole::Hidden | VectorRole::Grain) {
+                            palette.hidden
+                        } else {
+                            palette.ink
+                        };
                     let stroke =
                         egui::Stroke::new((vector.line_width_mm as f32 * scale).max(0.6), color);
                     if matches!(
@@ -529,7 +575,7 @@ pub(super) fn show(
                         view_painter.rect_stroke(
                             bounds.expand(4.),
                             0,
-                            egui::Stroke::new(1., egui::Color32::from_rgb(30, 110, 180)),
+                            egui::Stroke::new(1., palette.accent),
                             egui::StrokeKind::Outside,
                         );
                     }
@@ -541,11 +587,12 @@ pub(super) fn show(
                     egui::Align2::CENTER_CENTER,
                     format!("{}\nUnresolved: {}", view.name, message),
                     egui::FontId::proportional((drawings::SOURCE_LABEL_MM as f32 * scale).max(1.)),
-                    egui::Color32::DARK_RED,
+                    palette.warning,
                 );
             }
             None => {
-                if loading::placeholder(ui, &view_painter, view_area, anchor, view, state) {
+                if loading::placeholder(ui, &view_painter, view_area, anchor, view, state, palette)
+                {
                     clicked = Some(view.id);
                 }
             }
@@ -566,7 +613,7 @@ pub(super) fn show(
             0.,
             &caption.text,
         ) {
-            paint_paper_text(&view_painter, paper.min, scale, text, egui::Color32::BLACK);
+            paint_paper_text(&view_painter, paper.min, scale, text, palette.ink);
         }
     }
     for guide in drawings::detail_guides(page) {
@@ -575,17 +622,21 @@ pub(super) fn show(
             .into_iter()
             .map(|[x, y]| paper.min + egui::vec2(x as f32, y as f32) * scale)
             .collect();
-        let stroke = egui::Stroke::new(
-            (guide.width_mm as f32 * scale).max(0.8),
-            egui::Color32::DARK_GRAY,
-        );
+        let stroke = egui::Stroke::new((guide.width_mm as f32 * scale).max(0.8), palette.ink);
         view_painter.add(if guide.closed {
             egui::Shape::closed_line(points, stroke)
         } else {
             egui::Shape::line(points, stroke)
         });
     }
-    section_guides(&view_painter, page, evaluation, paper.min, scale);
+    section_guides(
+        &view_painter,
+        page,
+        evaluation,
+        paper.min,
+        scale,
+        palette.ink,
+    );
     if let Some(evaluation) = evaluation {
         for view in &page.views {
             for annotation in evaluation.placed_weld_symbols(page, view) {
@@ -597,7 +648,7 @@ pub(super) fn show(
                     &annotation.kind,
                     &graphic,
                     0.18,
-                    egui::Color32::BLACK,
+                    palette.ink,
                 );
             }
         }
@@ -610,6 +661,7 @@ pub(super) fn show(
         paper,
         scale,
         selected_annotation,
+        palette,
     );
     let over_title_block = drawings::title_block_rect(&layout)
         .is_some_and(|block| ui.rect_contains_pointer(rect(block).intersect(available)));
@@ -698,7 +750,7 @@ pub(super) fn show(
             let mm = (p - paper.min) / scale;
             [mm.x as f64, mm.y as f64]
         };
-        let color = egui::Color32::from_rgb(30, 110, 180);
+        let color = palette.accent;
         if let (Some(first), Some(pointer)) = (first, response.hover_pos()) {
             let start = paper.min + egui::vec2(first[0] as f32, first[1] as f32) * scale;
             let stroke = egui::Stroke::new(1.4, color);
@@ -744,8 +796,8 @@ fn section_guides(
     evaluation: Option<&DrawingEvaluation>,
     origin: egui::Pos2,
     scale: f32,
+    color: egui::Color32,
 ) {
-    let color = egui::Color32::from_rgb(30, 110, 180);
     for parent in &page.views {
         let Some(ViewEvaluation::Ready { vectors, .. }) =
             evaluation.and_then(|e| e.views.get(&parent.id))
@@ -797,6 +849,7 @@ fn section_guides(
 /// Draw page annotations. Model dimensions use the current evaluation; a
 /// detached or pending dimension shows a marker instead of an old value.
 /// Returns the annotation clicked, if any.
+#[allow(clippy::too_many_arguments)]
 fn annotations(
     ui: &mut egui::Ui,
     painter: &egui::Painter,
@@ -805,6 +858,7 @@ fn annotations(
     paper: egui::Rect,
     scale: f32,
     selected: Option<EntityId>,
+    palette: Palette,
 ) -> Option<EntityId> {
     use drawings::{AnnotationEvaluation, AnnotationKind};
     let to = |p: [f64; 2]| paper.min + egui::vec2(p[0] as f32, p[1] as f32) * scale;
@@ -814,7 +868,7 @@ fn annotations(
             AnnotationKind::Dimension { view, .. } => {
                 match evaluation.and_then(|e| e.annotations.get(&annotation.id)) {
                     Some(AnnotationEvaluation::Ready { graphic }) => {
-                        (graphic.clone(), 0.18, egui::Color32::BLACK)
+                        (graphic.clone(), 0.18, palette.ink)
                     }
                     other => {
                         let anchor = page
@@ -836,7 +890,7 @@ fn annotations(
                             egui::FontId::proportional(
                                 (drawings::ANNOTATION_TEXT_MM as f32 * scale).max(1.),
                             ),
-                            egui::Color32::DARK_RED,
+                            palette.warning,
                         );
                         continue;
                     }
@@ -851,21 +905,17 @@ fn annotations(
             } => (
                 drawings::sheet_dimension(page, *a, *b, *offset_mm, *precision, *paper_space),
                 0.18,
-                egui::Color32::BLACK,
+                palette.ink,
             ),
             AnnotationKind::Draft { line_width_mm, .. } => (
                 drawings::sheet_graphic(annotation),
                 *line_width_mm,
-                egui::Color32::BLACK,
+                palette.ink,
             ),
-            _ => (
-                drawings::sheet_graphic(annotation),
-                0.18,
-                egui::Color32::BLACK,
-            ),
+            _ => (drawings::sheet_graphic(annotation), 0.18, palette.ink),
         };
         let color = if selected == Some(annotation.id) {
-            egui::Color32::from_rgb(30, 110, 180)
+            palette.accent
         } else {
             color
         };

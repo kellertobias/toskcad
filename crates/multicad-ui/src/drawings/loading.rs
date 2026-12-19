@@ -105,6 +105,7 @@ pub(super) fn placeholder(
     anchor: egui::Pos2,
     view: &DrawingView,
     state: PreviewState<'_>,
+    palette: super::canvas::Palette,
 ) -> bool {
     if area.width() < 24. || area.height() < 24. {
         return false;
@@ -119,7 +120,7 @@ pub(super) fn placeholder(
             .clamp(area.top() + size.y * 0.5, area.bottom() - size.y * 0.5),
     );
     let frame = egui::Rect::from_center_size(center, size);
-    painter.rect_filled(frame, 0, egui::Color32::from_gray(246));
+    painter.rect_filled(frame, 0, palette.paper);
     let corners = [
         frame.left_top(),
         frame.right_top(),
@@ -129,7 +130,7 @@ pub(super) fn placeholder(
     ];
     painter.extend(egui::Shape::dashed_line(
         &corners,
-        egui::Stroke::new(1., egui::Color32::from_gray(185)),
+        egui::Stroke::new(1., palette.border),
         5.,
         4.,
     ));
@@ -140,13 +141,13 @@ pub(super) fn placeholder(
     let galley = painter.layout(
         text,
         egui::FontId::proportional(12.),
-        egui::Color32::from_gray(90),
+        palette.ink,
         (size.x - 16.).max(1.),
     );
     painter.with_clip_rect(frame.shrink(6.)).galley(
         center - galley.size() * 0.5,
         galley,
-        egui::Color32::from_gray(90),
+        palette.ink,
     );
     ui.interact(
         frame,

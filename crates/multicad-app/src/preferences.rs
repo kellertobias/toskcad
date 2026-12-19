@@ -125,6 +125,7 @@ mod tests {
         preferences.scale_step_percent = 25;
         preferences.title_logo = false;
         preferences.hide_model_start_guide = true;
+        preferences.drawing_blueprint = true;
         preferences.set_visible(Mode::Model, "Wood", false).unwrap();
         preferences
             .move_workbench(Mode::Model, "Mechanical", -2)
@@ -199,6 +200,7 @@ mod tests {
         let path = root.path().join("preferences.json");
         for bytes in [
             &b"not json"[..],
+            br#"{"application":"multicad.preferences","version":1,"length_unit":"mm","workbenches":{},"title_logo":true,"drawing_blueprint":"blue"}"#,
             br#"{"application":"other","version":1,"length_unit":"mm","workbenches":{},"title_logo":true}"#,
             br#"{"application":"multicad.preferences","version":2,"length_unit":"mm","workbenches":{},"title_logo":true}"#,
             br#"{"application":"multicad.preferences","version":1,"length_unit":"cm","workbenches":{},"title_logo":true}"#,

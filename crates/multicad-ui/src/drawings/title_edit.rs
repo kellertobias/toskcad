@@ -97,7 +97,7 @@ impl DrawingEditor {
         }
         let keep_draft = self.dirty();
         if cell.value.intersect(cell.viewport).is_positive() {
-            edit.show_input(ui, cell, input_id);
+            edit.show_input(ui, cell, input_id, self.sheet_view.palette());
         }
         let (save, cancel) = footer.map_or((false, false), |rect| {
             edit.show_actions(ui, id.with("actions"), rect, keep_draft)
@@ -153,7 +153,13 @@ impl DrawingEditor {
 }
 
 impl TitleEdit {
-    fn show_input(&mut self, ui: &mut egui::Ui, cell: TitleCellTarget, id: egui::Id) {
+    fn show_input(
+        &mut self,
+        ui: &mut egui::Ui,
+        cell: TitleCellTarget,
+        id: egui::Id,
+        palette: super::canvas::Palette,
+    ) {
         let mut field = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt(id.with("field"))
@@ -161,11 +167,9 @@ impl TitleEdit {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         field.set_clip_rect(cell.value.intersect(cell.viewport));
-        let ink = egui::Color32::from_rgb(27, 45, 70);
-        let accent = egui::Color32::from_rgb(45, 109, 184);
-        field
-            .painter()
-            .rect_filled(cell.value, 0, egui::Color32::WHITE);
+        let ink = palette.ink;
+        let accent = palette.accent;
+        field.painter().rect_filled(cell.value, 0, palette.paper);
         field.painter().rect_stroke(
             cell.value,
             0,
@@ -173,7 +177,7 @@ impl TitleEdit {
             egui::StrokeKind::Inside,
         );
         field.visuals_mut().selection.stroke.color = ink;
-        field.visuals_mut().selection.bg_fill = egui::Color32::from_rgb(184, 215, 251);
+        field.visuals_mut().selection.bg_fill = palette.selection;
         let field_label = text(label(self.field));
         let focus = std::mem::take(&mut self.focus);
         let input = match self.field {

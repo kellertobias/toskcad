@@ -1448,6 +1448,15 @@ fn fitted_drawings_show_the_complete_paper_and_the_same_top_model_edge_as_pdf() 
         if resized.y >= 600. {
             h.click_at(h.app.current().drawings.sheet_point([68., 28.]).unwrap());
             assert!(h.texts().iter().any(|text| text == "Parts shown"));
+            h.click_label("Blueprint");
+            assert!(h.app.preferences().drawing_blueprint);
+            assert!(h.texts().iter().any(|text| text == "Parts shown"));
+            assert_eq!(
+                h.app.current().drawings.selected_page().as_ref(),
+                Some(&sheet)
+            );
+            h.click_label("Light");
+            assert!(!h.app.preferences().drawing_blueprint);
             check_fit(&mut h);
             click_current_drawing_sidebar_sheet(&mut h);
             check_fit(&mut h);
@@ -1483,6 +1492,33 @@ fn fitted_drawings_show_the_complete_paper_and_the_same_top_model_edge_as_pdf() 
         let panned = bounds(&mut h).0;
         assert!((panned.center() - zoomed.center() - delta).length() < 0.1);
         assert!((panned.width() - zoomed.width()).abs() < 0.1);
+        let before = h.app.current().session.document().clone();
+        h.click_label("Blueprint");
+        let output = h.render(vec![]);
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape,egui::Shape::Rect(r)
+            if r.rect == panned && r.fill == egui::Color32::from_rgb(48,116,164)))
+        );
+        output.drop_without_applying_deltas();
+        let session = &h.app.current().session;
+        assert_eq!(session.document(), &before);
+        let after = render_page(
+            session.document(),
+            session.revision(),
+            sheet.book,
+            sheet.page,
+            &evaluation,
+        )
+        .unwrap();
+        assert_eq!(
+            render_pdf(&[after], "Fitted drawing"),
+            render_pdf(std::slice::from_ref(&rendered), "Fitted drawing")
+        );
+        h.click_label("Light");
+        assert_eq!(bounds(&mut h).0, panned);
         h.click_label("Fit sheet");
         assert_eq!(check_fit(&mut h), fitted);
         assert_eq!(h.revision(), revision);

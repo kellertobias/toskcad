@@ -255,6 +255,9 @@ pub struct DrawingEditor {
     view_placement: Option<guided::ViewPlacement>,
 }
 impl DrawingEditor {
+    pub(crate) fn blueprint(&mut self) -> &mut bool {
+        &mut self.sheet_view.blueprint
+    }
     pub fn dirty(&self) -> bool {
         self.draft != self.original
     }
@@ -762,7 +765,16 @@ impl DrawingEditor {
                             .drag
                             .is_some_and(|(id, _, stopped)| id == drag.id && !stopped)
                     {
-                        drag.paint_guides(ui, paper, scale);
+                        drag.paint_guides(
+                            ui,
+                            paper,
+                            scale,
+                            if self.sheet_view.blueprint {
+                                self.sheet_view.palette().accent
+                            } else {
+                                views::SNAP_GUIDE_COLOR
+                            },
+                        );
                     }
                     self.placement_overlay(ui, paper, scale);
                     self.view_placement_overlay(ui, paper, scale);

@@ -44,6 +44,9 @@ pub fn decode(bytes: &[u8]) -> Result<Preferences, String> {
     if value.get("language").is_some() {
         expected.push("language");
     }
+    if value.get("drawing_blueprint").is_some() {
+        expected.push("drawing_blueprint");
+    }
     if value.get("hide_model_start_guide").is_some() {
         expected.push("hide_model_start_guide");
     }
@@ -104,6 +107,14 @@ pub fn decode(bytes: &[u8]) -> Result<Preferences, String> {
     let preferences = Preferences {
         language,
         title_logo,
+        drawing_blueprint: value
+            .get("drawing_blueprint")
+            .map(|v| {
+                v.as_bool()
+                    .ok_or_else(|| invalid("drawing_blueprint must be a boolean"))
+            })
+            .transpose()?
+            .unwrap_or(false),
         hide_model_start_guide: match value.get("hide_model_start_guide") {
             Some(value) => value
                 .as_bool()
@@ -138,6 +149,9 @@ pub fn encode(preferences: &Preferences) -> Result<Vec<u8>, String> {
         "title_logo": preferences.title_logo,
         "scale_step_percent": preferences.scale_step_percent,
     });
+    if preferences.drawing_blueprint {
+        value["drawing_blueprint"] = Value::Bool(true);
+    }
     if preferences.hide_model_start_guide {
         value["hide_model_start_guide"] = Value::Bool(true);
     }

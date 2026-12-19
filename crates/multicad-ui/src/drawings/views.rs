@@ -79,8 +79,14 @@ impl ViewDrag {
         Some(drag)
     }
 
-    pub(super) fn paint_guides(self, ui: &egui::Ui, paper: egui::Rect, scale: f32) {
-        let stroke = egui::Stroke::new(1., SNAP_GUIDE_COLOR);
+    pub(super) fn paint_guides(
+        self,
+        ui: &egui::Ui,
+        paper: egui::Rect,
+        scale: f32,
+        accent: egui::Color32,
+    ) {
+        let stroke = egui::Stroke::new(1., accent);
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(paper));
         if let Some(mm) = self.guides_mm[0] {
             let x = paper.left() + mm as f32 * scale;

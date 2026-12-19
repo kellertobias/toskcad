@@ -4227,10 +4227,19 @@ impl Application {
                         can_edit,
                     );
                 } else if self.mode == Mode::Drawings {
+                    let blueprint = self.preferences.drawing_blueprint;
                     let p = self.current_mut();
                     let before = p.session.revision();
+                    *p.drawings.blueprint() = blueprint;
                     p.drawings.show(ui, &mut p.session);
-                    if p.session.revision() != before {
+                    let changed = p.session.revision() != before;
+                    let selected = *p.drawings.blueprint();
+                    if selected != blueprint {
+                        let mut preferences = self.preferences.clone();
+                        preferences.drawing_blueprint = selected;
+                        self.apply_preferences(preferences);
+                    }
+                    if changed {
                         self.message = "Drawing source updated · one undoable edit".into();
                         self.message_error = false;
                         ctx.request_repaint();

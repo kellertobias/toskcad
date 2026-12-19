@@ -615,7 +615,7 @@ impl DrawingEditor {
             [mm.x as f64, mm.y as f64]
         };
         let to_screen = |p: [f64; 2]| paper.min + egui::vec2(p[0] as f32, p[1] as f32) * scale;
-        let accent = egui::Color32::from_rgb(30, 110, 180);
+        let accent = self.sheet_view.palette().accent;
         let painter = ui.painter().with_clip_rect(paper);
         if self.placing()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -760,7 +760,7 @@ impl DrawingEditor {
                 .on_hover_text(crate::localization::text(
                     "Drag to adjust; the Inspector fields update",
                 ));
-            painter.rect_filled(rect.shrink(1.), 1, egui::Color32::WHITE);
+            painter.rect_filled(rect.shrink(1.), 1, self.sheet_view.palette().paper);
             painter.rect_stroke(
                 rect.shrink(1.),
                 1,
