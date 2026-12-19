@@ -382,6 +382,9 @@ function windowsImage(binary){
   if(bytes.toString('ascii',0,2)!=='MZ'||bytes.toString('ascii',pe,pe+4)!=='PE\0\0')throw new Error('Not a PE executable');
   const optional=pe+24,sections=bytes.readUInt16LE(pe+6),sectionStart=optional+bytes.readUInt16LE(pe+20);
   if(bytes.readUInt16LE(pe+4)!==0x8664||bytes.readUInt16LE(optional)!==0x20b)throw new Error('Expected a Windows x64 executable');
+  // PE32+ Subsystem is a WORD at offset 68. A console image can flash a
+  // terminal before main, even if the application hides it immediately.
+  if(sectionStart<optional+70||bytes.readUInt16LE(optional+68)!==2)throw new Error('Expected the Windows GUI subsystem');
   const offset=rva=>{
     for(let i=0;i<sections;i++){
       const section=sectionStart+i*40;

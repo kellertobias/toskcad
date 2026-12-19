@@ -1,4 +1,5 @@
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {copyFileSync,mkdirSync,mkdtempSync,readdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename,join} from 'node:path';
@@ -38,13 +39,28 @@ export async function smokePortable(executable,{version,commit,validateDiagnosti
 
     auditRuntime(isolated);
     if(run(['--version'])!==`ToskCAD ${version}`)throw new Error('Standalone executable reports a different version');
+    const invalid=spawnSync(isolated,['--invalid-option'],{cwd,env,encoding:'utf8',timeout:30000});
+    if(invalid.error)throw invalid.error;
+    if(invalid.status!==2||invalid.stdout!==''||!invalid.stderr.includes('unsupported arguments')){
+      throw new Error('Windows CLI must report bad arguments on stderr with exit code 2');
+    }
     const diagnostics=run(['--diagnostics']);
     validateDiagnostics(diagnostics,version,commit,'windows-x64');
     if(!/^Bundled resources: embedded\r?$/m.test(diagnostics))throw new Error('Standalone executable does not report embedded resources');
     if(!run(['--help']).includes('--notices'))throw new Error('Standalone help does not tell users how to read notices');
     const notices=run(['--notices']);
     if(!notices.includes('GNU GENERAL PUBLIC LICENSE')||!notices.includes('third-party.json')||!notices.includes('third-party/'))throw new Error('Standalone executable did not print embedded license texts and dependency notices');
-    run(['--self-test',output],{stdio:'inherit'});
+    if(!run(['--self-test',output]).includes('Native runtime smoke check passed')){
+      throw new Error('Missing Windows self-test completion receipt');
+    }
+    if(process.env.GITHUB_ACTIONS==='true'){
+      // Exercise the real packaged window only on the Windows runner. The
+      // shortcut and the project copy stay in the isolated test profile.
+      const probe=fileURLToPath(new URL('./windows-desktop-smoke.ps1',import.meta.url));
+      execFileSync(join(SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),[
+        '-NoProfile','-NonInteractive','-File',probe,isolated,join(output,'examples','drill-guide.tcd'),
+      ],{cwd,env,timeout:240000,stdio:'inherit'});
+    }
     const mcp=await mcpSmoke(isolated,{cwd,env,project:join(output,'examples','drill-guide.tcd'),exportDirectory:join(output,'export')});
     if(readdirSync(binaryDirectory).length!==1)throw new Error('Standalone smoke created companion files next to the executable');
     console.log(`Isolated Windows executable MCP smoke: ${JSON.stringify(mcp)}`);

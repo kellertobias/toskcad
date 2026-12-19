@@ -28,6 +28,35 @@ mod point_entry;
 pub mod preferences;
 pub mod preview_capture;
 mod quit_shortcut;
+
+/// Called once at startup for command-line actions of the Windows GUI binary.
+/// A console is never allocated. A launcher that supplied redirected handles
+/// (including the MCP transport) already chose our streams.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn attach_parent_terminal() {
+    use windows_sys::Win32::{
+        Foundation::INVALID_HANDLE_VALUE,
+        System::Console::{
+            ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+            STD_OUTPUT_HANDLE,
+        },
+    };
+    // SAFETY: We query only predefined handle slots. The borrowed handles are
+    // neither dereferenced nor closed. The only possible attachment target is
+    // this process's parent. A launcher without a console needs no fallback.
+    unsafe {
+        if [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
+            .into_iter()
+            .all(|slot| {
+                let handle = GetStdHandle(slot);
+                handle.is_null() || handle == INVALID_HANDLE_VALUE
+            })
+        {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
 pub mod recent_projects;
 pub mod reference_repair;
 pub mod reference_repair_set;

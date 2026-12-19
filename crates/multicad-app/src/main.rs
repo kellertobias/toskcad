@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// The loader decides whether to allocate a console before main runs.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod app_control;
 mod assembly_inspection;
 mod bundled_examples;
@@ -95,8 +98,21 @@ fn parse_action(arguments: impl Iterator<Item = OsString>) -> Result<Action, Str
         _ => Err("unsupported arguments; see --help".into()),
     }
 }
+#[cfg(any(windows, test))]
+fn needs_terminal(action: &Result<Action, String>) -> bool {
+    !matches!(
+        action,
+        Ok(Action::Run(_) | Action::RunRustModel(_) | Action::FinishUpdate(_))
+    )
+}
+
 fn main() -> ExitCode {
-    let action = match parse_action(env::args_os().skip(1)) {
+    let action = parse_action(env::args_os().skip(1));
+    #[cfg(windows)]
+    if needs_terminal(&action) {
+        multicad_ui::attach_parent_terminal();
+    }
+    let action = match action {
         Ok(action) => action,
         Err(error) => {
             eprintln!("multicad: {error}");
@@ -341,6 +357,28 @@ mod tests {
     fn parse(values: &[&str]) -> Result<Action, String> {
         parse_action(values.iter().map(OsString::from))
     }
+    #[test]
+    fn only_desktop_launches_and_the_update_helper_skip_terminal_setup() {
+        for args in [
+            &[][..],
+            &["C:\\User Files\\House.tcd"],
+            &["--rust-model", "A.tcd"],
+            &["--finish-update", "update.json"],
+        ] {
+            assert!(!needs_terminal(&parse(args)), "{args:?}");
+        }
+        for args in [
+            &["--version"][..],
+            &["--diagnostics"],
+            &["--help"],
+            &["--mcp"],
+            &["--self-test", "out"],
+            &["--unknown"],
+        ] {
+            assert!(needs_terminal(&parse(args)), "{args:?}");
+        }
+    }
+
     #[test]
     fn a_single_project_path_launches_the_window_with_that_document() {
         for name in ["Cabinet.tcd", "/p/UPPER.TCD", "legacy.multicad"] {

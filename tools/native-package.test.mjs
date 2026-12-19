@@ -274,7 +274,7 @@ test('notices include font licence sidecars used by sketch text',()=>{
     assert.equal(isNoticeFile(join(directory,'Hack-Regular.ttf')),false);
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
-test('Windows image verification rejects a missing icon, wrong CPU, or direct or delayed developer runtime',()=>{
+test('Windows image verification rejects a console image, missing icon, wrong CPU or developer runtime',()=>{
   const directory=mkdtempSync(join(tmpdir(),'multicad-pe-contract-'));const file=join(directory,'fixture.exe');
   try{
     writeFileSync(file,windowsImageFixture({delayed:'D3D12.dll'}));
@@ -284,6 +284,9 @@ test('Windows image verification rejects a missing icon, wrong CPU, or direct or
     assert.throws(()=>peImports(file),/Unbundled Windows runtime/);
     writeFileSync(file,windowsImageFixture({delayed:'MSVCP140.dll'}));
     assert.throws(()=>peImports(file),/Unbundled Windows runtime/);
+    writeFileSync(file,windowsImageFixture({subsystem:3}));
+    assert.throws(()=>verifyWindowsIcon(file),/Windows GUI subsystem/);
+    assert.throws(()=>peImports(file),/Windows GUI subsystem/);
     writeFileSync(file,windowsImageFixture({machine:0xaa64}));
     assert.throws(()=>verifyWindowsIcon(file),/Windows x64/);
     writeFileSync(file,windowsImageFixture({icon:false}));
