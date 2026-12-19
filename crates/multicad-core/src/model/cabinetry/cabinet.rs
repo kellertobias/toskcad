@@ -150,6 +150,10 @@ impl CabinetPins {
 pub struct CabinetOptions {
     /// Floor to the bottom panel's underside; no front recess is implied.
     pub toe_clearance: Dimension,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub front_plinth: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rear_plinth: bool,
     pub shelf_stock: EntityId,
     pub shelves: Vec<CabinetShelf>,
     pub joinery: CabinetJoinery,

@@ -197,6 +197,8 @@ fn explicit_cabinet(f: &Fixture) -> CarcassDefinition {
     definition.depth = length(600.);
     definition.cabinet = Some(model::CabinetOptions {
         toe_clearance: length(100.),
+        front_plinth: false,
+        rear_plinth: false,
         shelf_stock: f.ply,
         shelves: vec![
             model::CabinetShelf {
@@ -218,6 +220,90 @@ fn explicit_cabinet(f: &Fixture) -> CarcassDefinition {
         pins: Default::default(),
     });
     definition
+}
+
+#[test]
+fn explicit_cabinet_plinths_are_independent_named_stock_panels_after_reopen() {
+    for construction in [
+        Construction::SidesFullHeight,
+        Construction::TopBottomFullWidth,
+    ] {
+        let mut f = fixture();
+        let mut definition = explicit_cabinet(&f);
+        definition.construction = construction;
+        definition.back = Back::Overlay { stock: f.hdf };
+        definition.cabinet.as_mut().unwrap().shelves.clear();
+        let created = model::prepare_carcass(
+            &f.s,
+            f.s.revision(),
+            actor(),
+            &CarcassRequest::new("Base", definition.clone()),
+        )
+        .unwrap();
+        let id = created.carcass;
+        checked(&mut f.s, created.model.prepared);
+        definition.group = model::read_carcass(f.s.document(), id).unwrap().group;
+        assert!(definition.group.is_some());
+        let mut front_id = None;
+        for (front, rear) in [(false, false), (true, false), (true, true), (false, true)] {
+            let c = definition.cabinet.as_mut().unwrap();
+            c.front_plinth = front;
+            c.rear_plinth = rear;
+            if front || rear {
+                let edit =
+                    model::prepare_carcass_edit(&f.s, f.s.revision(), actor(), id, &definition)
+                        .unwrap();
+                checked(&mut f.s, edit.model.prepared);
+            }
+            let mut bytes = Vec::new();
+            project_file::write(
+                &ProjectFile::new(f.s.document().clone()).unwrap(),
+                &mut bytes,
+                Default::default(),
+            )
+            .unwrap();
+            let doc = project_file::read(
+                &mut bytes.as_slice(),
+                Default::default(),
+                &project_file::supported_capabilities(),
+            )
+            .unwrap()
+            .project
+            .document;
+            assert_eq!(model::read_carcass(&doc, id).unwrap(), definition);
+            let native = Compiler::default().compile(&doc, 0).unwrap();
+            let cuts = native.cut_list(&doc).unwrap();
+            for (name, on, y) in [
+                ("Base front toe-kick", front, 0.),
+                ("Base rear toe-kick", rear, 576.),
+            ] {
+                assert_eq!(cuts.iter().any(|r| r.name == name), on);
+                if on {
+                    let r = record(&cuts, name);
+                    assert_eq!(r.stock, f.ply);
+                    let b = bounds(&native, &f.s, r.part);
+                    near(b.min[1], y);
+                    near(b.max[1], y + 18.);
+                    near(b.min[2], 0.);
+                    near(b.max[2], 100.);
+                    pair(
+                        r.cut.finished_mm,
+                        [
+                            if construction == Construction::SidesFullHeight {
+                                764.
+                            } else {
+                                800.
+                            },
+                            100.,
+                        ],
+                    );
+                    if y == 0. {
+                        assert_eq!(*front_id.get_or_insert(r.part), r.part);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]

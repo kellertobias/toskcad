@@ -71,6 +71,10 @@ impl PinArgs {
 pub struct CabinetArgs {
     /// Floor to bottom-panel underside; no front recess is implied.
     pub toe_clearance: Quantity,
+    #[serde(default)]
+    pub front_plinth: bool,
+    #[serde(default)]
+    pub rear_plinth: bool,
     pub shelf_stock: String,
     pub shelves: Vec<ShelfArgs>,
     #[serde(default)]
@@ -129,6 +133,8 @@ impl CabinetArgs {
             .collect::<Result<_, ToolError>>()?;
         Ok(model::CabinetOptions {
             toe_clearance: q(&self.toe_clearance, d, e)?,
+            front_plinth: self.front_plinth,
+            rear_plinth: self.rear_plinth,
             shelf_stock: id(&self.shelf_stock)?,
             shelves,
             joinery: match self.joinery {

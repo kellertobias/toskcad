@@ -87,6 +87,8 @@ impl PinFields {
 #[derive(Clone, Debug)]
 pub(super) struct CabinetFields {
     pub(super) toe: DimensionField,
+    pub(super) front_plinth: bool,
+    pub(super) rear_plinth: bool,
     pub(super) stock: Option<EntityId>,
     shelves: Vec<ShelfFields>,
     domino: bool,
@@ -107,6 +109,8 @@ impl CabinetFields {
     pub(super) fn new(stock: Option<EntityId>, thickness: f64) -> Self {
         Self {
             toe: field(100., "mm"),
+            front_plinth: false,
+            rear_plinth: false,
             stock,
             shelves: vec![ShelfFields {
                 key: 0,
@@ -125,6 +129,8 @@ impl CabinetFields {
     pub(super) fn of(c: &CabinetOptions) -> Result<Self, String> {
         let mut out = Self::new(Some(c.shelf_stock), 18.);
         out.toe = of(&c.toe_clearance, "mm")?;
+        out.front_plinth = c.front_plinth;
+        out.rear_plinth = c.rear_plinth;
         out.shelves = c
             .shelves
             .iter()
@@ -155,6 +161,8 @@ impl CabinetFields {
     pub(super) fn spec(&self, d: &Document) -> Result<CabinetOptions, String> {
         Ok(CabinetOptions {
             toe_clearance: self.toe.resolve(d)?,
+            front_plinth: self.front_plinth,
+            rear_plinth: self.rear_plinth,
             shelf_stock: self.stock.ok_or("Choose the default shelf stock")?,
             shelves: self
                 .shelves

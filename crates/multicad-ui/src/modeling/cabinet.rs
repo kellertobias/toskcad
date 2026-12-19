@@ -954,6 +954,8 @@ impl CabinetPanel {
             height: value(&self.height),
             depth: value(&self.depth),
             toe: self.options.as_ref().and_then(|o| value(&o.toe)),
+            front_plinth: self.options.as_ref().is_some_and(|o| o.front_plinth),
+            rear_plinth: self.options.as_ref().is_some_and(|o| o.rear_plinth),
             body,
             back: thickness(self.back_stock),
             recess: value(&self.recess),
@@ -1040,8 +1042,22 @@ impl CabinetPanel {
                 &mut options.toe,
                 "cabinet-toe",
                 "Toe-kick clearance",
-                "Local floor to the bottom panel underside; no front recess is implied",
+                "Local floor to the bottom panel underside. Set a positive height for toe-kick panels.",
             );
+            ui.horizontal_wrapped(|ui| {
+                changed |= ui
+                    .checkbox(
+                        &mut options.front_plinth,
+                        crate::localization::text("Front toe-kick"),
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(
+                        &mut options.rear_plinth,
+                        crate::localization::text("Rear toe-kick"),
+                    )
+                    .changed();
+            });
         }
         ui.separator();
         ui.strong(crate::localization::text("Construction"));
@@ -2339,6 +2355,19 @@ pub(in crate::modeling) mod tests {
         let original = s.document().clone();
         let mut form = CabinetPanel::cabinet(s.document(), "Interactive controls".into());
         let ctx = egui::Context::default();
+        let initial = form.guide(s.document(), s.revision()).unwrap().edges.len();
+        for (label, extra) in [
+            ("Front toe-kick", 4),
+            ("Rear toe-kick", 8),
+            ("Front toe-kick", 4),
+            ("Rear toe-kick", 0),
+        ] {
+            inspector_click(&ctx, &mut form, &s, label);
+            assert_eq!(
+                form.guide(s.document(), s.revision()).unwrap().edges.len(),
+                initial + extra
+            );
+        }
         inspector_click(&ctx, &mut form, &s, "Add shelf");
         let cfg = form.options.as_ref().unwrap().spec(s.document()).unwrap();
         assert_eq!(

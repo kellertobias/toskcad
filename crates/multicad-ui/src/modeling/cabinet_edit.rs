@@ -201,12 +201,22 @@ pub fn carcass_guide(
     ];
     let mut notes = vec![];
     if let Some(c) = &definition.cabinet {
-        if let Some(bottom) = r
-            .panels
-            .iter()
-            .find(|panel| panel.role == PanelRole::Bottom)
-        {
-            let b = bottom.panel;
+        for base in r.panels.iter().filter(|panel| {
+            matches!(
+                panel.role,
+                PanelRole::Bottom | PanelRole::FrontPlinth | PanelRole::RearPlinth
+            )
+        }) {
+            let b = base.panel;
+            if base.role != PanelRole::Bottom {
+                notes.push((
+                    add(
+                        b.origin,
+                        add(mul(b.u, b.length_mm / 2.), mul(b.v, b.width_mm / 2.)),
+                    ),
+                    base.role.label(),
+                ));
+            }
             let corners = [
                 b.origin,
                 add(b.origin, mul(b.u, b.length_mm)),

@@ -131,6 +131,8 @@ pub enum PanelRole {
     Top,
     Bottom,
     Back,
+    FrontPlinth,
+    RearPlinth,
     Shelf { index: u32 },
 }
 impl PanelRole {
@@ -141,6 +143,8 @@ impl PanelRole {
             Self::Top => "top".into(),
             Self::Bottom => "bottom".into(),
             Self::Back => "back".into(),
+            Self::FrontPlinth => "front toe-kick".into(),
+            Self::RearPlinth => "rear toe-kick".into(),
             Self::Shelf { index } => format!("shelf {}", index + 1),
         }
     }
@@ -453,6 +457,12 @@ impl CarcassDefinition {
             roles.push(PanelRole::Back);
         }
         if let Some(cabinet) = &self.cabinet {
+            if cabinet.front_plinth {
+                roles.push(PanelRole::FrontPlinth);
+            }
+            if cabinet.rear_plinth {
+                roles.push(PanelRole::RearPlinth);
+            }
             roles.extend(
                 cabinet
                     .shelves

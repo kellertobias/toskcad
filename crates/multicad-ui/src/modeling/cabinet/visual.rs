@@ -50,6 +50,8 @@ pub(super) struct Values {
     pub height: Option<f64>,
     pub depth: Option<f64>,
     pub toe: Option<f64>,
+    pub front_plinth: bool,
+    pub rear_plinth: bool,
     pub body: Option<f64>,
     pub back: Option<f64>,
     pub recess: Option<f64>,
@@ -76,8 +78,8 @@ fn carcass_front(
     let top = y0 + h;
     match construction {
         Construction::SidesFullHeight => d
-            .rect(0., y0, t, top)
-            .rect(w - t, y0, w, top)
+            .rect(0., 0., t, top)
+            .rect(w - t, 0., w, top)
             .rect(t, top - t, w - t, top)
             .rect(t, y0, w - t, y0 + t),
         Construction::TopBottomFullWidth => d
@@ -126,10 +128,26 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
     let box_h = h - toe;
     let mut d = carcass_front(Diagram::new(), choices.construction, w, box_h, toe, t);
     if toe > 0. {
-        d = d
-            .line([0., 0.], [w, 0.], Line::Center)
-            .outline_rect(0.06 * w, 0., 0.94 * w, toe, Line::Hidden)
-            .dim(TOE, [w, 0.], [w, toe], 18., Notation::Length, "Toe-kick");
+        d = d.line([0., 0.], [w, 0.], Line::Center).dim(
+            TOE,
+            [w, 0.],
+            [w, toe],
+            18.,
+            Notation::Length,
+            "Toe-kick",
+        );
+    }
+    if toe > 0. && (v.front_plinth || v.rear_plinth) {
+        let inset = if choices.construction == Construction::SidesFullHeight {
+            t
+        } else {
+            0.
+        };
+        d = if v.front_plinth {
+            d.rect(inset, 0., w - inset, toe)
+        } else {
+            d.outline_rect(inset, 0., w - inset, toe, Line::Hidden)
+        };
     }
     // Side section to the right: front at the left edge.
     let x0 = w * 1.25 + 30.;
@@ -138,6 +156,12 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
     } else {
         depth
     };
+    if toe > 0. && v.front_plinth {
+        d = d.rect(x0, 0., x0 + t, toe);
+    }
+    if toe > 0. && v.rear_plinth {
+        d = d.rect(x0 + side_depth - t, 0., x0 + side_depth, toe);
+    }
     d = d.outline_rect(x0, toe, x0 + side_depth, h, Line::Outline);
     d = match choices.back {
         BackKind::None => d,
@@ -147,7 +171,7 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
             x0 + depth - recess,
             h - t,
         ),
-        BackKind::Overlay => d.rect(x0 + side_depth, toe, x0 + depth, h),
+        BackKind::Overlay => d.rect(x0 + side_depth, 0., x0 + depth, h),
     };
     if choices.back == BackKind::Inset {
         d = d.dim(

@@ -309,10 +309,13 @@ pub fn resolve_carcass(
             "Toe clearance must be nonnegative and leave space above the bottom panel",
         ));
     }
-    if toe > EPS && carcass.construction == Construction::TopBottomFullWidth {
-        return Err(invalid(
-            "Toe clearance requires full-height side panels; choose Sides full height",
-        ));
+    if toe <= EPS
+        && carcass
+            .cabinet
+            .as_ref()
+            .is_some_and(|c| c.front_plinth || c.rear_plinth)
+    {
+        return Err(invalid("Set a positive toe clearance for toe-kick panels"));
     }
     let front = carcass
         .front_band
@@ -343,7 +346,7 @@ pub fn resolve_carcass(
     };
     let (sides_z, plates_x) = match carcass.construction {
         Construction::SidesFullHeight => ([0., h], [t, w - t]),
-        Construction::TopBottomFullWidth => ([t, h - t], [0., w]),
+        Construction::TopBottomFullWidth => ([toe + t, h - t], [0., w]),
     };
     let mut boxes = vec![
         (
@@ -369,6 +372,28 @@ pub fn resolve_carcass(
     ];
     if let Some((min, max)) = back {
         boxes.push((PanelRole::Back, min, max));
+    }
+    if let Some(c) = &carcass.cabinet {
+        let count = u8::from(c.front_plinth) + u8::from(c.rear_plinth);
+        if f64::from(count) * t > body_depth + EPS {
+            return Err(invalid(
+                "Cabinet depth is too small for the toe-kick panels",
+            ));
+        }
+        if c.front_plinth {
+            boxes.push((
+                PanelRole::FrontPlinth,
+                [plates_x[0], 0., 0.],
+                [plates_x[1], t, toe],
+            ));
+        }
+        if c.rear_plinth {
+            boxes.push((
+                PanelRole::RearPlinth,
+                [plates_x[0], body_depth - t, 0.],
+                [plates_x[1], body_depth, toe],
+            ));
+        }
     }
     let setback = mm(&carcass.shelves.setback, p)?;
     let clearance = mm(&carcass.shelves.clearance, p)?;
@@ -515,6 +540,9 @@ pub fn resolve_carcass(
             let (u, v, corner, grain, edges) = match role {
                 PanelRole::LeftSide | PanelRole::RightSide => {
                     (1, 2, min, GrainAxis::V, [front, None, None, None])
+                }
+                PanelRole::FrontPlinth | PanelRole::RearPlinth => {
+                    (0, 2, [min[0], max[1], min[2]], GrainAxis::U, [None; 4])
                 }
                 PanelRole::Back => (0, 2, [min[0], max[1], min[2]], GrainAxis::V, [None; 4]),
                 _ => (0, 1, min, GrainAxis::U, [None, None, front, None]),
