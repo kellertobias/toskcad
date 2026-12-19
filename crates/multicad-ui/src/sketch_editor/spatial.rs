@@ -327,6 +327,7 @@ impl SketchEditor {
 
     pub(super) fn spatial_pointer(
         &mut self,
+        passive: &[super::PaneView],
         response: &egui::Response,
         session: &Session,
         scene: Option<&crate::viewport::Scene>,
@@ -417,6 +418,9 @@ impl SketchEditor {
             painter.circle_stroke(pointer, 4., Stroke::new(1.5, Color32::LIGHT_GREEN));
             point
         };
+        for pane in passive {
+            pane.working_point(point);
+        }
         let [x, y, z] = point;
         painter.text(
             pointer + Vec2::new(12., 10.),

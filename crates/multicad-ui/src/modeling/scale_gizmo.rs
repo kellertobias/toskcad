@@ -12,6 +12,7 @@ use multicad_core::{
 };
 use multicad_precision::PortableMath as _;
 pub struct ScaleViewport<'a> {
+    pub(crate) passive: &'a [crate::sketch_editor::PaneView],
     pub scene: Option<&'a Scene>,
     pub camera: Camera,
     pub rect: Rect,
@@ -432,6 +433,21 @@ impl Interaction {
             started = true;
         }
         let painter = ui.painter_at(input.rect);
+        for pane in input.passive {
+            let view = ScaleViewport {
+                camera: pane.camera,
+                rect: pane.rect,
+                ..*input
+            };
+            for shape in shapes(&view, values.pivot_mm) {
+                let highlight =
+                    self.drag.as_ref().map(|d| d.handle).or(hovered) == Some(shape.handle);
+                shape.paint(&pane.painter, highlight);
+            }
+            if self.drag.is_some() {
+                pane.working_point(values.pivot_mm);
+            }
+        }
         for shape in geometry {
             let active = self.drag.as_ref().is_some_and(|d| d.handle == shape.handle)
                 || hovered == Some(shape.handle);
@@ -502,6 +518,7 @@ mod tests {
             Self {
                 ctx: Default::default(),
                 input: ScaleViewport {
+                    passive: &[],
                     scene: None,
                     camera: Camera {
                         roll: 0.0,

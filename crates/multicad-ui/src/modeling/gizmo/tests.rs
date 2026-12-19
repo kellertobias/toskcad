@@ -64,6 +64,7 @@ fn snapped_frame(
                     .show(
                         ui,
                         &PlacementViewport {
+                            passive: &[],
                             scene: None,
                             camera,
                             rect: rect(),

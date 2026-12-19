@@ -99,6 +99,7 @@ impl Harness {
                         s,
                         &Default::default(),
                         PlacementViewport {
+                            passive: &[],
                             scene: Some(&self.scene),
                             camera: self.camera,
                             rect: Self::rect(),
@@ -748,6 +749,7 @@ fn top_view_host_drag(basis: GizmoBasis, coalesced: bool) {
                     &mut s,
                     &Default::default(),
                     PlacementViewport {
+                        passive: &[],
                         scene: Some(&scene),
                         camera,
                         rect,

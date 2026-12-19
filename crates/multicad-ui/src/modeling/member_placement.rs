@@ -205,19 +205,23 @@ pub(super) fn paint_section(
     start: Vec<Point>,
     end: Vec<Point>,
 ) {
-    let painter = ui.painter_at(input.rect);
-    let color = egui::Color32::from_rgba_unmultiplied(160, 200, 230, 160);
-    let stroke = egui::Stroke::new(1., color);
-    for outline in [&start, &end] {
-        for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
-            if let Some(line) = input.camera.segment(a, b, input.rect) {
-                painter.line_segment(line, stroke);
+    for (camera, rect) in std::iter::once((input.camera, input.rect))
+        .chain(input.passive.iter().map(|pane| (pane.camera, pane.rect)))
+    {
+        let painter = ui.painter_at(rect);
+        let color = egui::Color32::from_rgba_unmultiplied(160, 200, 230, 160);
+        let stroke = egui::Stroke::new(1., color);
+        for outline in [&start, &end] {
+            for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+                if let Some(line) = camera.segment(a, b, rect) {
+                    painter.line_segment(line, stroke);
+                }
             }
         }
-    }
-    for (&a, &b) in start.iter().zip(&end).step_by((start.len() / 8).max(1)) {
-        if let Some(line) = input.camera.segment(a, b, input.rect) {
-            painter.line_segment(line, stroke);
+        for (&a, &b) in start.iter().zip(&end).step_by((start.len() / 8).max(1)) {
+            if let Some(line) = camera.segment(a, b, rect) {
+                painter.line_segment(line, stroke);
+            }
         }
     }
 }
@@ -635,6 +639,9 @@ impl MemberPlacement {
                 |(point, _)| point.canonical,
             );
             let result = drag.pose.moved_end(drag.end, target, self.direction_length);
+            for pane in input.passive {
+                pane.working_point(result.points[drag.end]);
+            }
             let difference = sub(result.points[drag.end], target);
             if let Some((point, screen)) = snapped
                 && dot(difference, difference) <= 1e-12

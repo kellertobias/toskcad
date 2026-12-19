@@ -664,7 +664,13 @@ fn primitive_drag_replaces_the_native_preview_with_current_dimensions() {
                     ui.id().with("viewport"),
                     egui::Sense::click_and_drag(),
                 );
-                owned = controller.primitive_viewport(ui, &session, &resources, camera, rect, true);
+                owned = controller.primitive_viewport(
+                    ui,
+                    &session,
+                    &resources,
+                    (camera, rect, &[]),
+                    true,
+                );
             },
         );
         output.drop_without_applying_deltas();
@@ -1221,8 +1227,13 @@ fn new_panel_opens_viewport_dimensions_and_drag_works_while_an_inspector_field_h
                         ui.id().with("viewport"),
                         egui::Sense::click_and_drag(),
                     );
-                    owned =
-                        controller.primitive_viewport(ui, &session, &resources, camera, rect, true);
+                    owned = controller.primitive_viewport(
+                        ui,
+                        &session,
+                        &resources,
+                        (camera, rect, &[]),
+                        true,
+                    );
                 },
             )
             .drop_without_applying_deltas();

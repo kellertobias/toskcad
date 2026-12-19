@@ -82,7 +82,7 @@ pub(super) struct ViewportPanes {
     single_camera: Option<Camera>,
 }
 
-pub(super) struct PaneView {
+pub struct PaneView {
     pub slot: usize,
     pub camera: Camera,
     pub rect: Rect,
@@ -90,6 +90,23 @@ pub(super) struct PaneView {
 }
 
 impl PaneView {
+    /// A projected crosshair is display-only. Never pick again in the peer camera.
+    pub fn working_point(&self, point: [f64; 3]) {
+        let [x, y, z] = self.camera.project(point.map(|n| n as f32), self.rect);
+        let center = egui::pos2(x, y);
+        if !self.rect.contains(center) || (self.camera.perspective && z <= 0.1) {
+            return;
+        }
+        let stroke = Stroke::new(1.5, crate::viewport::REFERENCE_COLOR);
+        self.painter.circle_stroke(center, 5., stroke);
+        for axis in [egui::Vec2::X, egui::Vec2::Y] {
+            self.painter
+                .line_segment([center - axis * 9., center - axis * 3.], stroke);
+            self.painter
+                .line_segment([center + axis * 3., center + axis * 9.], stroke);
+        }
+    }
+
     pub fn project(&self, point: [f64; 3]) -> egui::Pos2 {
         let [x, y, _] = self.camera.project(point.map(|v| v as f32), self.rect);
         egui::pos2(x, y)

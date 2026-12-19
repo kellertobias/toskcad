@@ -3846,8 +3846,11 @@ impl ModelToolController {
         ui: &mut egui::Ui,
         session: &Session,
         resources: &ProjectResources,
-        camera: crate::camera::Camera,
-        rect: egui::Rect,
+        views: (
+            crate::camera::Camera,
+            egui::Rect,
+            &[crate::sketch_editor::PaneView],
+        ),
         start_allowed: bool,
     ) -> bool {
         if !matches!(
@@ -3864,11 +3867,11 @@ impl ModelToolController {
         let result = match &mut self.form {
             Some(ModelForm::Primitive(panel)) => {
                 panel.set_drag_snap(snap);
-                panel.viewport(ui, session, camera, rect, start_allowed, guide)
+                panel.viewport(ui, session, views, start_allowed, guide)
             }
             Some(ModelForm::Cabinet(form)) => {
                 form.set_drag_snap(snap);
-                form.viewport(ui, session, camera, rect, start_allowed, guide)
+                form.viewport(ui, session, views, start_allowed, guide)
             }
             _ => unreachable!(),
         };

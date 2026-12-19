@@ -41,6 +41,7 @@ fn canvas(
                     session,
                     &Default::default(),
                     crate::modeling::PlacementViewport {
+                        passive: &[],
                         scene: None,
                         rect,
                         camera: camera(),

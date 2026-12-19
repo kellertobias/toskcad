@@ -248,11 +248,15 @@ impl PrimitivePanel {
         &mut self,
         ui: &mut egui::Ui,
         session: &multicad_core::commands::Session,
-        camera: crate::camera::Camera,
-        rect: egui::Rect,
+        views: (
+            crate::camera::Camera,
+            egui::Rect,
+            &[crate::sketch_editor::PaneView],
+        ),
         start_allowed: bool,
         guide: bool,
     ) -> PrimitiveViewportResult {
+        let (camera, rect, passive) = views;
         let document = session.document();
         let parameters = session.parameters();
         let current = self.resolved(session);
@@ -295,6 +299,7 @@ impl PrimitivePanel {
         };
         if valid {
             let view = super::PlacementViewport {
+                passive,
                 scene: None,
                 camera,
                 rect,

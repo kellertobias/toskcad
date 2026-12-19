@@ -74,6 +74,7 @@ impl Default for TransformSnap {
     }
 }
 pub struct PlacementViewport<'a> {
+    pub(crate) passive: &'a [crate::sketch_editor::PaneView],
     /// Complete canonical source scene, never the noninteractive candidate.
     pub scene: Option<&'a Scene>,
     pub camera: Camera,
@@ -860,43 +861,6 @@ impl Interaction {
             .or_else(|| self.press.as_ref().map(|press| press.handle))
             .or_else(|| self.exact.as_ref().map(exact_entry::ExactEntry::handle));
         let painter = ui.painter_at(input.rect);
-        for shape in geometry {
-            let highlighted = active == Some(shape.handle) || hovered == Some(shape.handle);
-            let color = if highlighted {
-                Color32::WHITE
-            } else {
-                shape.color
-            };
-            if shape.closed {
-                painter.add(egui::Shape::convex_polygon(
-                    shape.points,
-                    color.gamma_multiply(0.18),
-                    Stroke::new(1., color),
-                ));
-            } else if matches!(shape.handle, Handle::Axis(_)) {
-                let end = *shape.points.last().unwrap();
-                let start = shape.points[0];
-                painter.arrow(
-                    start,
-                    end - start,
-                    Stroke::new(if highlighted { 3. } else { 2. }, color),
-                );
-                if let Handle::Axis(i) = shape.handle {
-                    painter.text(
-                        end + egui::vec2(5., -5.),
-                        egui::Align2::LEFT_BOTTOM,
-                        ["X", "Y", "Z"][i],
-                        egui::FontId::proportional(11.),
-                        color,
-                    );
-                }
-            } else {
-                painter.add(egui::Shape::line(
-                    shape.points,
-                    Stroke::new(if highlighted { 2.5 } else { 1.5 }, color),
-                ));
-            }
-        }
         if let Some(handle) = hovered.filter(|_| self.exact.is_none()) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             if let Some(pointer) = pointer {
@@ -913,7 +877,18 @@ impl Interaction {
                 .on_hover_text(tooltip);
             }
         }
+        let paint = |origin: Point, geometry| {
+            paint_handles(&painter, geometry, active.or(hovered));
+            for pane in input.passive {
+                let mut handles = shapes(pane.camera, pane.rect, origin, draw_basis);
+                if axes_only {
+                    handles.retain(|shape| matches!(shape.handle, Handle::Axis(_)));
+                }
+                paint_handles(&pane.painter, handles, active.or(hovered));
+            }
+        };
         if let Some(mut gesture) = self.show_exact_entry(ui, input, source, parameters) {
+            paint(draw_origin, geometry);
             gesture.started |= started;
             gesture.released |= had_press && released;
             return Ok(gesture);
@@ -936,6 +911,19 @@ impl Interaction {
                 {
                     changed = Some(next);
                 }
+            }
+        }
+        let origin = values_origin(changed.as_ref().unwrap_or(source), parameters);
+        if origin != draw_origin {
+            geometry = shapes(input.camera, input.rect, origin, draw_basis);
+            if axes_only {
+                geometry.retain(|shape| matches!(shape.handle, Handle::Axis(_)));
+            }
+        }
+        paint(origin, geometry);
+        if let Some(drag) = &self.drag {
+            for pane in input.passive {
+                pane.working_point(drag.snapped_end.unwrap_or(origin));
             }
         }
         if let Some(drag) = &self.drag
@@ -965,6 +953,9 @@ impl Interaction {
         let edge = self.drag.as_ref().and_then(|drag| drag.edge_snap.as_ref());
         if let Some(snap) = edge.or_else(|| self.staged_edge_snap.as_ref().map(|(_, snap)| snap)) {
             paint_aligned_edges(&painter, input.camera, input.rect, snap);
+            for pane in input.passive {
+                paint_aligned_edges(&pane.painter, pane.camera, pane.rect, snap);
+            }
         }
         if released {
             self.staged_edge_snap = self.drag.as_ref().and_then(|drag| {
@@ -1020,6 +1011,46 @@ impl Interaction {
             .close(ui.ctx());
         ui.ctx().request_repaint();
         Some(gesture)
+    }
+}
+
+fn paint_handles(painter: &egui::Painter, geometry: Vec<HandleShape>, highlight: Option<Handle>) {
+    for shape in geometry {
+        let highlighted = highlight == Some(shape.handle);
+        let color = if highlighted {
+            Color32::WHITE
+        } else {
+            shape.color
+        };
+        if shape.closed {
+            painter.add(egui::Shape::convex_polygon(
+                shape.points,
+                color.gamma_multiply(0.18),
+                Stroke::new(1., color),
+            ));
+        } else if matches!(shape.handle, Handle::Axis(_)) {
+            let end = *shape.points.last().unwrap();
+            let start = shape.points[0];
+            painter.arrow(
+                start,
+                end - start,
+                Stroke::new(if highlighted { 3. } else { 2. }, color),
+            );
+            if let Handle::Axis(i) = shape.handle {
+                painter.text(
+                    end + egui::vec2(5., -5.),
+                    egui::Align2::LEFT_BOTTOM,
+                    ["X", "Y", "Z"][i],
+                    egui::FontId::proportional(11.),
+                    color,
+                );
+            }
+        } else {
+            painter.add(egui::Shape::line(
+                shape.points,
+                Stroke::new(if highlighted { 2.5 } else { 1.5 }, color),
+            ));
+        }
     }
 }
 

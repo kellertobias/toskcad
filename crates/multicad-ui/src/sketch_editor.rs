@@ -145,6 +145,7 @@ mod trim_host_tests;
 #[path = "sketch_trim_worker.rs"]
 mod trim_worker;
 mod viewport_panes;
+pub(crate) use viewport_panes::PaneView;
 
 const MAX_PROFILE_CLICKS: usize = 32;
 #[derive(Clone, Copy)]
@@ -6624,6 +6625,9 @@ impl SketchEditor {
                     self.style,
                     pane.slot,
                 );
+                if let Some(point) = solid.hovered_point() {
+                    pane.working_point(point);
+                }
             }
             solid.origin_axes = active_axes;
             solid.filter = filter;
@@ -6820,6 +6824,7 @@ impl SketchEditor {
             if self.model.scale_origin_picking() {
                 owned = true;
                 match self.model.scale_origin_viewport(
+                    &passive,
                     session,
                     context.resources,
                     crate::modeling::TerminationViewport {
@@ -6855,6 +6860,7 @@ impl SketchEditor {
                     })
                     .map(|s| s.as_ref());
                 match self.model.panel_point_viewport(
+                    &passive,
                     session,
                     context.resources,
                     crate::modeling::TerminationViewport {
@@ -6885,6 +6891,7 @@ impl SketchEditor {
                     })
                     .map(|s| s.as_ref());
                 match self.model.placement_point_viewport(
+                    &passive,
                     session,
                     context.resources,
                     crate::modeling::TerminationViewport {
@@ -6923,6 +6930,7 @@ impl SketchEditor {
                         session,
                         context.resources,
                         crate::modeling::ScaleViewport {
+                            passive: &passive,
                             scene: canonical_scene,
                             camera: self.camera,
                             rect,
@@ -6936,6 +6944,7 @@ impl SketchEditor {
                         session,
                         context.resources,
                         crate::modeling::PlacementViewport {
+                            passive: &passive,
                             scene: canonical_scene,
                             camera: self.camera,
                             rect,
@@ -6981,6 +6990,7 @@ impl SketchEditor {
                     session,
                     context.resources,
                     crate::modeling::PlacementViewport {
+                        passive: &passive,
                         scene: None,
                         camera: self.camera,
                         rect,
@@ -7033,6 +7043,7 @@ impl SketchEditor {
                     ui,
                     session,
                     crate::modeling::PlacementViewport {
+                        passive: &passive,
                         scene: canonical_scene,
                         camera: self.camera,
                         rect,
@@ -7048,8 +7059,7 @@ impl SketchEditor {
                 ui,
                 session,
                 context.resources,
-                self.camera,
-                rect,
+                (self.camera, rect, &passive),
                 response.hovered() || response.dragged_by(egui::PointerButton::Primary),
             );
             if self.model.sheet_flange_viewport_active() {
@@ -7063,6 +7073,7 @@ impl SketchEditor {
                     session,
                     context.resources,
                     crate::modeling::PlacementViewport {
+                        passive: &passive,
                         scene: canonical_scene,
                         camera: self.camera,
                         rect,
@@ -7078,6 +7089,7 @@ impl SketchEditor {
                 session,
                 context.resources,
                 crate::modeling::PlacementViewport {
+                    passive: &passive,
                     scene: None,
                     camera: self.camera,
                     rect,
@@ -7092,6 +7104,7 @@ impl SketchEditor {
                 session,
                 context.resources,
                 crate::modeling::PlacementViewport {
+                    passive: &passive,
                     scene: None,
                     camera: self.camera,
                     rect,
@@ -7151,6 +7164,7 @@ impl SketchEditor {
         }
         if self.spatial_active() && !self.measurement.active() {
             self.spatial_pointer(
+                &passive,
                 &response,
                 session,
                 scene.as_deref().filter(|_| current),

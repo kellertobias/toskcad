@@ -50,6 +50,7 @@ impl ModelToolController {
 
     pub fn scale_origin_viewport(
         &mut self,
+        passive: &[crate::sketch_editor::PaneView],
         session: &Session,
         resources: &ProjectResources,
         view: super::super::TerminationViewport<'_>,
@@ -77,6 +78,9 @@ impl ModelToolController {
                 Ok(None)
             };
         };
+        for pane in passive {
+            pane.working_point(point);
+        }
         let color = egui::Color32::from_rgb(120, 211, 255);
         view.painter
             .circle_stroke(screen, 7., egui::Stroke::new(2., color));
@@ -245,18 +249,23 @@ impl ModelToolController {
                 .resolve(evaluated)
                 .and_then(model::ResolvedScale::affine)
                 .map_err(|error| error.to_string())?;
-            super::placement_interaction::paint_placement_guide(
-                ui,
-                scene,
-                input.camera,
-                input.rect,
-                panel.selected(),
-                |point| {
-                    std::array::from_fn(|axis| {
-                        super::super::gizmo::math::dot(transform.0[axis], point) + transform.1[axis]
-                    })
-                },
-            );
+            for (camera, rect) in std::iter::once((input.camera, input.rect))
+                .chain(input.passive.iter().map(|pane| (pane.camera, pane.rect)))
+            {
+                super::placement_interaction::paint_placement_guide(
+                    ui,
+                    scene,
+                    camera,
+                    rect,
+                    panel.selected(),
+                    |point| {
+                        std::array::from_fn(|axis| {
+                            super::super::gizmo::math::dot(transform.0[axis], point)
+                                + transform.1[axis]
+                        })
+                    },
+                );
+            }
         }
         if gesture.started {
             ui.ctx().request_repaint();

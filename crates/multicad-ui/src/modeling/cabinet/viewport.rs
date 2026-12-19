@@ -124,11 +124,15 @@ impl CabinetPanel {
         &mut self,
         ui: &mut egui::Ui,
         session: &Session,
-        camera: crate::camera::Camera,
-        rect: egui::Rect,
+        views: (
+            crate::camera::Camera,
+            egui::Rect,
+            &[crate::sketch_editor::PaneView],
+        ),
         start_allowed: bool,
         guide: bool,
     ) -> PrimitiveViewportResult {
+        let (camera, rect, passive) = views;
         if self.kind != Kind::Panel {
             return PrimitiveViewportResult::default();
         }
@@ -138,6 +142,7 @@ impl CabinetPanel {
         }
         if let Some(profile) = &self.profile_preview {
             let view = PlacementViewport {
+                passive,
                 scene: None,
                 camera,
                 rect,
@@ -212,6 +217,7 @@ impl CabinetPanel {
         };
         if valid && self.existing.is_none() {
             let view = PlacementViewport {
+                passive,
                 scene: None,
                 camera,
                 rect,
@@ -379,7 +385,8 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    result = Some(form.viewport(ui, session, camera, RECT, start_allowed, true));
+                    result =
+                        Some(form.viewport(ui, session, (camera, RECT, &[]), start_allowed, true));
                 },
             )
             .drop_without_applying_deltas();
@@ -650,7 +657,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                form.viewport(ui, &s, camera, RECT, true, true);
+                form.viewport(ui, &s, (camera, RECT, &[]), true, true);
             },
         );
         let nodes = &output

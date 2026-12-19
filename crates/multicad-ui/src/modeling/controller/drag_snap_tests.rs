@@ -68,8 +68,7 @@ impl PrimitiveHarness {
                         ui,
                         &self.session,
                         &Default::default(),
-                        camera,
-                        rect,
+                        (camera, rect, &[]),
                         true,
                     );
                 },

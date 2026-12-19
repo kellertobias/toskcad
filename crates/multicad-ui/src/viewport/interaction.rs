@@ -140,6 +140,9 @@ impl Interaction {
         self.openings = Arc::default();
         self.range_anchor = None;
     }
+    pub(crate) fn hovered_point(&self) -> Option<[f64; 3]> {
+        self.hovered.as_ref().map(|hit| hit.point_mm)
+    }
     pub fn hovered_instance(&self) -> Option<EntityId> {
         self.hovered.as_ref().map(|hit| hit.instance)
     }
@@ -645,19 +648,22 @@ impl Interaction {
         let section = self.effective_section(derived.is_some());
         let bounds = scene.world_bounds();
         let selection = self.render_selection();
-        let vertex = match &selection {
-            Some(Selection::Vertex { instance, ordinal }) => scene
-                .instances()
+        let vertex = |instance, ordinal| {
+            let item = scene.instances().iter().find(|item| item.id == instance)?;
+            let point = scene
+                .producer_geometry(item.geometry)?
+                .points()
                 .iter()
-                .find(|item| item.id == *instance)
-                .and_then(|item| {
-                    let point = scene
-                        .producer_geometry(item.geometry)?
-                        .points()
-                        .iter()
-                        .find(|point| point.index == *ordinal)?;
-                    Some(item.transform.point(point.position_mm))
-                }),
+                .find(|point| point.index == ordinal)?;
+            Some(item.transform.point(point.position_mm))
+        };
+        let selected = self
+            .selected
+            .as_ref()
+            .filter(|hit| hit.key.kind == TopologyKind::Vertex)
+            .and_then(|hit| vertex(hit.instance, hit.key.ordinal));
+        let highlight = match &selection {
+            Some(Selection::Vertex { instance, ordinal }) => vertex(*instance, *ordinal),
             _ => None,
         };
         paint_scene_view(
@@ -679,15 +685,22 @@ impl Interaction {
         if derived.is_none() {
             self.section.overlay(painter, camera, rect, bounds);
         }
-        if let Some(point) = vertex
-            && section.is_none_or(|s| s.contains(point))
+        for point in selected
+            .into_iter()
+            .chain(highlight.filter(|p| Some(*p) != selected))
         {
-            let p = camera.project(point.map(|v| v as f32), rect);
-            painter.circle_stroke(
-                Pos2::new(p[0], p[1]),
-                4.,
-                Stroke::new(1.5, Color32::from_rgb(245, 184, 75)),
-            );
+            let [x, y, z] = camera.project(point.map(|v| v as f32), rect);
+            let center = Pos2::new(x, y);
+            if rect.contains(center)
+                && (!camera.perspective || z > 0.1)
+                && section.is_none_or(|s| s.contains(point))
+            {
+                painter.circle_stroke(
+                    center,
+                    4.,
+                    Stroke::new(1.5, Color32::from_rgb(245, 184, 75)),
+                );
+            }
         }
     }
 }

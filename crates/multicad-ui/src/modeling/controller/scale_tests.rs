@@ -113,6 +113,7 @@ impl Harness {
                         s,
                         &Default::default(),
                         ScaleViewport {
+                            passive: &[],
                             scene: Some(&self.scene),
                             camera: self.camera,
                             rect: Self::rect(),
@@ -216,6 +217,7 @@ fn snapped_offset_origin_anchors_native_scale_and_survives_reopen() {
             },
             |ui| {
                 let result = controller.scale_origin_viewport(
+                    &[],
                     &session,
                     &Default::default(),
                     crate::modeling::TerminationViewport {

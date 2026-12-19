@@ -83,6 +83,7 @@ fn click(
     let mut result = None;
     ctx.run_ui(egui::RawInput::default(), |ui| {
         result = Some(c.placement_point_viewport(
+            &[],
             s,
             &Default::default(),
             TerminationViewport {

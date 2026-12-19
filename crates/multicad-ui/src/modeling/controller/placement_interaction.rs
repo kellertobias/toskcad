@@ -86,6 +86,7 @@ impl ModelToolController {
     /// Returns a status message after a successful click.
     pub fn placement_point_viewport(
         &mut self,
+        passive: &[crate::sketch_editor::PaneView],
         session: &mut Session,
         resources: &ProjectResources,
         view: super::super::TerminationViewport<'_>,
@@ -117,13 +118,13 @@ impl ModelToolController {
                     .is_none_or(|section| section.contains(point.shown))
             });
         let hover = hovered.map(|(point, _)| (point.shown, point.label));
-        match pick {
-            PointPick::Source => {
-                points::paint_markers(view.painter, view.camera, view.rect, hover, None)
-            }
-            PointPick::Target { .. } => {
-                points::paint_markers(view.painter, view.camera, view.rect, source, hover)
-            }
+        let (source, target) = match pick {
+            PointPick::Source => (hover, None),
+            PointPick::Target { .. } => (source, hover),
+        };
+        points::paint_markers(view.painter, view.camera, view.rect, source, target);
+        for pane in passive {
+            points::paint_markers(&pane.painter, pane.camera, pane.rect, source, target);
         }
         if !view.clicked {
             return Ok(None);
@@ -320,17 +321,16 @@ impl ModelToolController {
                 .parameters(session.document())?
                 .resolve(evaluated)
                 .map_err(|error| error.to_string())?;
-            if let Some(bounds) = panel.imported_mesh_bounds() {
-                paint_mesh_placement_guide(ui, input.camera, input.rect, bounds, pose);
-            } else {
-                paint_placement_guide(
-                    ui,
-                    scene,
-                    input.camera,
-                    input.rect,
-                    panel.selected(),
-                    |point| pose.point(point),
-                );
+            for (camera, rect) in std::iter::once((input.camera, input.rect))
+                .chain(input.passive.iter().map(|pane| (pane.camera, pane.rect)))
+            {
+                if let Some(bounds) = panel.imported_mesh_bounds() {
+                    paint_mesh_placement_guide(ui, camera, rect, bounds, pose);
+                } else {
+                    paint_placement_guide(ui, scene, camera, rect, panel.selected(), |point| {
+                        pose.point(point)
+                    });
+                }
             }
         }
         if let Some(ModelForm::Placement(panel)) = &self.form
@@ -340,13 +340,17 @@ impl ModelToolController {
                 .parameters(session.document())?
                 .resolve(evaluated)
                 .map_err(|error| error.to_string())?;
-            points::paint_markers(
-                &ui.painter_at(input.rect),
-                input.camera,
-                input.rect,
-                Some((pose.point(alignment.source), alignment.source_label)),
-                Some((alignment.target, alignment.target_label)),
-            );
+            for (camera, rect) in std::iter::once((input.camera, input.rect))
+                .chain(input.passive.iter().map(|pane| (pane.camera, pane.rect)))
+            {
+                points::paint_markers(
+                    &ui.painter_at(rect),
+                    camera,
+                    rect,
+                    Some((pose.point(alignment.source), alignment.source_label)),
+                    Some((alignment.target, alignment.target_label)),
+                );
+            }
         }
         if gesture.started {
             ui.ctx().request_repaint();

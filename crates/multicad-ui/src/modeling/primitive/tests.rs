@@ -387,7 +387,9 @@ fn viewport_frame(
                 events,
                 ..Default::default()
             },
-            |ui| result = Some(panel.viewport(ui, session, camera, rect, start_allowed, true)),
+            |ui| {
+                result = Some(panel.viewport(ui, session, (camera, rect, &[]), start_allowed, true))
+            },
         )
         .drop_without_applying_deltas();
     result.unwrap()

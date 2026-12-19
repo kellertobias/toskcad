@@ -470,6 +470,14 @@ impl WeldmentPanel {
                 resolved.outline_world(start + resolved.length_mm()),
             );
         }
+        for pane in input.passive {
+            self.placement.paint_passive_markers(
+                &pane.painter,
+                pane.rect,
+                pane.camera,
+                pose.points,
+            );
+        }
         let references = super::MemberPlacementReferences {
             excluded_part: self.existing.map(|_| self.body),
             ..references

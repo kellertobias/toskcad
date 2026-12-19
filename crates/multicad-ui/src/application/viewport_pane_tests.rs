@@ -469,6 +469,155 @@ fn mac_trackpad_roll_matches_the_arrows_and_keeps_split_references_aligned() {
 }
 
 #[test]
+fn shared_vertex_stays_selected_when_the_projected_pointer_moves_and_clears() {
+    let (document, _) = stock_parts();
+    let mut h = Harness::new(document);
+    let views = choose_layout(&mut h, "Multi-view", 4);
+    let top = orthographic_index(&views, 2);
+    let labels = h.texts();
+    h.click_label(
+        labels
+            .iter()
+            .find(|label| label.starts_with("Selection · "))
+            .unwrap(),
+    );
+    h.click_label(PickFilter::Vertices.selection_label());
+    let selected = [30., 0., 10.];
+    h.click_at(in_pane(views[top], selected));
+    let hover = [72., 39., 10.];
+    for (pointer, resolved) in [
+        (in_pane(views[top], hover), true),
+        (views[top].1.center(), false),
+    ] {
+        let out = h.render(vec![egui::Event::PointerMoved(pointer)]);
+        for (index, &view) in views.iter().enumerate() {
+            let at = |point, color| {
+                out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Circle(c) if c.stroke.color==color && c.center.distance(in_pane(view,point))<1.))
+            };
+            assert!(
+                at(selected, egui::Color32::from_rgb(245, 184, 75)),
+                "selected vertex in pane {index}"
+            );
+            if index != top {
+                assert_eq!(at(hover, crate::viewport::REFERENCE_COLOR), resolved);
+            }
+        }
+        out.drop_without_applying_deltas();
+    }
+}
+
+#[test]
+fn shared_move_handles_drag_snap_cancel_and_commit_from_every_pane() {
+    use egui::{Color32, Event, Shape};
+    let (document, parts) = stock_parts();
+    for index in 0..4 {
+        let mut h = Harness::with_size(document.clone(), egui::vec2(1660., 1080.));
+        let views = choose_layout(&mut h, "Multi-view", 4);
+        let pivot = [15., 10., 5.];
+        let axis = usize::from(index == orthographic_index(&views, 0));
+        for cancel in [true, false] {
+            h.click_at(in_pane(
+                h.app.current().sketch.viewport_panes_for_tests()[index],
+                pivot,
+            ));
+            h.frame(vec![]);
+            assert_eq!(h.app.current().sketch.selected_solid(), Some(parts[0]));
+            h.click_label("Move / Copy");
+            h.frame(vec![Event::PointerGone]);
+            let views = h.app.current().sketch.viewport_panes_for_tests();
+            let view = views[index];
+            let out = h.render(vec![]);
+            let color = [
+                Color32::from_rgb(194, 55, 61),
+                Color32::from_rgb(39, 146, 88),
+            ][axis];
+            let from = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    Shape::LineSegment { points, stroke }
+                        if stroke.color == color
+                            && view.1.contains(points[0])
+                            && points[0].distance(points[1]) > 25. =>
+                    {
+                        Some(points[0].lerp(points[1], 0.88))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing axis in pane {index}"));
+            out.drop_without_applying_deltas();
+            let mut raw = pivot;
+            raw[axis] += 12.;
+            let to = from + (in_pane(view, raw) - in_pane(view, pivot));
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            h.frame(vec![Event::PointerMoved(from)]);
+            h.frame(vec![button(from, true)]);
+            let out = h.render(vec![Event::PointerMoved(to)]);
+            let mut moved = pivot;
+            moved[axis] += 10.;
+            for (slot, &pane) in views.iter().enumerate() {
+                let center = in_pane(pane, moved);
+                assert!(out.shapes.iter().any(|s| matches!(&s.shape,Shape::LineSegment{points,stroke} if stroke.width>=2. && points[0].distance(center)<1. && points[0].distance(points[1])>25.)), "missing moved handle in {slot} from {index} at {center:?}");
+                if slot != index {
+                    assert!(out.shapes.iter().any(|s|matches!(&s.shape,Shape::Circle(c) if c.center.distance(center)<1. && c.stroke.color==crate::viewport::REFERENCE_COLOR)));
+                }
+            }
+            out.drop_without_applying_deltas();
+            h.frame(vec![button(to, false)]);
+            h.until("the shared move preview", |app| {
+                let p = app.current();
+                p.sketch.model_can_apply(&p.session, &p.resources)
+            });
+            assert_eq!(h.app.current().session.document(), &document);
+            if cancel {
+                h.key(egui::Key::Escape);
+                assert_eq!(h.revision(), 0);
+            } else {
+                h.click_label("Apply");
+                wait_scene(&mut h, 1);
+                let scene = h.app.current().scene.visible().unwrap();
+                assert_eq!(
+                    scene.native_instance_bounds(parts[0]).unwrap()[0][axis],
+                    10.
+                );
+                assert_scene_callbacks(&mut h);
+            }
+        }
+    }
+}
+
+#[test]
+fn shared_point_picks_reproject_the_source_and_target_across_views() {
+    let (document, _) = stock_parts();
+    let mut h = Harness::new(document.clone());
+    choose_layout(&mut h, "Multi-view", 4);
+    h.click_label("Near stock");
+    h.click_label("Move / Copy");
+    h.click_label("Choose Points");
+    let views = h.app.current().sketch.viewport_panes_for_tests();
+    let source = [30., 0., 10.];
+    let target = [72., 39., 10.];
+    h.click_at(in_pane(views[orthographic_index(&views, 2)], source));
+    let out = h.render(vec![egui::Event::PointerMoved(in_pane(
+        views[orthographic_index(&views, 1)],
+        target,
+    ))]);
+    for pane in views {
+        let from = in_pane(pane, source);
+        let to = in_pane(pane, target);
+        assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.fill==egui::Color32::from_rgb(255,170,51) && r.rect.center().distance(from)<1.)));
+        assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Circle(c) if c.stroke.color==egui::Color32::from_rgb(92,214,120) && c.center.distance(to)<1.)));
+    }
+    out.drop_without_applying_deltas();
+    assert_eq!(h.app.current().session.document(), &document);
+}
+
+#[test]
 fn secondary_pane_picks_share_one_checked_edit_and_undo_history() {
     let (document, parts) = stock_parts();
     let mut h = Harness::new(document.clone());

@@ -118,6 +118,7 @@ impl ModelToolController {
     /// valid draft and pick state.
     pub fn panel_point_viewport(
         &mut self,
+        passive: &[crate::sketch_editor::PaneView],
         session: &Session,
         resources: &ProjectResources,
         view: super::super::TerminationViewport<'_>,
@@ -145,13 +146,13 @@ impl ModelToolController {
                     .is_none_or(|section| section.contains(point.shown))
             });
         let hover = hovered.map(|(point, _)| (point.shown, point.label));
-        match pick {
-            PanelPointPick::Source => {
-                points::paint_markers(view.painter, view.camera, view.rect, hover, None)
-            }
-            PanelPointPick::Target { .. } => {
-                points::paint_markers(view.painter, view.camera, view.rect, source, hover)
-            }
+        let (source, target) = match pick {
+            PanelPointPick::Source => (hover, None),
+            PanelPointPick::Target { .. } => (source, hover),
+        };
+        points::paint_markers(view.painter, view.camera, view.rect, source, target);
+        for pane in passive {
+            points::paint_markers(&pane.painter, pane.camera, pane.rect, source, target);
         }
         if !view.clicked {
             return Ok(None);
