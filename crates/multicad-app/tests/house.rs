@@ -7,6 +7,7 @@ use multicad_core::{
     model, project_file, symbols,
 };
 use multicad_model::Compiler;
+use multicad_precision::PortableMath as _;
 
 #[test]
 fn linden_house_keeps_levels_stairwells_fixtures_and_sheets()
@@ -211,7 +212,7 @@ fn linden_house_keeps_levels_stairwells_fixtures_and_sheets()
             let tension = 25. + moment / 0.18;
             assert!((comparison.tension_n - tension).abs() < 1e-6);
             let ratio = comparison.ratio.unwrap();
-            assert!((ratio - tension.hypot(load) / 1100.).abs() < 1e-6);
+            assert!((ratio - tension.portable_hypot(load) / 1100.).abs() < 1e-6);
             assert_eq!(ratio > 1., load == 480.);
         }
         study
