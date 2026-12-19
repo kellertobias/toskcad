@@ -1,12 +1,12 @@
 {
-  "recipes": "4f67562e3f3943f6f252537e901d87b69b1f4fefd7f09ddaa17f24fa7ff74ddc",
+  "recipes": "59a48a227fcdcbf2e76803e5bd6f4b1bfd9b39e44b14d09ba9da640d0c6a168e",
   "images": {
-    "apartment-drawings": "e87b654ecd50b4930620105dba318231d4f36ccb9b93a2fb3d41945b180db126",
-    "apartment-reference": "2a7c17c97cb051f720680e95fefae903b77de7151648bb84dd0e474016241dfb",
     "cabinet-assistant": "d4c8ee7d25fb3e541a6bccf05822a5e180b1d4dc383b976b3d2f59780bf047c4",
     "drill-guide-plate": "765ef9ea7e37b34c0bb0109a4462c304dc6bdcb163fd59c03226c5bc691ea861",
     "drill-guide-sketch": "0065e6fa22a7299cac1e3bc48941196a89cbd8abe598672d3a16dcb7de2a362c",
     "front-panel-inspector": "2ba5868830ab8089b4faf6f888302d492bb4274a7bbf16b01b82e7ea97f7d0d5",
+    "house-drawings": "9cf7080e5766a3982af01be41ac7ea54c05ba2384524273e7d1349929798b792",
+    "house-reference": "1469a3c4b836ec4281f3a1b2da69ed3bb8cb65250f78f4245ceca7d4947c6a9c",
     "logo-construction": "c6fec0d6fc4f489d3be9288e3c6ac375dfd48e84e5eadadcf392e5d6d671640e",
     "move-corner": "2fba0110623dd5979b3bac3d767d924b07bda77419b9db9d52368e307aec5e6b",
     "move-corner-detail": "b505f78cf2a4991ae42ee5cbbb1e46e97da5d7bd2cb42f571933e4a9578968de",
@@ -20,11 +20,11 @@
     "study-motion": "eedff4107c3a68c49e9a37ca1d7a93999a2467c709c32fb504d49fcf9339db91",
     "toolcase-motion-study": "4e3a9e1c85f5e6f894efaaa2c8efc991a2bb194b3d4933221098467db4de44a7",
     "toolcase-plywood": "53ac117d5e3c88e97a1d664ec6bb52994470d22920db409eed05cc8b759ea3e2",
-    "view-2d": "af4ad42e3d0463ee7699132ff4f857b1e49c0c0566ffff510405810445321e4a",
-    "view-3d": "65f146371fb6132abc41331e56ac8d6b601a759e0f0b5900eed82eb1b2ff248e",
-    "view-cutaway": "9b41b68f3c3d3de019260cb760c16c9e485f235c77e0c7e454f009dfd409cf12",
+    "view-2d": "d2935b645e0717f062410da5f9c96bec61988a1bed195a4f9b27535b109a9ced",
+    "view-3d": "47a034682ab9f9b2cd0829043cbf0017859637cae62cc52dc2acf10ffc600b00",
+    "view-cutaway": "1503520ec402df87a003a353227d9681c0c5215536af868959e5429b1d790fb6",
     "view-drawings": "7fc15a16ec1295a277a9a9430f712b2ee1b4cc8c9fc31aaa46f9874ef7285890",
-    "view-multi": "50d72a98370ab1671b937a147ef5c4a96b6f15e8e82daa44bcd9e10cbf47810c",
+    "view-multi": "b7f7840a58d03cc208d82db984f0b70e0229ab70c79abe4b7d058497fe012a23",
     "view-render": "b028e20043b26857a48babe5f97d537da3e020c5eadba431079b3faa06767dc8",
     "workbench-weld-inspector": "d8ef70688d8cc3b505b43f830d57255baac3d2015bb4884dbac223e77be1e0a5"
   },
@@ -53,14 +53,6 @@
       "png": "674167e8db2ec15d8f5b03d5aa7dc058b3a75b1afad8e92d9c05e37c4d2d3b1d",
       "state": "4e15ee7f59594b215739ae46bb8129106196845de6f968576cacc124a5ed557d"
     },
-    "apartment-reference": {
-      "png": "1b8b3b6e075ea25f69c386e78a090cfd84a7ee33d414eff4b80f555eb2d32285",
-      "state": "7eb5f9caf1d3ec26846acecf54693f4f90ce1f95b1bf985fee5effaf66bc45a8"
-    },
-    "apartment-drawings": {
-      "png": "7e1400a2d7e01848761a818eeae6b493bf4ca0bd4f1c058a59fbd2154ca83bd6",
-      "state": "7ce59680446959a6cf864cab692541ac2a7f659183cc2246b787b8299b6769af"
-    },
     "toolcase-motion-study": {
       "png": "c9727ccf86d7072c8b67f3b9b3b384961e429987a940f505918c16f4ea73d370",
       "state": "29337049c923d567cf08d69d285fee47947d0cbe78f9e9899f719a285edb1966"
@@ -85,22 +77,6 @@
       "png": "1dc90b3976e29f171bb13fcb6e9f72fdd8fdb103076228f95187500689e5ed89",
       "state": "49633fc3539ff6a42837b5f64f34f2a9510a49140b2b9541d9332f2f9ef006e1"
     },
-    "view-3d": {
-      "png": "3812e17d46d9f465d72f06dca6cdc00702d1500b2cb084be5d301d2e30fbf5f5",
-      "state": "5555f43130bcbd41b370f752e45685c4447d856718143ae088142cf41e2e51f0"
-    },
-    "view-2d": {
-      "png": "8c43eeb1aa5d8dcf0fe93d06f7f236b6c010f0d13f5154fa9dad1c3912a476ed",
-      "state": "aa68196ce663b8cf2f41fb08d16da0db2e5000561a05a8c8cacc8b30982ac8ce"
-    },
-    "view-multi": {
-      "png": "ee066b2656fe1b8487ce31d95db17e2a9049026b40caddc21cc7b491521abe46",
-      "state": "777fe70f60ad83f316b46a29646c14acaf3a011b2565aed57714b845307f09b8"
-    },
-    "view-cutaway": {
-      "png": "077178eccd7dfa2980347a53da71aaeb5f376737af6cf34bfbe2862ea4b49c4a",
-      "state": "c4bb1716612acc8d481fecd5f1010c05526e1a0844c6db4744bce3e800a09d4a"
-    },
     "view-render": {
       "png": "0bbb8aa12b64e1ac81d2053535569ada3a97efd99c2572ae26f2a26e5bbdd75e",
       "state": "35eceabf7d0257436f93c442f2fc3d0aa1f720ea798f435eef1b662ace9bd382"
@@ -116,6 +92,30 @@
     "study-forces": {
       "png": "ad954d11128cc14123d7e87583a2d008862ae6500a44cbaa94c46a6f059e23cb",
       "state": "4f7e1e3ce436c11051d773bc36113826de0dd5f44f95d6374d456c7a5dc70ccb"
+    },
+    "house-reference": {
+      "png": "e3cb4161e9b84851ecf3060a80c6fa59add4634e95f316b55a1c4146531c7893",
+      "state": "938c7be222be65d77560ffa073bd5ff9fd57dfd1bf59f0bb749c07824525a9ba"
+    },
+    "house-drawings": {
+      "png": "de4c8e8637f6717dfe7b457441bab667edfdd6af24e2bb57e1484d4273ec9393",
+      "state": "33bd8eabe16aecbb2556369e45a50f73b18506a05a7521dc2020fbe1d0661ccb"
+    },
+    "view-3d": {
+      "png": "f58b109fc0b96b07145cf4c6b26ed0620dc56af7c71b75913d8885413fdf1691",
+      "state": "b1553c341a68b3e8db437f3fd45ad296dd8dadbb5de09102f09bdeb676b31e06"
+    },
+    "view-2d": {
+      "png": "3beda7da0a3cf29c1a165ac07919fd19b00ec241da2c01215ca393821aa57a15",
+      "state": "a3527db1fc66a2c8dda77113c98873b2ac231c1806846aeb80556c4f0f842b41"
+    },
+    "view-multi": {
+      "png": "a1e7c4773f1d0792b4d392f42582e6745e6821b5730c7cb9a25bb0b9370af5d7",
+      "state": "67a3c6425fc926a0e8308a7e73ff7b5ce9217b33122e39f6751514402ab5ed92"
+    },
+    "view-cutaway": {
+      "png": "d51c8f12d9f6a15c5198e27a90719b07826803a3f808ce68b7403dbe1458b9dd",
+      "state": "ce1a7805ebaa76e7ccaab57d79351572a428efa47173e77e7e4e99088619349e"
     }
   }
 }

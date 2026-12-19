@@ -6,7 +6,7 @@
     "archive": "397e25af7a7e425737acd46847712c02fa7e370185d55a1ab50ea755c7fc1d77",
     "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.48.2",
     "run": "https://github.com/kellertobias/toskcad/actions/runs/50037975688",
-    "website": "64a22948d321034cee9ca3b76d4dc15be4ea9783ff97c4499575dfd1daea64e7",
+    "website": "81417cb9823539eca4d65c0db48ab339ce7864788f45b6123cba6081d8a97f6a",
     "timelines": {
       "prepare-render": "4201ada2ccabf59ac3956d5f5f64485df3a74d2434bf9a05dfa328c4359a68ce",
       "export-render": "30741338d9f467d88c0ccc439d6c1264be016d285d20d747568cda9ecc6846e3"
@@ -24,6 +24,54 @@
         "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
         "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
         "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "house-reference": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "house-drawings": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "view-3d": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "view-2d": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "view-multi": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "view-cutaway": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
       }
     }
   },
@@ -34,7 +82,153 @@
     "archive": "10d141549371ca781f7c87d3aa5010db9bd2c507e36c82c7650af0b5ed4fba3d",
     "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.48.1",
     "run": "https://github.com/kellertobias/toskcad/actions/runs/50000659203",
-    "manual": "5018a350267686ce217cd7c30388767362689194285ab5e826bd75799c5b7bc6"
+    "manual": "a000c93b7d9dd8f552fdcd3a0404390b33327030b118a630058e029e77e9e4f8",
+    "overrides": {
+      "wall": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "fence": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "vertical-cutout": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "level": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "floor-slab": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "pedestal": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "roof": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "stairs": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "drawing-guide": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "ground": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "plant": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "equipment": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "architecture-water": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "architecture-electrical": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "architecture-heating": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "architecture-furniture": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "architecture-landscaping": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "architecture-back": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      }
+    }
   },
   "film": {
     "version": "ToskCAD 0.43.0",

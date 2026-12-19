@@ -19,9 +19,9 @@ The SVG sheets are evaluated native drawing exports:
 - `cabinet-connector-plan.svg`: panel views with shelf-pin rows, hinge cups and runner screw positions.
 - `cabinet-cut-list.svg`, `cabinet-assembly-plan.svg`: C-107 panel cutting list and C-101 assembly views.
 - `drill-guide-plan.svg`: top and front views with associative overall dimensions.
-- `apartment-plan.svg`: floor plan with wall cuts, door swings and evaluated dimensions. It is generated from the model, rather than authored as a separate constrained sketch.
+- `house-plan.svg`: floor plan with wall cuts, door swings and evaluated dimensions. It is generated from the model, rather than authored as a separate constrained sketch.
 
-Regenerate a sheet with `cargo run -p multicad-app --example website_plan --locked -- examples/welded-workbench.tcd WB-102 website/assets/workbench-weld-plan.svg`. The command accepts any page number in the project, including cabinet pages `C-101`, `C-103` and `C-107`, drill-guide page `DG-101` and apartment page `AP-101`. The exporter refuses unresolved views or detached dimensions and leaves the input unchanged.
+Regenerate a sheet with `cargo run -p multicad-app --example website_plan --locked -- examples/welded-workbench.tcd WB-102 website/assets/workbench-weld-plan.svg`. The command accepts any page number in the project, including cabinet pages `C-101`, `C-103` and `C-107`, drill-guide page `DG-101` and house page `A-03`. The exporter refuses unresolved views or detached dimensions and leaves the input unchanged.
 
 The workbench and cabinet schedules are shown in the drawing sheets above. The weld plan includes 22 numbered welds in the authored sequence. Keep these examples visual; CSV files are not published on the website.
 
@@ -60,7 +60,7 @@ node --test tools/website-manual.test.mjs tools/website-capture.test.mjs
 
 The [offscreen runner](../docs/native-captures.md) sends input to the native application. The stills show the application at 2× density without a cursor. On macOS, the native still renderer draws the three window buttons at their usual positions in the reserved header space before hashing the PNG. The four Move detail crops omit the header. Review the images before committing the WebPs, the two image indexes, the versioned links and the capture record. Keep the original PNGs and JSON receipts outside the deployed site. Record the homepage executable and index checksum under `homepage` in the capture record. The `manual` and `film` entries record their own source releases. Update only the entries you regenerate. The film uses `--record`, separate trusted input timelines and visible pointer feedback.
 
-The landscape WB-102 presentation keeps the native isometric and its 22 weld callouts at drawing scale on the left. The unchanged order table is on the right, with the original title block below. The viewport paper in the apartment capture reflects the running app. The plan next to it opens as a blueprint.
+The landscape WB-102 presentation keeps the native isometric and its 22 weld callouts at drawing scale on the left. The unchanged order table is on the right, with the original title block below. The viewport paper in the house capture reflects the running app. The plan next to it opens as a blueprint.
 
 ### Finished render
 
@@ -85,4 +85,4 @@ For a new entry, add a recipe at the same position as its article. Use `invoke:`
 
 The command panels show in-app tokens and arguments. Run `commands` to search the registry and `help box` to check a signature. Regenerate the [command inventory](../docs/command-coverage.md) after changing the registry.
 
-The workshop and apartment use native camera framing. The apartment shows the Levels sidebar, elevation overlay and origin marker. The drill-guide sketch uses `rect 4 4 116 86` on a copy of the bundled project with the three working bushing circles visible.
+The workshop and house use native camera framing. The house shows the Levels sidebar, elevation overlay and origin marker. The drill-guide sketch uses `rect 4 4 116 86` on a copy of the bundled project with the three working bushing circles visible.

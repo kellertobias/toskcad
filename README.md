@@ -12,7 +12,7 @@ ToskCAD is under active development. Expect unfinished workflows and changing pr
 
 ## Application screenshots
 
-These native macOS screenshots show the cabinet, welded workbench, front panel and apartment in the November 9, 2026 build. All four projects are available as editable copies in the Examples browser. The cabinet shows its saved open pose.
+These native macOS screenshots show the cabinet, welded workbench, front panel and Linden House. All four projects are available as editable copies in the Examples browser. The cabinet shows its saved open pose.
 
 ![Built-in plywood cabinet in the Wood workbench](website/assets/cabinet.jpg)
 
@@ -20,9 +20,9 @@ These native macOS screenshots show the cabinet, welded workbench, front panel a
 
 ![Built-in aluminium front panel and black PETG end parts in the Metal workbench](website/assets/front-panel.jpg)
 
-![Built-in apartment with workshop in the Architecture workbench](website/assets/apartment.jpg)
+![Built-in Linden House and Workshop in the Architecture workbench](website/assets/house-reference.webp)
 
-The website also includes the model-derived [weld plan](website/assets/workbench-weld-plan.svg), [cabinet connector plan](website/assets/cabinet-connector-plan.svg) and [apartment floor plan](website/assets/apartment-plan.svg). Click an image there to inspect it in the page preview.
+The website also includes the model-derived [weld plan](website/assets/workbench-weld-plan.svg), [cabinet connector plan](website/assets/cabinet-connector-plan.svg) and [ground floor plan](website/assets/house-plan.svg). Click an image there to inspect it in the page preview.
 
 ## Project foundation
 
