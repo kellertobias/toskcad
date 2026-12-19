@@ -6,7 +6,7 @@
     "archive": "397e25af7a7e425737acd46847712c02fa7e370185d55a1ab50ea755c7fc1d77",
     "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.48.2",
     "run": "https://github.com/kellertobias/toskcad/actions/runs/50037975688",
-    "website": "c030655cf10fe76ddfbcc3a10cef1e97daef64ee08fed95f5d9529af1c886d33",
+    "website": "56647fa1e72e133e953e42a1703e1f16a8bf657ca3f2bf3ef69d1cc8fa25c953",
     "downloads": {
       "toskcad-logo.tcd": "360b743a6b7c6fc1d4389e383ab7ab7e6a4171e84ad969a9a7bbfaa4668231e4"
     },
@@ -71,6 +71,14 @@
         "build": "Local macOS native debug build",
         "commit": "dccfc95973bab8237df22e4db52f882fecc53c19",
         "binary": "d59fbe21c32a6f19ca91a837fa00af44550b3a968ca4323bd551f3fc7397b273"
+      },
+      "cabinet-assistant": {
+        "version": "ToskCAD 0.52.0",
+        "commit": "f613a356ced814963e5cc6cbd41cbdcf88f16b5e",
+        "binary": "bab780df7f74699b6da2624def03fa06053fd1662d75538cab3f6d3014d1247c",
+        "archive": "73ba6b9a5a55c7e7013c708941f0773d6ddfb421bd91d093959d282a4dee0142",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.52.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50449902780"
       }
     }
   },
@@ -81,7 +89,7 @@
     "archive": "10d141549371ca781f7c87d3aa5010db9bd2c507e36c82c7650af0b5ed4fba3d",
     "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.48.1",
     "run": "https://github.com/kellertobias/toskcad/actions/runs/50000659203",
-    "manual": "a000c93b7d9dd8f552fdcd3a0404390b33327030b118a630058e029e77e9e4f8",
+    "manual": "bd4e79b9518ec1b42d2200b25227feb19403f30a3ba873dd8b303e3590dec4c5",
     "overrides": {
       "wall": {
         "version": "ToskCAD 0.51.0",
@@ -226,6 +234,22 @@
         "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
         "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
         "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      },
+      "wood-cabinet": {
+        "version": "ToskCAD 0.52.0",
+        "commit": "f613a356ced814963e5cc6cbd41cbdcf88f16b5e",
+        "binary": "bab780df7f74699b6da2624def03fa06053fd1662d75538cab3f6d3014d1247c",
+        "archive": "73ba6b9a5a55c7e7013c708941f0773d6ddfb421bd91d093959d282a4dee0142",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.52.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50449902780"
+      },
+      "cabinet": {
+        "version": "ToskCAD 0.52.0",
+        "commit": "f613a356ced814963e5cc6cbd41cbdcf88f16b5e",
+        "binary": "bab780df7f74699b6da2624def03fa06053fd1662d75538cab3f6d3014d1247c",
+        "archive": "73ba6b9a5a55c7e7013c708941f0773d6ddfb421bd91d093959d282a4dee0142",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.52.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50449902780"
       }
     }
   },

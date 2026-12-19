@@ -12,8 +12,8 @@
     "id": "cabinet-assistant",
     "mode": "Model",
     "fixture": "stock-cabinet",
-    "steps": ["click:Wood", "invoke:cabinet"],
-    "expected": ["Cabinet", "Width 600 mm", "@model:Cabinet", "@preview"],
+    "steps": ["click:Wood", "invoke:cabinet", "scroll:Depth", "scroll:Individual shelves", "field:Underside from floor", "type:480", "click:Individual shelves"],
+    "expected": ["Cabinet", "Width 600 mm", "Individual shelves", "Drag a shelf in Front to change its height. System 32 shelves snap to hole levels.", "Shelf 1 · Fixed / Dowels · underside 480 mm · depth 500 mm", "@model:Cabinet", "@preview"],
     "bounds": [[0, 0, 0], [600, 560, 720]]
   },
   {

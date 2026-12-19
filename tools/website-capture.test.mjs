@@ -45,6 +45,21 @@ test('homepage screenshots and cache keys match the capture index', () => {
   for (const [,name,key] of links) assert.equal(key, images[name].slice(0,12), name);
 });
 
+test('cabinet captures demonstrate shelf adjustment in Front and the live preview', () => {
+  const {homepage, manual} = JSON.parse(read('tools/website-capture.json'));
+  for (const [section, record, id, support] of [
+    ['website', homepage, 'cabinet-assistant', 'Fixed'],
+    ['manual', manual, 'wood-cabinet', 'Fixed'],
+    ['manual', manual, 'cabinet', 'System 32'],
+  ]) {
+    const {expected} = JSON.parse(read('tools/' + section + '-recipes.json')).find(row => row.id === id);
+    checkRelease(record.overrides?.[id] ?? record);
+    assert.ok(expected.includes('@preview') && expected.includes('Individual shelves'), id);
+    assert.ok(expected.some(label => label.includes('Drag a shelf in Front')), id);
+    assert.ok(expected.some(label => label.startsWith('Shelf 1 · ' + support) && label.includes('underside')), id);
+  }
+});
+
 test('the hero keeps its editable project and Render uses one camera preview', () => {
   const home = read('website/index.html').toString();
   const {homepage} = JSON.parse(read('tools/website-capture.json'));

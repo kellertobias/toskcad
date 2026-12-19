@@ -1,7 +1,7 @@
 {
-  "recipes": "9aeff7624df1d9e968fad5268c2558842d80cde876981fd448d7998b928b9101",
+  "recipes": "58d6c46a69f1a54dad0d478f36562af3ab9debf531c4f4f501516ccc08d93bd3",
   "images": {
-    "cabinet-assistant": "d4c8ee7d25fb3e541a6bccf05822a5e180b1d4dc383b976b3d2f59780bf047c4",
+    "cabinet-assistant": "e81bde633a733ef68b1ec7064faf724f47c01cd0b2f2118f9a305caf23d526ee",
     "drill-guide-plate": "765ef9ea7e37b34c0bb0109a4462c304dc6bdcb163fd59c03226c5bc691ea861",
     "drill-guide-sketch": "0065e6fa22a7299cac1e3bc48941196a89cbd8abe598672d3a16dcb7de2a362c",
     "front-panel-inspector": "2ba5868830ab8089b4faf6f888302d492bb4274a7bbf16b01b82e7ea97f7d0d5",
@@ -38,8 +38,8 @@
       "state": "f343572c2245e154684e3997c66974afafdddd6dc03e41c6375b953030fe2d33"
     },
     "cabinet-assistant": {
-      "png": "ec2e08e5756317f8cf17986be3c50cc37e07a773c6b20c2d564936dc4195cf29",
-      "state": "3a94666f7bf2e02b65600468910ca7e168d3f635f04e8b9b3740b7b982e463bd"
+      "png": "6b68adef13e019033373ffd3757565af995b01cd23a78b8a31d8155f99c97c12",
+      "state": "59452cb1110fb422e5649f24b04f2ec5e325485fea5cc570ef5b0bd86020cf9b"
     },
     "front-panel-inspector": {
       "png": "ef8d900fddbb59cee3427e01f2932d865bbe52e26fda06a0096b44e4838c4650",
