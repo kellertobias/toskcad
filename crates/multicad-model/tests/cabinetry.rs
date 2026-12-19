@@ -205,6 +205,7 @@ fn explicit_cabinet(f: &Fixture) -> CarcassDefinition {
                 key: 0,
                 underside: length(500.),
                 depth: length(420.),
+                rear_setback: None,
                 stock: None,
                 support: model::ShelfSupport::Fixed,
             },
@@ -212,6 +213,7 @@ fn explicit_cabinet(f: &Fixture) -> CarcassDefinition {
                 key: 3,
                 underside: length(1053.5),
                 depth: length(350.),
+                rear_setback: None,
                 stock: Some(f.hdf),
                 support: model::ShelfSupport::System32 { level: 28 },
             },
@@ -303,6 +305,81 @@ fn explicit_cabinet_plinths_are_independent_named_stock_panels_after_reopen() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn cabinet_rear_reference_moves_the_front_and_both_pin_rows_follow_the_shelf() {
+    let mut f = fixture();
+    let mut def = explicit_cabinet(&f);
+    let shelves = &mut def.cabinet.as_mut().unwrap().shelves;
+    shelves[0].rear_setback = Some(length(35.));
+    shelves[1].rear_setback = Some(length(0.));
+    let created = model::prepare_carcass(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        &CarcassRequest::new("Rear", def.clone()),
+    )
+    .unwrap();
+    let id = created.carcass;
+    checked(&mut f.s, created.model.prepared);
+    let mut retained = None;
+    // The inside of the inset back lies at Y = 600 - 10 - 6.
+    for (depth, gap) in [(350., 0.), (300., 0.), (300., 15.)] {
+        let s = &mut def.cabinet.as_mut().unwrap().shelves[1];
+        s.depth = length(depth);
+        s.rear_setback = Some(length(gap));
+        if depth != 350. {
+            let edit =
+                model::prepare_carcass_edit(&f.s, f.s.revision(), actor(), id, &def).unwrap();
+            checked(&mut f.s, edit.model.prepared);
+        }
+        let mut bytes = vec![];
+        project_file::write(
+            &ProjectFile::new(f.s.document().clone()).unwrap(),
+            &mut bytes,
+            Default::default(),
+        )
+        .unwrap();
+        let doc = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        def = model::read_carcass(&doc, id).unwrap();
+        let native = Compiler::default().compile(&doc, 0).unwrap();
+        let cuts = native.cut_list(&doc).unwrap();
+        let r = record(&cuts, "Rear shelf 4");
+        assert_eq!(*retained.get_or_insert(r.part), r.part);
+        pair(r.cut.finished_mm, [762., depth]);
+        let b = bounds(&native, &f.s, r.part);
+        let end = 584. - gap;
+        near(b.min[1], end - depth);
+        near(b.max[1], end);
+        near(
+            bounds(&native, &f.s, record(&cuts, "Rear shelf 1").part).max[1],
+            549.,
+        );
+        let rows = native
+            .machining(&doc)
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.kind == "shelf pins")
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            for y in [end - depth + 37., end - 37.] {
+                assert!(row.holes.iter().any(|h| (h.center[1] - y).abs() < 1e-6));
+            }
+        }
+    }
+    for gap in [-1., 300.] {
+        def.cabinet.as_mut().unwrap().shelves[1].rear_setback = Some(length(gap));
+        assert!(model::prepare_carcass_edit(&f.s, f.s.revision(), actor(), id, &def).is_err());
     }
 }
 

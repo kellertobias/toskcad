@@ -25,6 +25,9 @@ pub struct CabinetShelf {
     pub underside: Dimension,
     /// Finished front-to-back size; never silently shortened to fit a back.
     pub depth: Dimension,
+    /// Gap to the inside face of the back. Absent on older, front-aligned rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rear_setback: Option<Dimension>,
     /// None inherits the cabinet's default shelf stock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stock: Option<EntityId>,
@@ -206,6 +209,7 @@ impl CabinetOptions {
         let mut out = vec![&self.toe_clearance];
         for shelf in &self.shelves {
             out.extend([&shelf.underside, &shelf.depth]);
+            out.extend(&shelf.rear_setback);
         }
         out.extend(self.joinery.dimensions());
         out.extend(self.pins.dimensions());

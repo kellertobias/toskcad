@@ -264,7 +264,7 @@ fn callouts_edit_the_same_fields_and_reveal_collapsed_groups() {
         "diagram follows the staged value"
     );
     // The setback lives in a collapsed group; its callout reveals and focuses it.
-    let setback = find(&painted, "Setback 20 mm").expect("setback callout");
+    let setback = find(&painted, "Min. front 20 mm").expect("setback callout");
     frame(&ctx, &mut form, &s, 320., click(setback.center()));
     let painted = settle(&ctx, &mut form, &s, 320.);
     assert!(
@@ -376,6 +376,7 @@ fn short_partial_heights_keep_the_shelf_preview_inside_the_carcass() {
                 slot: 0,
                 underside: Some(250.),
                 depth: None,
+                rear_setback: Some(0.),
                 adjustable: false,
             }],
             ..Default::default()

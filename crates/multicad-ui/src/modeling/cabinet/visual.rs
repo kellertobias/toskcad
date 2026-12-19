@@ -41,6 +41,7 @@ pub(super) struct Shelf {
     /// Underside above the local floor datum, where it resolves.
     pub underside: Option<f64>,
     pub depth: Option<f64>,
+    pub rear_setback: Option<f64>,
     pub adjustable: bool,
 }
 
@@ -211,7 +212,15 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
             .filter(|v| *v > 0.)
             .unwrap_or(side_depth - setback)
             .min(side_depth - setback);
-        d = d.rect(x0 + setback, y, x0 + setback + shelf_depth, y + t);
+        let rear_limit = if choices.back == BackKind::Inset {
+            depth - recess - bt
+        } else {
+            side_depth
+        };
+        let start = shelf.rear_setback.map_or(setback, |gap| {
+            (rear_limit - gap as f32 - shelf_depth).max(0.)
+        });
+        d = d.rect(x0 + start, y, x0 + start + shelf_depth, y + t);
         let (underside, shelf_depth_key) = shelf_keys(shelf.slot);
         if !shelf.adjustable {
             d = d.leader(
@@ -230,12 +239,12 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
                     [x0 + setback, y + t],
                     12.,
                     Notation::Length,
-                    "Setback",
+                    "Min. front",
                 )
                 .dim(
                     shelf_depth_key,
-                    [x0 + setback, y],
-                    [x0 + setback + shelf_depth, y],
+                    [x0 + start, y],
+                    [x0 + start + shelf_depth, y],
                     -12.,
                     Notation::Length,
                     "Shelf depth",

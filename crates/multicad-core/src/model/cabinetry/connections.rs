@@ -187,7 +187,6 @@ pub(super) fn pin_definition(
             "Shelf-pin start and end clearances must leave material beyond the hole radius",
         ));
     }
-    let setback = mm(&definition.shelves.setback)?;
     if diameter <= 0. || front < diameter / 2. + MIN_WALL_MM || rear < diameter / 2. + MIN_WALL_MM {
         return Err(invalid(
             "Shelf-pin rows must leave material inside both shelf edges; increase row insets or reduce pin diameter",
@@ -199,7 +198,17 @@ pub(super) fn pin_definition(
         .iter()
         .filter(|s| matches!(s.support, ShelfSupport::System32 { .. }))
     {
-        let depth = mm(&shelf.depth)?;
+        let panel = resolved
+            .panels
+            .iter()
+            .find(|p| p.role == (PanelRole::Shelf { index: shelf.key }))
+            .ok_or_else(|| invalid("Missing adjustable shelf panel"))?
+            .panel;
+        // Project the generated front edge onto the side's local depth axis.
+        let setback: f64 = (0..3)
+            .map(|i| (panel.origin[i] - side.origin[i]) * side.u[i])
+            .sum();
+        let depth = panel.width_mm;
         if depth - front - rear < diameter + MIN_WALL_MM {
             return Err(invalid(format!(
                 "Shelf {} is too shallow for two distinct support rows",

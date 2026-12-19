@@ -22,6 +22,9 @@ pub struct ShelfArgs {
     pub underside: Option<Quantity>,
     /// Finished front-to-back depth, without silently trimming it at the back.
     pub depth: Quantity,
+    /// Distance from the inside back to the rear edge. New shelves default to zero.
+    #[serde(default)]
+    pub rear_setback: Option<Quantity>,
     /// Omit to inherit the default shelf stock.
     #[serde(default)]
     pub stock: Option<String>,
@@ -123,6 +126,12 @@ impl CabinetArgs {
                     key: s.key,
                     underside,
                     depth: q(&s.depth, d, e)?,
+                    rear_setback: match &s.rear_setback {
+                        Some(gap) => Some(q(gap, d, e)?),
+                        None => previous
+                            .and_then(|c| c.shelf(s.key))
+                            .map_or_else(|| Some(length(0.)), |old| old.rear_setback.clone()),
+                    },
                     stock: s.stock.as_deref().map(id).transpose()?,
                     support: match s.support {
                         SupportArgs::Fixed => model::ShelfSupport::Fixed,

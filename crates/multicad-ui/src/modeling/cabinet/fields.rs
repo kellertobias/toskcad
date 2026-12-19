@@ -15,11 +15,66 @@ use multicad_core::{
 struct ShelfFields {
     key: u32,
     underside: DimensionField,
+    rear_setback: Option<DimensionField>,
     depth: DimensionField,
     stock: Option<EntityId>,
     adjustable: bool,
     level: u32,
 }
+impl ShelfFields {
+    fn show_depth(
+        &mut self,
+        ui: &mut egui::Ui,
+        link: &mut DiagramLink,
+        d: &Document,
+        parameters: Option<&EvaluatedParameters>,
+        available_depth: Option<f64>,
+        front_min: Option<f64>,
+    ) -> bool {
+        // Preserve the actual rear gap on the first depth edit of an older row.
+        let mm = |f: &DimensionField| value(f, d, parameters?).ok();
+        let legacy_gap = available_depth
+            .zip(mm(&self.depth))
+            .map(|(a, b)| (a - b).max(0.));
+        let mut initial = field(legacy_gap.unwrap_or_default(), "mm");
+        let depth_changed = link.field(
+            ui,
+            super::visual::shelf_keys(self.key).1,
+            &mut self.depth,
+            "depth",
+            "Shelf depth",
+            "Shortening the shelf moves the front edge back. The rear stays in place.",
+        );
+        let gap = self.rear_setback.as_mut().unwrap_or(&mut initial);
+        let gap_changed = gap.show(
+            ui,
+            crate::localization::text("Rear setback"),
+            crate::localization::text(
+                "Gap to the inside back. Increasing it moves the shelf forward.",
+            ),
+        );
+        if let (Some(a), Some(min), Some(depth), Some(rear)) =
+            (available_depth, front_min, mm(&self.depth), mm(gap))
+        {
+            let front = a + min - depth - rear;
+            if rear < 0. || front < min - 1e-6 || depth <= 0. {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("Depth and rear setback must fit within {a:.2} mm."),
+                );
+            } else {
+                ui.small(format!("Front gap {front:.2} mm · rear gap {rear:.2} mm"));
+            }
+        }
+        if depth_changed || gap_changed {
+            self.rear_setback.get_or_insert(initial);
+            return true;
+        }
+
+        false
+    }
+}
+
 #[derive(Clone, Debug)]
 struct PinFields {
     diameter: DimensionField,
@@ -116,6 +171,7 @@ impl CabinetFields {
                 key: 0,
                 underside: field(360., "mm"),
                 depth: field(500., "mm"),
+                rear_setback: Some(field(0., "mm")),
                 stock: None,
                 adjustable: false,
                 level: 0,
@@ -139,6 +195,7 @@ impl CabinetFields {
                     key: s.key,
                     underside: of(&s.underside, "mm")?,
                     depth: of(&s.depth, "mm")?,
+                    rear_setback: s.rear_setback.as_ref().map(|g| of(g, "mm")).transpose()?,
                     stock: s.stock,
                     adjustable: matches!(s.support, ShelfSupport::System32 { .. }),
                     level: match s.support {
@@ -172,6 +229,7 @@ impl CabinetFields {
                         key: s.key,
                         underside: s.underside.resolve(d)?,
                         depth: s.depth.resolve(d)?,
+                        rear_setback: s.rear_setback.as_ref().map(|g| g.resolve(d)).transpose()?,
                         stock: s.stock,
                         support: if s.adjustable {
                             ShelfSupport::System32 { level: s.level }
@@ -259,6 +317,7 @@ impl CabinetFields {
                     value_of(&s.underside)
                 },
                 depth: value_of(&s.depth),
+                rear_setback: s.rear_setback.as_ref().and_then(value_of),
                 adjustable: s.adjustable,
             })
             .collect()
@@ -284,6 +343,7 @@ impl CabinetFields {
         body_t: Option<f64>,
         height: Option<f64>,
         available_depth: Option<f64>,
+        front_min: Option<f64>,
         link: &mut DiagramLink,
     ) -> bool {
         let mut changed = false;
@@ -392,13 +452,13 @@ impl CabinetFields {
                                 "Local floor datum to this shelf underside",
                             );
                         }
-                        changed |= link.field(
+                        changed |= shelf.show_depth(
                             ui,
-                            super::visual::shelf_keys(shelf.key).1,
-                            &mut shelf.depth,
-                            "depth",
-                            "Shelf depth",
-                            "Finished front-to-back dimension; never shortened silently",
+                            link,
+                            d,
+                            parameters.as_ref(),
+                            available_depth,
+                            front_min,
                         );
                         ui.label(crate::localization::text("Shelf material / stock"));
                         controls::inspector_combo(ui, "shelf-stock")
@@ -460,6 +520,7 @@ impl CabinetFields {
                 .expect("free shelf slot");
             self.shelves.push(ShelfFields {
                 key,
+                rear_setback: Some(field(0., "mm")),
                 underside: field(new_position.expect("enabled valid gap"), "mm"),
                 depth: field(
                     available_depth.expect("enabled valid depth").min(500.),

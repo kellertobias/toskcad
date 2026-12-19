@@ -1198,7 +1198,7 @@ impl CabinetPanel {
                     &mut self.setback,
                     "cabinet-setback",
                     "Shelf setback",
-                    "From the cabinet front to the shelf front",
+                    "Minimum gap at the front. Legacy front-aligned shelves start exactly here.",
                 );
                 changed |= link.field(
                     ui,
@@ -1242,6 +1242,7 @@ impl CabinetPanel {
                 body_t,
                 height,
                 available_depth,
+                numeric(&self.setback),
                 &mut link,
             );
         }
@@ -2414,6 +2415,7 @@ pub(in crate::modeling) mod tests {
             key: 3,
             underside: length(0.),
             depth: length(350.),
+            rear_setback: Some(length(0.)),
             stock: Some(thin),
             support: model::ShelfSupport::System32 { level: 3 },
         });

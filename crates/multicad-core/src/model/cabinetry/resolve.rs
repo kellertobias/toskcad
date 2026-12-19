@@ -410,6 +410,7 @@ pub fn resolve_carcass(
         }
     }
     let interior = h - 2. * t;
+    let mut shelf_spans = Vec::with_capacity(count);
     let bottoms: Vec<f64> = if let Some(cabinet) = &carcass.cabinet {
         read_panel_stock(document, cabinet.shelf_stock)?;
         let mut intervals = vec![];
@@ -426,9 +427,23 @@ pub fn resolve_carcass(
                     shelf.key + 1
                 )));
             }
-            if depth <= EPS || setback + depth > rear + EPS {
+            let end = if let Some(gap) = &shelf.rear_setback {
+                let gap = mm(gap, p)?;
+                if gap < 0. {
+                    return Err(invalid(format!(
+                        "Shelf {} rear setback cannot be negative",
+                        shelf.key + 1
+                    )));
+                }
+                rear - gap
+            } else {
+                // Older files store a front reference, including parameter-driven depths.
+                setback + depth
+            };
+            shelf_spans.push((end - depth, end));
+            if depth <= EPS || end > rear + EPS || end - depth < setback - EPS {
                 return Err(invalid(format!(
-                    "Shelf {} requested depth {depth} mm does not fit before the back; change its depth or the back configuration",
+                    "Shelf {} requested depth {depth} mm does not fit between the minimum front setback and the back. Reduce depth or rear setback",
                     shelf.key + 1
                 )));
             }
@@ -502,7 +517,7 @@ pub fn resolve_carcass(
         }
     };
     for (i, z) in bottoms.into_iter().enumerate() {
-        let (key, thickness, end, gap) = if let Some(cabinet) = &carcass.cabinet {
+        let (key, thickness, (start, end), gap) = if let Some(cabinet) = &carcass.cabinet {
             let shelf = &cabinet.shelves[i];
             (
                 shelf.key,
@@ -510,7 +525,7 @@ pub fn resolve_carcass(
                     document,
                     shelf.stock.unwrap_or(cabinet.shelf_stock),
                 )?),
-                setback + mm(&shelf.depth, p)?,
+                shelf_spans[i],
                 if shelf.support == ShelfSupport::Fixed {
                     0.
                 } else {
@@ -518,11 +533,11 @@ pub fn resolve_carcass(
                 },
             )
         } else {
-            (i as u32, t, rear, clearance)
+            (i as u32, t, (setback, rear), clearance)
         };
         boxes.push((
             PanelRole::Shelf { index: key },
-            [t + gap, setback, z],
+            [t + gap, start, z],
             [w - t - gap, end, z + thickness],
         ));
     }
