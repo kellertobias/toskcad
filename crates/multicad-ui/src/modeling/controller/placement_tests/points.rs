@@ -120,6 +120,7 @@ fn moving_part_snap_points_follow_the_staged_pose_and_targets_exclude_moving_geo
     let moving = moving_instances(f.session.document(), &scene, &selected);
     assert_eq!(moving, selected);
     let sources = snap_points(
+        &f.session,
         &scene,
         |id| moving.contains(&id),
         |p| [p[0] + 1., p[1], p[2]],
@@ -135,7 +136,7 @@ fn moving_part_snap_points_follow_the_staged_pose_and_targets_exclude_moving_geo
         );
     }
     assert!(sources.iter().any(|p| p.label == "Edge midpoint"));
-    let targets = snap_points(&scene, |id| !moving.contains(&id), |p| p);
+    let targets = snap_points(&f.session, &scene, |id| !moving.contains(&id), |p| p);
     assert!(!targets.is_empty());
     assert!(targets.iter().all(|p| p.owner == Some(f.other.body)));
 }

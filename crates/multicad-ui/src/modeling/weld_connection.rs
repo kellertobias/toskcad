@@ -12,7 +12,7 @@ use multicad_core::{
     constraint_sketch::Dimension,
     document::{Document, EntityId},
     materials::{ProfileShape, StockKind},
-    model::{self, ConnectionDefinition, ConnectionKind, MemberPath, ResolvedMember, length},
+    model::{self, ConnectionDefinition, ConnectionKind, ResolvedMember, length},
 };
 
 const STYLES: [(ConnectionKind, &str); 6] = [
@@ -56,15 +56,7 @@ fn resolved_member(session: &Session, part: EntityId) -> Result<Option<ResolvedM
     ) {
         return Err("Slotted aluminum profiles use Connect profiles.".into());
     }
-    let path = match &member.path {
-        MemberPath::Points { .. } => model::point_path(&member.path, parameters),
-        MemberPath::FrameMember { frame, member } => {
-            model::frame_member_path(document, parameters, *frame, *member).map(Some)
-        }
-        // The native preview solves legacy sketch-driven paths.
-        MemberPath::SketchLine { .. } => Ok(None),
-    }
-    .map_err(|error| error.to_string())?;
+    let path = super::placement::points::member_path(document, parameters, &member.path)?;
     path.map(|path| {
         let pose = model::panel_pose_after(document, parameters, part, feature)?;
         model::resolve_member(document, parameters, &member, path).map(|m| m.transformed(pose))

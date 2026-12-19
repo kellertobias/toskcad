@@ -376,8 +376,14 @@ impl WeldmentPanel {
         &self,
         document: &Document,
         parameters: &multicad_core::parameters::EvaluatedParameters,
-    ) -> Result<Pose, String> {
+    ) -> Result<(Pose, model::RigidPose), String> {
         let path = self.points_path(document)?;
+        let placement = self
+            .existing
+            .map(|feature| model::panel_pose_after(document, parameters, self.body, feature))
+            .transpose()
+            .map_err(|error| error.to_string())?
+            .unwrap_or_default();
         let segment = model::point_path(&path, parameters)
             .map_err(|error| error.to_string())?
             .expect("point-pair path");
@@ -385,13 +391,22 @@ impl WeldmentPanel {
             .rotation
             .resolve(document)?
             .value_in(multicad_core::parameters::Unit::Degree, Some(parameters))?;
-        Ok(Pose {
+        let local = Pose {
             points: [segment.start, segment.end],
             roll_deg,
             reference: None,
-        })
+        };
+        Ok((local.placed(placement), placement))
     }
-    fn apply_placement(&mut self, before: Pose, after: Pose) {
+    fn apply_placement(&mut self, before: Pose, after: Pose, placement: model::RigidPose) {
+        // Keep the existing transform feature and untouched parameter links.
+        // Endpoint edits change direction, but do not turn the stock around its path.
+        let Ok(inverse) = placement.inverse() else {
+            return;
+        };
+        let turned = self.placement.selection().endpoint().is_none();
+        let before = before.placed(inverse);
+        let after = after.placed(inverse);
         for (fields, (from, to)) in [&mut self.start, &mut self.end]
             .into_iter()
             .zip(before.points.into_iter().zip(after.points))
@@ -402,7 +417,7 @@ impl WeldmentPanel {
                 }
             }
         }
-        if before.roll_deg != after.roll_deg {
+        if turned && (before.roll_deg - after.roll_deg).abs() > 1e-8 {
             self.rotation.set_exact_literal(after.roll_deg, "deg");
         }
     }
@@ -421,7 +436,7 @@ impl WeldmentPanel {
         if !self.placement_active() {
             return None;
         }
-        let pose = self
+        let (pose, _) = self
             .placement_pose(session.document(), session.parameters())
             .ok()?;
         self.placement.take_fit(pose, camera, rect)
@@ -438,7 +453,7 @@ impl WeldmentPanel {
         };
         let document = session.document();
         let parameters = session.parameters();
-        let Ok(pose) = self.placement_pose(document, parameters) else {
+        let Ok((pose, placement)) = self.placement_pose(document, parameters) else {
             return (false, false);
         };
         if let Ok(path) = self.points_path(document)
@@ -446,6 +461,7 @@ impl WeldmentPanel {
             && let Ok(Some(segment)) = model::point_path(&member.path, parameters)
             && let Ok(resolved) = model::resolve_member(document, parameters, &member, segment)
         {
+            let resolved = resolved.transformed(placement);
             let start = resolved.start_offset_mm();
             super::member_placement::paint_section(
                 ui,
@@ -460,11 +476,11 @@ impl WeldmentPanel {
         };
         match self
             .placement
-            .viewport(ui, input, parameters, pose, references)
+            .viewport(ui, input, session, pose, references)
         {
             Ok(edit) => {
                 if let Some(after) = edit.pose {
-                    self.apply_placement(pose, after);
+                    self.apply_placement(pose, after, placement);
                     self.stamp.changed();
                     self.error = None;
                     return (true, edit.owned);
@@ -613,15 +629,19 @@ impl WeldmentPanel {
         if create {
             return Some(ModelEvent::CreateStock(kind));
         }
-        if let Ok(parameters) = multicad_core::parameters::evaluate(document)
-            && self.path_kind == PathKind::Points
-            && let Ok(pose) = self.placement_pose(document, &parameters)
-            && let Some(after) = self.placement.show(ui, pose, false)
+        let mut world_fields = false;
+        if self.path_kind == PathKind::Points
+            && let Ok(parameters) = multicad_core::parameters::evaluate(document)
+            && let Ok((pose, placement)) = self.placement_pose(document, &parameters)
         {
-            self.apply_placement(pose, after);
-            changed = true;
+            world_fields = placement != model::RigidPose::default();
+            if let Some(after) = self.placement.show(ui, pose, world_fields) {
+                self.apply_placement(pose, after, placement);
+                changed = true;
+            }
         }
-        if self.path_kind == PathKind::Points && self.placement.use_point_fields() {
+        if !world_fields && self.path_kind == PathKind::Points && self.placement.use_point_fields()
+        {
             changed |= self.show_points(ui);
         }
         self.paint_diagram(ui, document);

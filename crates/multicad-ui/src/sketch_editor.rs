@@ -1554,6 +1554,10 @@ impl SketchEditor {
         &self.tree_selection
     }
     #[cfg(test)]
+    pub(crate) fn set_geometry_snap_for_tests(&mut self, enabled: bool) {
+        self.geometry_snap = enabled;
+    }
+    #[cfg(test)]
     pub(crate) fn set_tree_selection_for_tests(
         &mut self,
         selection: std::collections::BTreeSet<EntityId>,
@@ -6941,6 +6945,8 @@ impl SketchEditor {
                                     || response.dragged_by(egui::PointerButton::Primary)),
                             snap: crate::modeling::TransformSnap::grid(self.spacing),
                         },
+                        self.geometry_snap,
+                        self.modeling_section(),
                     ),
                     Err(error) => {
                         if !scaling

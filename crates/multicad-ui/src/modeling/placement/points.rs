@@ -5,7 +5,7 @@ use super::super::gizmo::math::{Point, Values, sub, translated};
 use crate::{camera::Camera, egui, viewport::Scene};
 use multicad_core::{
     document::{Document, EntityData, EntityId},
-    model::NumericTransform,
+    model::{self, NumericTransform},
     parameters::EvaluatedParameters,
 };
 use std::collections::BTreeSet;
@@ -31,7 +31,7 @@ pub(crate) struct PointAlignment {
     pub target_label: &'static str,
 }
 
-/// One supported snap point: a topology vertex or straight-edge midpoint.
+/// A topology vertex, straight-edge midpoint, or design path endpoint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SnapPoint {
     /// Instance owning the point; `None` for the world origin.
@@ -64,9 +64,67 @@ pub(crate) fn moving_instances(
         .collect()
 }
 
+pub(in crate::modeling) fn member_path(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    path: &model::MemberPath,
+) -> Result<Option<model::PathSegment>, String> {
+    match path {
+        model::MemberPath::FrameMember { frame, member } => {
+            model::frame_member_path(document, parameters, *frame, *member).map(Some)
+        }
+        // Sketch-driven members need the native sketch solve.
+        _ => model::point_path(path, parameters),
+    }
+    .map_err(|error| error.to_string())
+}
+
+pub(in crate::modeling) const MEMBER_END: &str = "Member endpoint";
+
+/// Path handles are distinct from the corners and midpoints of the end face.
+/// Project the actual design path, even on a hollow or off-centre profile.
+pub(in crate::modeling) fn member_points(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    scene: &Scene,
+    owner: impl Fn(EntityId) -> bool,
+    shown: impl Fn(Point) -> Point,
+) -> Vec<SnapPoint> {
+    let mut points = Vec::new();
+    for instance in scene.instances().iter().filter(|i| owner(i.id)) {
+        let part = match document.get(instance.id).map(|e| &e.data) {
+            Some(EntityData::Instance { component, .. }) => *component,
+            _ => instance.id,
+        };
+        let Some(feature) = model::member_feature(document, part) else {
+            continue;
+        };
+        let Ok(member) = model::read_member(document, feature) else {
+            continue;
+        };
+        let Ok(Some(path)) = member_path(document, parameters, &member.path) else {
+            continue;
+        };
+        let Ok(pose) = model::panel_pose_after(document, parameters, part, feature) else {
+            continue;
+        };
+        for end in [path.start, path.end] {
+            let canonical = instance.transform.point(pose.point(end));
+            points.push(SnapPoint {
+                owner: Some(instance.id),
+                canonical,
+                shown: shown(canonical),
+                label: MEMBER_END,
+            });
+        }
+    }
+    points
+}
+
 /// Supported snap points of the scene instances accepted by `owner`. `shown`
 /// maps a pre-placement world point to its displayed position.
 pub(crate) fn snap_points(
+    session: &multicad_core::commands::Session,
     scene: &Scene,
     owner: impl Fn(EntityId) -> bool,
     shown: impl Fn(Point) -> Point,
@@ -97,6 +155,13 @@ pub(crate) fn snap_points(
             }
         }
     }
+    points.extend(member_points(
+        session.document(),
+        session.parameters(),
+        scene,
+        owner,
+        shown,
+    ));
     points
 }
 
@@ -121,9 +186,12 @@ pub(crate) fn nearest(
                 .then_some((*point, screen, distance, depth))
         })
         .min_by(|a, b| {
-            // Within one pixel, the point closest to the viewer wins.
+            // A visible face midpoint can project directly over the path handle.
+            // Prefer the handle at a tie, then the nearest depth.
             if (a.2 - b.2).abs() < 1. {
-                a.3.total_cmp(&b.3)
+                (b.0.label == MEMBER_END)
+                    .cmp(&(a.0.label == MEMBER_END))
+                    .then_with(|| a.3.total_cmp(&b.3))
             } else {
                 a.2.total_cmp(&b.2)
             }

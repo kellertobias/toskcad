@@ -1980,6 +1980,7 @@ Measurement value belongs to a different source snapshot	Der Messwert gehört zu
 Measurement witnesses disagree with its scalar distance	Die Messpunkte stimmen nicht mit dem skalaren Abstand überein.
 Measuring current B-rep…	Aktuelle B-Repräsentation wird vermessen …
 Mechanical	Mechanik
+Member endpoint	Profilendpunkt
 Member count	Anzahl der Profile
 Member edit changed its producer identity	Beim Bearbeiten des Profils hat sich die ID des erzeugenden Features geändert.
 Member order (the first runs through; each later one is cut against the earlier ones)	Profilreihenfolge (das erste Profil läuft durch, jedes weitere wird an den vorherigen abgeschnitten)

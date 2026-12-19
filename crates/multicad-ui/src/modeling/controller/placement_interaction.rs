@@ -27,13 +27,15 @@ impl ModelToolController {
             .resolve(evaluated)
             .map_err(|error| error.to_string())?;
         let moving = points::moving_instances(session.document(), scene, panel.selected());
+        let candidates = |source: bool| {
+            let owner = |id| moving.contains(&id) == source;
+            let shown = |p| if source { pose.point(p) } else { p };
+            points::snap_points(session, scene, owner, shown)
+        };
         Ok(match pick {
-            PointPick::Source => (
-                points::snap_points(scene, |id| moving.contains(&id), |p| pose.point(p)),
-                None,
-            ),
+            PointPick::Source => (candidates(true), None),
             PointPick::Target { source, label } => {
-                let mut candidates = points::snap_points(scene, |id| !moving.contains(&id), |p| p);
+                let mut candidates = candidates(false);
                 candidates.push(points::SnapPoint {
                     owner: None,
                     canonical: [0.; 3],
@@ -197,8 +199,11 @@ impl ModelToolController {
         session: &mut Session,
         resources: &ProjectResources,
         input: super::super::PlacementViewport<'_>,
+        geometry_snap: bool,
+        section: Option<SectionPlane>,
     ) -> Result<PlacementViewportResult, String> {
-        let result = self.placement_viewport_inner(ui, session, resources, input);
+        let result =
+            self.placement_viewport_inner(ui, session, resources, input, geometry_snap, section);
         if let Err(error) = &result {
             self.placement_interaction = Default::default();
             self.candidate = None;
@@ -217,6 +222,8 @@ impl ModelToolController {
         session: &mut Session,
         resources: &ProjectResources,
         input: super::super::PlacementViewport<'_>,
+        geometry_snap: bool,
+        section: Option<SectionPlane>,
     ) -> Result<PlacementViewportResult, String> {
         if !self.placement_active() {
             return Ok(PlacementViewportResult::default());
@@ -255,20 +262,20 @@ impl ModelToolController {
                 crate::localization::text("Drag a world axis to preview the reshaped part."),
             )?
         } else {
-            let panel_snap =
-                panel
-                    .edge_snap_enabled()
-                    .then_some(crate::modeling::gizmo::PanelSnap {
-                        document: session.document(),
-                        scene,
-                        selected: panel.selected(),
-                    });
-            self.placement_interaction.show_with_panel_snap(
+            let move_snap = (geometry_snap && panel.edge_snap_enabled()).then_some(
+                crate::modeling::gizmo::MoveSnap {
+                    document: session.document(),
+                    scene,
+                    moving: crate::modeling::gizmo::Moving::Selection(panel.selected()),
+                    section,
+                },
+            );
+            self.placement_interaction.show_with_move_snap(
                 ui,
                 &input,
                 &parameters,
                 evaluated,
-                panel_snap,
+                move_snap,
             )?
         };
         let Some(ModelForm::Placement(panel)) = &mut self.form else {

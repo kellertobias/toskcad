@@ -321,6 +321,50 @@ fn visible_snap(camera: Camera, rect: egui::Rect, witness: Point, correction: Po
         && screen(sub(witness, correction)).is_some_and(|raw| raw.distance(snapped) <= SNAP_PIXELS)
 }
 
+/// Nominal path ends under a rigid translation. Unlike a free point drag,
+/// a constrained handle cannot absorb any error outside the active axes.
+pub(in crate::modeling) struct MemberTargets {
+    pub moving: Vec<Point>,
+    pub stationary: Vec<Point>,
+}
+impl MemberTargets {
+    pub fn acquire(
+        &self,
+        source: RigidPose,
+        delta: Point,
+        axes: &[Point],
+        camera: Camera,
+        rect: egui::Rect,
+    ) -> Option<(Point, Point)> {
+        let mut best = None;
+        let mut score = f64::INFINITY;
+        for &origin in &self.moving {
+            let from = source.point(origin);
+            let raw = add(from, delta);
+            let Some(radius) = capture_radius(camera, rect, [raw; 2]) else {
+                continue;
+            };
+            for &target in &self.stationary {
+                let correction = sub(target, raw);
+                let error = dot(correction, correction) / radius.powi(2);
+                if error > 1. || error >= score {
+                    continue;
+                }
+                let residual = axes
+                    .iter()
+                    .fold(correction, |r, &axis| perpendicular(r, axis));
+                if dot(residual, residual) <= MODEL_LINEAR_TOLERANCE_MM.powi(2)
+                    && visible_snap(camera, rect, target, correction)
+                {
+                    score = error;
+                    best = Some((sub(target, from), target));
+                }
+            }
+        }
+        best
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

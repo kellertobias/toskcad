@@ -262,7 +262,8 @@ fn open_direct_member(h: &mut Harness, command: Command, metal_stock: Option<&st
     }
 }
 
-fn drag_member_handle(h: &mut Harness, from: egui::Pos2, to: egui::Pos2) {
+/// Return whether the snap label was visible under the pointer before release.
+fn drag_member_handle(h: &mut Harness, from: egui::Pos2, to: egui::Pos2) -> bool {
     let button = |pos, pressed| egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,
@@ -276,7 +277,12 @@ fn drag_member_handle(h: &mut Harness, from: egui::Pos2, to: egui::Pos2) {
             from + (to - from) * (step as f32 / 5.),
         )]);
     }
+    let snapped = h
+        .texts()
+        .iter()
+        .any(|label| label.contains("Member endpoint"));
     h.frame(vec![button(to, false)]);
+    snapped
 }
 
 fn select_whole_member_from_empty_viewport(h: &mut Harness) {
@@ -321,6 +327,192 @@ fn assert_member_endpoint_fields(h: &mut Harness, start: bool, expected: [f64; 3
         assert!(field_value(caption).is_none(), "unexpected {caption}");
     }
     out.drop_without_applying_deltas();
+}
+
+#[test]
+fn member_tip_snaps_to_another_path_in_plan_and_perspective_and_survives_reopen() {
+    use crate::wood_navigation::Preset;
+    let (mut reference, stock) = project_with_flat_stock();
+    let target = [172.125, 92.5, 37.25];
+    let [stationary] = joint_members(
+        &mut reference,
+        stock,
+        [("Anchor", target, [172.125, 302.5, 37.25])],
+    );
+    for perspective in [false, true] {
+        let mut h = Harness::new(reference.document().clone());
+        settle_view(&mut h);
+        if perspective {
+            open_direct_member(
+                &mut h,
+                Command::Modeling(ModelingTool::Member),
+                Some("Square tube 40×40×2 mm"),
+            );
+        } else {
+            open_direct_member(&mut h, Command::WoodPreset(Preset::Batten), None);
+        }
+        h.app.current_mut().sketch.camera = Camera {
+            yaw: if perspective { -0.5 } else { Camera::PLAN_YAW },
+            pitch: if perspective {
+                0.62
+            } else {
+                std::f32::consts::FRAC_PI_2
+            },
+            roll: 0.,
+            target: [500., 0., 0.],
+            scale: 0.55,
+            perspective,
+        };
+        h.frame(vec![]);
+        let from = screen_of(&h, [0.; 3]);
+        let to = screen_of(&h, target) + egui::vec2(-3., 2.);
+        assert!(drag_member_handle(&mut h, from, to));
+        assert_member_endpoint_fields(&mut h, true, target);
+        apply(&mut h);
+        let reopened = reopen_joint_document(h.app.current().session.document());
+        let records = cut_list(&reopened);
+        let added = records.iter().find(|r| r.part != stationary).unwrap();
+        for (axis, coordinate) in target.into_iter().enumerate() {
+            near(added.path_start[axis], coordinate);
+        }
+    }
+}
+
+#[test]
+fn member_tip_move_respects_toggle_misses_and_locked_axes() {
+    for (enabled, raw, z, snaps) in [
+        (true, 98., 0., true),
+        (false, 98., 0., false),
+        (true, 70., 0., false),
+        (true, 98., 1., false),
+    ] {
+        let (mut reference, stock) = project_with_flat_stock();
+        let target = [102.125, 0., z];
+        let [moving, _] = joint_members(
+            &mut reference,
+            stock,
+            [
+                ("Moving rail", [0.; 3], [400., 0., 0.]),
+                ("Anchor", target, [102.125, 232., z]),
+            ],
+        );
+        let mut h = Harness::new(reference.document().clone());
+        settle_view(&mut h);
+        h.click_label("Moving rail");
+        h.app
+            .invoke(Command::Modeling(ModelingTool::Move), &[], Channel::Ui)
+            .unwrap();
+        h.app
+            .current_mut()
+            .sketch
+            .set_geometry_snap_for_tests(enabled);
+        h.app.current_mut().sketch.camera = Camera {
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            roll: 0.,
+            target: [250., 0., 0.],
+            scale: 0.9,
+            perspective: false,
+        };
+        h.frame(vec![]);
+        let out = h.render(vec![]);
+        let from = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::LineSegment { points, stroke }
+                    if stroke.color == egui::Color32::from_rgb(194, 55, 61)
+                        && points[0].distance(points[1]) > 25. =>
+                {
+                    Some(points[0].lerp(points[1], 0.9))
+                }
+                _ => None,
+            })
+            .expect("Move X arrow");
+        out.drop_without_applying_deltas();
+        let motion = screen_of(&h, [raw, 0., 0.]) - screen_of(&h, [0.; 3]);
+        assert_eq!(drag_member_handle(&mut h, from, from + motion), snaps);
+        apply(&mut h);
+        let reopened = reopen_joint_document(h.app.current().session.document());
+        let rail = cut_list(&reopened)
+            .into_iter()
+            .find(|r| r.part == moving)
+            .unwrap();
+        assert_eq!(
+            (rail.path_start[0] - target[0]).abs() < 1e-7,
+            snaps,
+            "raw {raw}, enabled {enabled}, z {z}, start {:?}",
+            rail.path_start
+        );
+        near(rail.path_start[2], 0.);
+        near(rail.length_mm, 400.);
+    }
+}
+
+#[test]
+fn member_tip_edited_after_rotate_uses_displayed_handles_and_preserves_placement() {
+    let (mut reference, stock) = project_with_flat_stock();
+    let target = [230., 137.25, 16.];
+    let [moving, _] = joint_members(
+        &mut reference,
+        stock,
+        [
+            ("Moving rail", [0.; 3], [400., 0., 0.]),
+            ("Anchor", target, [540., 137.25, 16.]),
+        ],
+    );
+    let feature = model::member_feature(reference.document(), moving).unwrap();
+    let request = model::TransformRequest::new(
+        model::BodyInput {
+            body: moving,
+            producer: feature,
+        },
+        model::NumericTransform {
+            translation: [230., -100., 16.].map(model::length),
+            angle: Dimension::Literal {
+                value: 90.,
+                unit: "deg".into(),
+            },
+            ..Default::default()
+        },
+    );
+    let prepared = model::prepare_transform(
+        &reference,
+        reference.revision(),
+        Actor::local(Channel::Ui),
+        &request,
+    )
+    .unwrap();
+    reference.commit(prepared.prepared).unwrap();
+    let mut h = Harness::new(reference.document().clone());
+    settle_view(&mut h);
+    let p = h.app.current_mut();
+    p.sketch
+        .begin_feature_edit(&p.session, &p.resources, &p.scene, feature, Channel::Ui)
+        .unwrap();
+    p.sketch.camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        roll: 0.,
+        target: [300., 100., 0.],
+        scale: 0.9,
+        perspective: false,
+    };
+    h.frame(vec![]);
+    let from = screen_of(&h, [230., -100., 16.]);
+    let to = screen_of(&h, target) + egui::vec2(-2., 1.);
+    assert!(drag_member_handle(&mut h, from, to));
+    apply(&mut h);
+    let reopened = reopen_joint_document(h.app.current().session.document());
+    let rail = cut_list(&reopened)
+        .into_iter()
+        .find(|r| r.part == moving)
+        .unwrap();
+    for (a, b) in rail.path_start.into_iter().zip(target) {
+        near(a, b)
+    }
+    near(rail.length_mm, 300. - target[1]);
+    assert_eq!(model::panel_placements(&reopened, moving).len(), 1);
 }
 
 #[test]

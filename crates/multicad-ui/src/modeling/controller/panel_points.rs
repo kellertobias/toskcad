@@ -27,7 +27,8 @@ impl ModelToolController {
                     scene,
                     &BTreeSet::from([form.body()]),
                 );
-                let mut candidates = points::snap_points(scene, |id| !own.contains(&id), |p| p);
+                let mut candidates =
+                    points::snap_points(session, scene, |id| !own.contains(&id), |p| p);
                 candidates.push(points::SnapPoint {
                     owner: None,
                     canonical: [0.; 3],

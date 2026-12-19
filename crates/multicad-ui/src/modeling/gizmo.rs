@@ -3,7 +3,10 @@
 use multicad_precision::PortableMath as _;
 mod exact_entry;
 pub(crate) mod math;
-use super::placement::edge_snap::{EdgeSnap, EdgeSnapTargets};
+use super::placement::{
+    edge_snap::{EdgeSnap, EdgeSnapTargets, MemberTargets},
+    points,
+};
 use crate::{camera::Camera, egui, viewport::Scene};
 use egui::{Color32, Pos2, Rect, Stroke};
 pub(crate) use exact_entry::exact_gizmo_entry_open;
@@ -83,10 +86,47 @@ pub struct PlacementViewport<'a> {
     pub snap: TransformSnap,
 }
 
-pub(super) struct PanelSnap<'a> {
+pub(super) enum Moving<'a> {
+    Selection(&'a BTreeSet<EntityId>),
+    Draft {
+        points: &'a [Point],
+        excluded: Option<EntityId>,
+    },
+}
+pub(super) struct MoveSnap<'a> {
     pub document: &'a Document,
     pub scene: &'a Scene,
-    pub selected: &'a BTreeSet<EntityId>,
+    pub moving: Moving<'a>,
+    pub section: Option<crate::viewport::SectionPlane>,
+}
+impl MoveSnap<'_> {
+    fn member_targets(&self, parameters: &EvaluatedParameters) -> MemberTargets {
+        let selected = match self.moving {
+            Moving::Selection(ids) => ids,
+            Moving::Draft { excluded, .. } => &excluded.into_iter().collect(),
+        };
+        let excluded = points::moving_instances(self.document, self.scene, selected);
+        let mut moving = match self.moving {
+            Moving::Selection(_) => Vec::new(),
+            Moving::Draft { points, .. } => points.to_vec(),
+        };
+        let mut stationary = Vec::new();
+        for end in points::member_points(self.document, parameters, self.scene, |_| true, |p| p) {
+            let Some(owner) = end.owner else { continue };
+            if self
+                .section
+                .is_some_and(|plane| !plane.contains(end.canonical))
+            {
+                continue;
+            }
+            if matches!(self.moving, Moving::Selection(_)) && selected.contains(&owner) {
+                moving.push(end.canonical);
+            } else if !excluded.contains(&owner) {
+                stationary.push(end.canonical);
+            }
+        }
+        MemberTargets { moving, stationary }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Handle {
@@ -270,6 +310,8 @@ struct Drag {
     free: bool,
     readout: Option<String>,
     /// Gather visible native edges at most once per captured gesture.
+    member_targets: Option<MemberTargets>,
+    snapped_end: Option<Point>,
     edge_targets: Option<Option<EdgeSnapTargets>>,
     edge_snap: Option<EdgeSnap>,
 }
@@ -320,6 +362,8 @@ impl Drag {
             snap: input.snap,
             free: false,
             readout: None,
+            member_targets: None,
+            snapped_end: None,
             edge_targets: None,
             edge_snap: None,
         })
@@ -328,11 +372,11 @@ impl Drag {
         &mut self,
         pointer: Pos2,
         parameters: &EvaluatedParameters,
-        panel_snap: Option<&PanelSnap<'_>>,
+        move_snap: Option<&MoveSnap<'_>>,
     ) -> Result<Option<NumericTransform>, String> {
         // A click on a plane handle starts capture without moving the Part.
         // Edge alignment needs the same deliberate motion as an axis drag.
-        let panel_snap = panel_snap.filter(|_| {
+        let move_snap = move_snap.filter(|_| {
             self.changed || pointer.distance_sq(self.start_pointer) > DRAG_THRESHOLD.powi(2)
         });
         let ray = self
@@ -351,7 +395,7 @@ impl Drag {
                     mul(axis, snap_step(raw, self.grid())),
                     &[axis],
                     parameters,
-                    panel_snap,
+                    move_snap,
                 )?;
                 self.readout = Some(format!(
                     "{} {} · {}",
@@ -372,7 +416,7 @@ impl Drag {
                     snap_planar(displacement, a_axis, b_axis, self.grid()),
                     &[a_axis, b_axis],
                     parameters,
-                    panel_snap,
+                    move_snap,
                 )?;
                 self.readout = Some(format!(
                     "{} {}, {} {} · {}",
@@ -438,20 +482,31 @@ impl Drag {
         grid_delta: Point,
         axes: &[Point],
         parameters: &EvaluatedParameters,
-        panel_snap: Option<&PanelSnap<'_>>,
+        move_snap: Option<&MoveSnap<'_>>,
     ) -> Result<Point, String> {
         self.edge_snap = None;
+        self.snapped_end = None;
         if !self.free
-            && let Some(input) = panel_snap
-            && let Some(targets) = self.edge_targets.get_or_insert_with(|| {
-                EdgeSnapTargets::new(input.document, input.scene, input.selected)
-            })
+            && let Some(input) = move_snap
         {
             let source = self
                 .source
                 .resolve(parameters)
                 .map_err(|error| error.to_string())?;
-            self.edge_snap = targets.acquire(source, raw, axes, self.camera, self.rect);
+            let ends = self
+                .member_targets
+                .get_or_insert_with(|| input.member_targets(parameters));
+            if let Some((delta, target)) = ends.acquire(source, raw, axes, self.camera, self.rect) {
+                self.snapped_end = Some(target);
+                return Ok(delta);
+            }
+            if let Moving::Selection(selected) = input.moving
+                && let Some(targets) = self.edge_targets.get_or_insert_with(|| {
+                    EdgeSnapTargets::new(input.document, input.scene, selected)
+                })
+            {
+                self.edge_snap = targets.acquire(source, raw, axes, self.camera, self.rect);
+            }
         }
         Ok(self
             .edge_snap
@@ -463,6 +518,9 @@ impl Drag {
         (!self.free).then_some(self.snap.grid_mm).flatten()
     }
     fn move_snap_label(&self) -> String {
+        if self.snapped_end.is_some() {
+            return crate::localization::text(points::MEMBER_END).into();
+        }
         if self.edge_snap.is_some() {
             return crate::localization::text("edge snap · Shift for free").into();
         }
@@ -485,10 +543,10 @@ struct HandlePress {
     basis: GizmoBasis,
     snap: TransformSnap,
 }
-struct HandleOptions<'a> {
-    help: &'a str,
-    axes_only: bool,
-    panel_snap: Option<PanelSnap<'a>>,
+pub(super) struct HandleOptions<'a> {
+    pub help: &'a str,
+    pub axes_only: bool,
+    pub move_snap: Option<MoveSnap<'a>>,
 }
 
 #[derive(Default)]
@@ -527,13 +585,13 @@ impl Interaction {
         self.staged_edge_snap = None;
     }
 
-    pub(super) fn show_with_panel_snap(
+    pub(super) fn show_with_move_snap(
         &mut self,
         ui: &mut egui::Ui,
         input: &PlacementViewport<'_>,
         source: &NumericTransform,
         parameters: &EvaluatedParameters,
-        panel_snap: Option<PanelSnap<'_>>,
+        move_snap: Option<MoveSnap<'_>>,
     ) -> Result<Gesture, String> {
         self.show_handles(
             ui,
@@ -543,7 +601,7 @@ impl Interaction {
             HandleOptions {
                 help: Self::MOVE_HELP,
                 axes_only: false,
-                panel_snap,
+                move_snap,
             },
         )
     }
@@ -574,7 +632,7 @@ impl Interaction {
             HandleOptions {
                 help,
                 axes_only: false,
-                panel_snap: None,
+                move_snap: None,
             },
         )
     }
@@ -595,12 +653,12 @@ impl Interaction {
             HandleOptions {
                 help,
                 axes_only: true,
-                panel_snap: None,
+                move_snap: None,
             },
         )
     }
 
-    fn show_handles(
+    pub(super) fn show_handles(
         &mut self,
         ui: &mut egui::Ui,
         input: &PlacementViewport<'_>,
@@ -611,10 +669,10 @@ impl Interaction {
         let HandleOptions {
             help,
             axes_only,
-            panel_snap,
+            move_snap,
         } = options;
         input.basis.validate()?;
-        if panel_snap.is_none()
+        if move_snap.is_none()
             || self
                 .staged_edge_snap
                 .as_ref()
@@ -874,7 +932,7 @@ impl Interaction {
             };
             for point in points {
                 if let Some(next) =
-                    drag.update(point, parameters, panel_snap.as_ref().filter(|_| !alt))?
+                    drag.update(point, parameters, move_snap.as_ref().filter(|_| !alt))?
                 {
                     changed = Some(next);
                 }
@@ -895,6 +953,15 @@ impl Interaction {
         let pointer_drag = self.drag.is_some();
         let owned = pointer_drag || had_press;
         let released = owned && released;
+        if let Some(target) = self.drag.as_ref().and_then(|drag| drag.snapped_end)
+            && let Some(screen) = projected(input.camera, input.rect, target)
+        {
+            painter.circle_stroke(
+                screen,
+                6.,
+                Stroke::new(2., crate::viewport::REFERENCE_COLOR),
+            );
+        }
         let edge = self.drag.as_ref().and_then(|drag| drag.edge_snap.as_ref());
         if let Some(snap) = edge.or_else(|| self.staged_edge_snap.as_ref().map(|(_, snap)| snap)) {
             paint_aligned_edges(&painter, input.camera, input.rect, snap);

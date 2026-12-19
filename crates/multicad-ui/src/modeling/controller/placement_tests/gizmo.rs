@@ -106,6 +106,8 @@ impl Harness {
                             start_allowed: self.start_allowed,
                             snap: self.snap,
                         },
+                        true,
+                        None,
                     ));
                 },
             )
@@ -753,6 +755,8 @@ fn top_view_host_drag(basis: GizmoBasis, coalesced: bool) {
                         start_allowed: hovered || dragged,
                         snap: TransformSnap::OFF,
                     },
+                    true,
+                    None,
                 ));
             },
         )

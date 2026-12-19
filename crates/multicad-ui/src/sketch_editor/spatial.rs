@@ -346,7 +346,7 @@ impl SketchEditor {
         }
         let snap = if self.geometry_snap && !response.ctx.input(|i| i.modifiers.shift) {
             let mut candidates = scene
-                .map(|s| snap_points(s, |_| true, |p| p))
+                .map(|s| snap_points(session, s, |_| true, |p| p))
                 .unwrap_or_default();
             candidates.extend(self.visible_solved_sketch_snap(session, rect, Some(pointer)));
             for e in session.document().entities().filter(|e| {

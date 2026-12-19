@@ -522,7 +522,7 @@ impl FramePanel {
         };
         match self
             .placement
-            .viewport(ui, input, session.parameters(), pose, references)
+            .viewport(ui, input, session, pose, references)
         {
             Ok(edit) => {
                 if let Some(after) = edit.pose {

@@ -11,7 +11,6 @@ use multicad_core::{
     parameters::EvaluatedParameters,
 };
 use multicad_precision::PortableMath as _;
-use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Pose {
@@ -82,6 +81,12 @@ impl Pose {
         let rigid = transform
             .resolve(parameters)
             .map_err(|error| error.to_string())?;
+        Ok(self.placed(rigid))
+    }
+    pub(super) fn placed(self, rigid: model::RigidPose) -> Self {
+        if rigid == model::RigidPose::default() {
+            return self;
+        }
         let mut next = Self {
             points: self.points.map(|point| rigid.point(point)),
             ..self
@@ -100,7 +105,7 @@ impl Pose {
         if delta.abs() > 1e-8 {
             next.roll_deg = self.roll_deg + delta;
         }
-        Ok(next)
+        next
     }
     fn valid(self) -> bool {
         self.points
@@ -356,10 +361,11 @@ impl MemberPlacement {
         &mut self,
         ui: &mut egui::Ui,
         input: &PlacementViewport<'_>,
-        parameters: &EvaluatedParameters,
+        session: &multicad_core::commands::Session,
         pose: Pose,
         references: MemberPlacementReferences,
     ) -> Result<PlacementEdit, String> {
+        let parameters = session.parameters();
         let pixels = Self::endpoint_pixels(input.rect, input.camera, pose.points);
         let (pointer, press, clicked, released, down) = ui.input(|events| {
             (
@@ -440,23 +446,39 @@ impl MemberPlacement {
             start_allowed: input.start_allowed && self.end_drag.is_none() && !marker_pressed,
             ..*input
         };
-        let gesture = if endpoint.is_some() {
-            self.gizmo.show_translation_axes(
-                ui,
-                &handles,
-                &numeric,
-                parameters,
-                crate::localization::text("Drag an axis to move the selected endpoint"),
-            )
+        let help = if endpoint.is_some() {
+            "Drag an axis to move the selected endpoint"
         } else {
-            self.gizmo.show_with_help(
-                ui,
-                &handles,
-                &numeric,
-                parameters,
-                crate::localization::text("Drag to move or rotate the whole member"),
-            )
+            "Drag to move or rotate the whole member"
         };
+        let initial = self
+            .gizmo_drag
+            .as_ref()
+            .map_or(&pose.points, |drag| &drag.pose.points);
+        let points = endpoint.map_or(initial.as_slice(), |end| &initial[end..=end]);
+        let snap = input
+            .scene
+            .filter(|_| references.geometry_snap && !(self.direction_length && endpoint == Some(1)))
+            .map(|scene| super::gizmo::MoveSnap {
+                document: session.document(),
+                scene,
+                section: references.section,
+                moving: super::gizmo::Moving::Draft {
+                    points,
+                    excluded: references.excluded_part,
+                },
+            });
+        let gesture = self.gizmo.show_handles(
+            ui,
+            &handles,
+            &numeric,
+            parameters,
+            super::gizmo::HandleOptions {
+                help: crate::localization::text(help),
+                axes_only: endpoint.is_some(),
+                move_snap: snap,
+            },
+        );
         let gesture = match gesture {
             Ok(gesture) => gesture,
             Err(error) => {
@@ -465,7 +487,7 @@ impl MemberPlacement {
             }
         };
         if self.end_drag.is_some() {
-            return self.drag_endpoint(ui, input, references, pose, pointer, released || !down);
+            return self.drag_endpoint(ui, input, references, pose, session, released || !down);
         }
 
         if gesture.started {
@@ -574,7 +596,7 @@ impl MemberPlacement {
         input: &PlacementViewport<'_>,
         references: MemberPlacementReferences,
         pose: Pose,
-        pointer: Option<egui::Pos2>,
+        session: &multicad_core::commands::Session,
         finished: bool,
     ) -> Result<PlacementEdit, String> {
         let drag = self.end_drag.as_mut().expect("captured endpoint drag");
@@ -582,6 +604,8 @@ impl MemberPlacement {
             self.reset_gestures();
             return Err("The view changed during the endpoint drag".into());
         }
+        let (pointer, shift) =
+            ui.input(|events| (events.pointer.interact_pos(), events.modifiers.shift));
         let next = pointer.and_then(|pointer| {
             drag.moved |= pointer.distance_sq(drag.press) > 4.;
             if !drag.moved {
@@ -590,24 +614,11 @@ impl MemberPlacement {
             let start = drag.pose.points[drag.end];
             let ray = input.camera.ray(pointer, input.rect)?;
             let world = plane_point(ray, start, drag.plane_normal)?;
-            let snapped = if references.geometry_snap {
+            let snapped = if references.geometry_snap && !shift {
                 let mut candidates = input.scene.map_or_else(Vec::new, |scene| {
-                    let mut excluded = BTreeSet::new();
-                    if let Some(part) = references.excluded_part {
-                        excluded.insert(part);
-                        if let Some(source) =
-                            scene.reference_instances().iter().find(|i| i.id == part)
-                        {
-                            excluded.extend(
-                                scene
-                                    .instances()
-                                    .iter()
-                                    .filter(|instance| instance.geometry == source.geometry)
-                                    .map(|instance| instance.id),
-                            );
-                        }
-                    }
-                    points::snap_points(scene, |id| !excluded.contains(&id), |point| point)
+                    let selected = references.excluded_part.into_iter().collect();
+                    let excluded = points::moving_instances(session.document(), scene, &selected);
+                    points::snap_points(session, scene, |id| !excluded.contains(&id), |p| p)
                 });
                 candidates.extend(references.sketch_snap);
                 candidates.retain(|point| {
