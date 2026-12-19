@@ -6,15 +6,25 @@
     "archive": "397e25af7a7e425737acd46847712c02fa7e370185d55a1ab50ea755c7fc1d77",
     "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.48.2",
     "run": "https://github.com/kellertobias/toskcad/actions/runs/50037975688",
-    "website": "d3d9c4a48299c1c8ab051a5e9281afdce6b625fdb6d4fbeffa2849161186b102",
+    "website": "64a22948d321034cee9ca3b76d4dc15be4ea9783ff97c4499575dfd1daea64e7",
     "timelines": {
       "prepare-render": "4201ada2ccabf59ac3956d5f5f64485df3a74d2434bf9a05dfa328c4359a68ce",
       "export-render": "30741338d9f467d88c0ccc439d6c1264be016d285d20d747568cda9ecc6846e3"
     },
     "downloads": {
-      "toskcad-logo.tcd": "2a4627e2fdc7a06cefee867d315d97788a253d5e9bfb9725624973276f25da5e",
+      "toskcad-logo.tcd": "7a8bb99b2d2351327371bee23074edc4df48b2d5fcda33db1c0615a5a0f83a60",
       "drill-guide-studio.tcd": "7af6bb8edf2549b2a5e5ae43538c533b8db5a6533e131d9baf1e6b1d9ef81cb8",
       "drill-guide-render.png": "59f3b29e7ef9af95edd44f565654c8cecf129b7e53ba97c3e525753ab7624267"
+    },
+    "overrides": {
+      "logo-construction": {
+        "version": "ToskCAD 0.51.0",
+        "commit": "961146c36f282d38ca70c137c5066c05044ebe00",
+        "binary": "a54212901248d0f5f49688d9ad0e23834066aeed4e0cf26931084dbfa071d7b8",
+        "archive": "4a78ebfa2d852f3c5d965f24794385c028f925080bed2f561635ee0b2dd4e35a",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.51.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/50329325947"
+      }
     }
   },
   "manual": {

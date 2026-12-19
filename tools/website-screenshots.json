@@ -7,7 +7,7 @@
     "drill-guide-plate": "765ef9ea7e37b34c0bb0109a4462c304dc6bdcb163fd59c03226c5bc691ea861",
     "drill-guide-sketch": "0065e6fa22a7299cac1e3bc48941196a89cbd8abe598672d3a16dcb7de2a362c",
     "front-panel-inspector": "2ba5868830ab8089b4faf6f888302d492bb4274a7bbf16b01b82e7ea97f7d0d5",
-    "logo-construction": "a7912d2c1df76d615d9104721524479b2ef02ee56571767a93bc317734445e92",
+    "logo-construction": "c6fec0d6fc4f489d3be9288e3c6ac375dfd48e84e5eadadcf392e5d6d671640e",
     "move-corner": "2fba0110623dd5979b3bac3d767d924b07bda77419b9db9d52368e307aec5e6b",
     "move-corner-detail": "b505f78cf2a4991ae42ee5cbbb1e46e97da5d7bd2cb42f571933e4a9578968de",
     "move-edge": "49607eecca94f625ac44c01cc69dafbd0f3770b16af549f32e29245f83f3be0b",
@@ -30,8 +30,8 @@
   },
   "captures": {
     "logo-construction": {
-      "png": "9fbeb780aca9adce7558133c4c47d384ba3f20798015812c02099621cc5b7b1e",
-      "state": "4db54725af02ba8655f1e8a826e8dd3b094dbf0d9af8a4af9219463d86dc1f68"
+      "png": "68c17ff654b0e53f8883bd15632d4e748bec390f5b3ed96f43a6ba41372622af",
+      "state": "2a7955807915daaca745c7d3f11e94a9c71635d1fc3d1fd1754a5e0fc47032b8"
     },
     "workbench-weld-inspector": {
       "png": "562a0501745b97dbb0375013c483b1de59ed88f9597bd3542b8b87506ae9e6ef",

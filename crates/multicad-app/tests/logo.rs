@@ -22,9 +22,38 @@ fn logo_reopens_as_editable_curves_and_exports_measured_artwork() {
     let strokes = page
         .annotations
         .iter()
-        .filter(|a| matches!(a.kind, drawings::AnnotationKind::Draft { .. }))
+        .filter(|a| matches!(a.kind, drawings::AnnotationKind::Draft { line_width_mm, .. } if line_width_mm > 0.11))
         .count();
     assert!(strokes > 100);
+    assert!(page.annotations.iter().filter(|a| matches!(a.kind,drawings::AnnotationKind::Draft {line_width_mm,..} if line_width_mm <= 0.11)).count()>200);
+    let mut arms = [0_f64; 2];
+    let mut dot = false;
+    for annotation in &page.annotations {
+        if let drawings::AnnotationKind::Draft {
+            ref geometry,
+            line_width_mm,
+        } = annotation.kind
+            && line_width_mm > 0.11
+        {
+            match *geometry {
+                drawings::DraftGeometry::Line { a, b }
+                    if a[0] == b[0] && (87. ..95.).contains(&a[0]) =>
+                {
+                    let i = usize::from(a[1] > 90.);
+                    arms[i] = arms[i].max(a[0]);
+                }
+                drawings::DraftGeometry::Circle { center, radius_mm } if radius_mm < 1. => {
+                    dot = (center[0] - 126.3).abs() < 1e-8
+                        && (center[1] - 94.2).abs() < 1e-8
+                        && line_width_mm >= 2. * radius_mm;
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(dot);
+    assert!(arms[0] > 90.);
+    assert_eq!(arms[0], arms[1]);
     assert_eq!(sketch.sketch.curves.len(), strokes);
     let model = Compiler::default().compile(&doc, 0).unwrap();
     let evaluation = model
