@@ -78,6 +78,7 @@ impl TextStyleArgs {
         TextStyle {
             text: self.text,
             path: None,
+            system_font: None,
             font: match self.font {
                 TextFontArg::CantarellRegular => TextFont::CantarellRegular,
                 TextFontArg::HackRegular => TextFont::HackRegular,

@@ -1,9 +1,6 @@
-//! Parametric sketch text. Canonical source keeps only the string, bundled
-//! font identity, size and placement. Closed glyph outlines are derived
-//! deterministically from fonts bundled in the binary. TrueType glyph
-//! contours are piecewise quadratic, so every contour maps exactly onto one
-//! closed, clamped degree-2 B-spline with C0 Bezier joints. No polyline
-//! approximation or system font participates.
+//! Parametric sketch text. Fonts are either bundled or saved with the exact
+//! quadratic spans used by the text. No font installation is needed to
+//! regenerate saved outlines. Each contour becomes a closed degree-2 spline.
 //!
 //! Placement (CAD-149): the text is a block of one or more lines. The block
 //! box spans the widest line's advance width horizontally, and from the
@@ -11,8 +8,10 @@
 //! of nine anchors on that box sits at `position_mm`. Lines align left,
 //! center or right inside the box.
 mod path;
+mod system;
 use crate::sketch::Geometry;
 pub use path::TextPath;
+pub use system::{SystemFont, system_font_faces};
 pub const EXTENDED_CAPABILITY: &str = "core.sketch_text.3";
 use crate::document::{DocumentError, EntityId};
 use multicad_precision::PortableMath as _;
@@ -169,6 +168,8 @@ pub struct TextStyle {
     pub font: TextFont,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<TextPath>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_font: Option<Box<SystemFont>>,
     /// Size: the cap height (height of capital letters such as H) in mm.
     pub height_mm: f64,
     /// Where the anchor point of the text block sits, in sketch mm.
@@ -190,6 +191,7 @@ struct TextStyleRecord {
     text: String,
     font: TextFont,
     path: Option<TextPath>,
+    system_font: Option<Box<SystemFont>>,
     height_mm: f64,
     #[serde(default)]
     position_mm: Option<[f64; 2]>,
@@ -217,6 +219,7 @@ impl TryFrom<TextStyleRecord> for TextStyle {
             text: r.text,
             font: r.font,
             path: r.path,
+            system_font: r.system_font,
             height_mm: r.height_mm,
             position_mm,
             anchor,
@@ -245,6 +248,7 @@ impl TextStyle {
             text: text.into(),
             font: TextFont::CantarellRegular,
             path: None,
+            system_font: None,
             height_mm,
             position_mm,
             anchor: TextAnchor::BottomLeft,
@@ -314,7 +318,9 @@ impl TextStyle {
                 "Text has {chars} characters; the limit is {MAX_TEXT_CHARS} per text element, line breaks included"
             )));
         }
-        if let Some(c) = self
+        if let Some(font) = &self.system_font {
+            font.validate(&self.text)?;
+        } else if let Some(c) = self
             .text
             .chars()
             .find(|c| *c != '\n' && supported_char(*c) && !self.font.supports(*c))
@@ -334,9 +340,9 @@ impl TextStyle {
             .find(|c| *c != '\n' && !supported_char(*c))
         {
             return Err(invalid(format!(
-                "Character {c:?} (U+{:04X}) is not supported by the bundled {} outlines; use printable ASCII, line breaks or one of {SUPPORTED_LATIN1}",
+                "Character {c:?} (U+{:04X}) is not supported by the {} outlines; use printable ASCII, line breaks or one of {SUPPORTED_LATIN1}",
                 c as u32,
-                self.font.label()
+                self.font_name()
             )));
         }
         let lines: Vec<&str> = self.lines().collect();
@@ -377,7 +383,7 @@ impl TextStyle {
     }
     /// Number of closed contours without placing them; used for budgets.
     pub fn contour_count(&self) -> Result<usize, DocumentError> {
-        let font = Font::load(self.font)?;
+        let font = self.face()?;
         let mut count = 0;
         for c in self.text.chars().filter(|c| *c != '\n') {
             count += font.glyph(c)?.len();
@@ -386,7 +392,7 @@ impl TextStyle {
     }
     /// Block layout in font units: per-line widths, the block width, the
     /// line pitch and the anchor offset.
-    fn layout(&self, font: &Font) -> Result<Layout, DocumentError> {
+    fn layout(&self, font: &Font<'_>) -> Result<Layout, DocumentError> {
         let mut widths = vec![];
         for line in self.lines() {
             let width: f64 = line
@@ -432,7 +438,7 @@ impl TextStyle {
                 "Path text has no rectangular block in sketch coordinates",
             ));
         }
-        let font = Font::load(self.font)?;
+        let font = self.face()?;
         let layout = self.layout(&font)?;
         let place = self.placer(&layout);
         Ok([
@@ -478,7 +484,7 @@ impl SketchText {
     }
     pub fn contour_ids(&self) -> Result<Vec<EntityId>, DocumentError> {
         self.validate()?;
-        let font = Font::load(self.style.font)?;
+        let font = self.style.face()?;
         let mut ids = vec![];
         for (index, c) in self
             .style
@@ -496,7 +502,7 @@ impl SketchText {
     pub fn contours_on(&self, geometry: &[Geometry]) -> Result<Vec<TextContour>, DocumentError> {
         self.validate()?;
         let style = &self.style;
-        let font = Font::load(style.font)?;
+        let font = style.face()?;
         let layout = style.layout(&font)?;
         let straight = style.placer(&layout);
         let route = style
@@ -658,25 +664,32 @@ pub fn derived_id(text: EntityId, glyph: u64, contour: u64) -> EntityId {
 
 /// One quadratic Bezier span in font units; straight spans use their midpoint
 /// as control point, which is the exact degree-2 representation of a line.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Span {
     start: [f64; 2],
     control: [f64; 2],
     end: [f64; 2],
 }
 
-struct Font {
-    font: skrifa::FontRef<'static>,
+enum Face<'a> {
+    File(skrifa::FontRef<'a>, Option<TextFont>),
+    Saved(&'a SystemFont),
+}
+struct Font<'a> {
+    face: Face<'a>,
     cap_height: f64,
     /// Baseline-to-baseline distance in font units: ascent − descent + gap.
     line_pitch: f64,
-    kind: TextFont,
 }
-impl Font {
+impl<'a> Font<'a> {
     fn load(kind: TextFont) -> Result<Self, DocumentError> {
-        use skrifa::MetadataProvider;
         let font = skrifa::FontRef::new(kind.data())
             .map_err(|e| invalid(format!("Bundled font {} is unreadable: {e}", kind.label())))?;
+        Self::from_file(font, Some(kind))
+    }
+    fn from_file(font: skrifa::FontRef<'a>, kind: Option<TextFont>) -> Result<Self, DocumentError> {
+        use skrifa::MetadataProvider;
         let metrics = font.metrics(
             skrifa::instance::Size::unscaled(),
             skrifa::instance::LocationRef::default(),
@@ -684,16 +697,12 @@ impl Font {
         let line_pitch =
             f64::from(metrics.ascent) - f64::from(metrics.descent) + f64::from(metrics.leading);
         if line_pitch.is_nan() || line_pitch <= 0. {
-            return Err(invalid(format!(
-                "Bundled font {} has no line spacing",
-                kind.label()
-            )));
+            return Err(invalid("Font has no line spacing"));
         }
         let mut loaded = Self {
-            font,
+            face: Face::File(font, kind),
             cap_height: 0.,
             line_pitch,
-            kind,
         };
         // The cap height is the top of the H outline, so H spans exactly
         // 0..size. (Hack's OS/2 cap height equals it; Cantarell's OS/2 value
@@ -705,49 +714,52 @@ impl Font {
             .flat_map(|s| [s.start[1], s.control[1], s.end[1]])
             .fold(0., f64::max);
         if loaded.cap_height.is_nan() || loaded.cap_height <= 0. {
-            return Err(invalid(format!(
-                "Bundled font {} has no cap height",
-                kind.label()
-            )));
+            return Err(invalid("Font has no cap height"));
         }
         Ok(loaded)
     }
-    fn glyph_id(&self, c: char) -> Result<skrifa::GlyphId, DocumentError> {
+    fn glyph_id(
+        font: &skrifa::FontRef,
+        kind: Option<TextFont>,
+        c: char,
+    ) -> Result<skrifa::GlyphId, DocumentError> {
         use skrifa::MetadataProvider;
-        if !self.kind.supports(c) {
+        if let Some(kind) = kind
+            && !kind.supports(c)
+        {
             return Err(invalid(format!(
                 "Character {c:?} is not supported by the bundled {} outlines",
-                self.kind.label()
+                kind.label()
             )));
         }
-        self.font
-            .charmap()
+        font.charmap()
             .map(c)
             .filter(|g| g.to_u32() != 0)
-            .ok_or_else(|| {
-                invalid(format!(
-                    "Bundled font {} has no glyph for {c:?}",
-                    self.kind.label()
-                ))
-            })
+            .ok_or_else(|| invalid(format!("Font has no glyph for {c:?}")))
     }
     fn advance(&self, c: char) -> Result<f64, DocumentError> {
         use skrifa::MetadataProvider;
-        let glyph = self.glyph_id(c)?;
-        self.font
-            .glyph_metrics(
-                skrifa::instance::Size::unscaled(),
-                skrifa::instance::LocationRef::default(),
-            )
-            .advance_width(glyph)
-            .map(f64::from)
-            .ok_or_else(|| invalid(format!("Glyph {c:?} has no advance width")))
+        let (font, kind) = match &self.face {
+            Face::Saved(data) => return Ok(data.get(c)?.advance),
+            Face::File(font, kind) => (font, *kind),
+        };
+        let glyph = Self::glyph_id(font, kind, c)?;
+        font.glyph_metrics(
+            skrifa::instance::Size::unscaled(),
+            skrifa::instance::LocationRef::default(),
+        )
+        .advance_width(glyph)
+        .map(f64::from)
+        .ok_or_else(|| invalid(format!("Glyph {c:?} has no advance width")))
     }
     fn glyph(&self, c: char) -> Result<Vec<Vec<Span>>, DocumentError> {
         use skrifa::MetadataProvider;
-        let glyph = self.glyph_id(c)?;
-        let outline = self
-            .font
+        let (font, kind) = match &self.face {
+            Face::Saved(data) => return Ok(data.get(c)?.contours.clone()),
+            Face::File(font, kind) => (font, *kind),
+        };
+        let glyph = Self::glyph_id(font, kind, c)?;
+        let outline = font
             .outline_glyphs()
             .get(glyph)
             .ok_or_else(|| invalid(format!("Glyph {c:?} has no outline")))?;

@@ -1,5 +1,7 @@
 //! Sketch text placement and in-place editing through the solver transaction.
 use super::*;
+#[path = "sketch_text_tool/fonts.rs"]
+mod fonts;
 use multicad_core::constraint_sketch::text::{
     SketchText, TextAlignment, TextAnchor, TextFont, TextOperation, TextStyle, text_at,
 };
@@ -107,20 +109,9 @@ impl SketchEditor {
         .on_hover_text(text(
             "Printable ASCII or ÄÖÜäöüßéèàç°±µ · Enter starts a new line",
         ));
-        ui.horizontal(|ui| {
-            ui.label(crate::localization::text("Font"));
-            egui::ComboBox::from_id_salt("sketch-text-font")
-                .selected_text(draft.font.label())
-                .show_ui(ui, |ui| {
-                    for font in TextFont::ALL {
-                        ui.selectable_value(&mut draft.font, font, font.label());
-                    }
-                });
-        })
-        .response
-        .on_hover_text(crate::localization::text(
-            "Bundled vector outline fonts: Cantarell (proportional, OFL) or Hack (monospaced)",
-        ));
+        if let Err(message) = fonts::picker(ui, draft) {
+            self.message = message;
+        }
         crate::numeric_field::NumericField::new(crate::localization::text("Size"), "mm")
             .id(ui.make_persistent_id("sketch-text-size"))
             .help("Cap height: the height of capital letters such as H")

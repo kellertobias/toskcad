@@ -511,3 +511,81 @@ fn breakthrough_and_wrong_side_text_booleans_leave_the_source_repairable_for_new
         4
     );
 }
+
+#[test]
+fn saved_installed_outlines_follow_construction_path_into_real_solids() {
+    use multicad_core::{
+        constraint_sketch::{
+            source::Source,
+            text::{SketchText, SystemFont, TextPath, TextStyle},
+        },
+        document::EntityId,
+        project_file::{self, ProjectFile},
+        sketch::Datum,
+    };
+    let (id, edits) = Source::create(Datum::Xy, "Curved type").unwrap();
+    let doc = Document::new("Type").unwrap().edited(&edits).unwrap();
+    let mut source = Source::read_for_evaluation(&doc, id, 0, None).unwrap().0;
+    let center = source.add_point([0., 0.]);
+    let circle = source.add_circle(center, 40.);
+    source.sketch.curves[0].construction = true;
+    let mut style = TextStyle::new("HO", 5., [0., 0.]);
+    style.path = Some(TextPath {
+        curves: vec![circle],
+        along_mm: 7.,
+        offset_mm: 1.,
+        reverse: false,
+    });
+    style.system_font = Some(Box::new(
+        SystemFont::from_bytes(
+            include_bytes!("../../multicad-core/fonts/Cantarell-Regular.ttf"),
+            0,
+            &style.text,
+        )
+        .unwrap(),
+    ));
+    source.sketch.texts.push(SketchText {
+        id: EntityId::new(),
+        style,
+    });
+    let doc = doc.edited(&source.replace(&doc, id).unwrap()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(doc).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut &bytes[..],
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let host = Headless::new(
+        Workspace::new(reopened.project.document).unwrap(),
+        None,
+        false,
+    );
+    let inspect = dispatch(&host, &call(), "inspect_sketch", json!({"sketch":id})).unwrap();
+    assert_eq!(inspect["region_diagnostics"], json!([]));
+    assert_eq!(
+        inspect["texts"][0]["contour_curves"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let regions = inspect["regions"].as_array().unwrap();
+    assert_eq!(regions.len(), 3);
+    let letters: Vec<_> = regions.iter().filter(|r| r["holes"] == 1).collect();
+    assert_eq!(letters.len(), 1);
+    let region = letters[0];
+    let result=dispatch(&host,&call(),"extrude",json!({"sketch":id,"expected_revision":0,"regions":[region["index"]],"distance":mm(2.),"operation":"new_body"})).unwrap();
+    let solid = &result["bodies"][0];
+    assert_eq!(solid["solid_count"], 1);
+    assert!(close(
+        solid["volume_mm3"].as_f64().unwrap(),
+        2. * region["area_mm2"].as_f64().unwrap()
+    ));
+}

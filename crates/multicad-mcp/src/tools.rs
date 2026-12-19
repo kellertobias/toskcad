@@ -1826,7 +1826,7 @@ fn inspect_sketch(host: &dyn Host, call: &Request, args: SketchArgs) -> ToolResu
         "texts": source.sketch.texts.iter().map(|t| json!({
             "id": t.id,
             "style": t.style,
-            "contour_curves": t.contours().map(|c| c.into_iter().map(|c| c.id).collect::<Vec<_>>()).unwrap_or_default(),
+            "contour_curves": t.contour_ids().unwrap_or_default(),
             "block_corners_mm": t.style.block_corners().ok(),
         })).collect::<Vec<_>>(),
         "measurements": measurements,

@@ -919,6 +919,7 @@ impl Builder {
                 id: self.fresh(),
                 style: TextStyle {
                     path: None,
+                    system_font: None,
                     text: code.into(),
                     font: TextFont::HackRegular,
                     height_mm: if self.kind.preset().category == Category::ElectricalLighting {
