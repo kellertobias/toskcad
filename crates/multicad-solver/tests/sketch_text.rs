@@ -207,3 +207,80 @@ fn project_file_round_trips_text_and_requires_its_capability() {
         "readers without text support refuse clearly"
     );
 }
+
+#[test]
+fn path_text_uses_solved_circle_and_round_trips_as_editable_geometry() {
+    use multicad_core::constraint_sketch::text::{EXTENDED_CAPABILITY, TextPath};
+    let (session, sketch) = setup();
+    let mut source = Source::read_for_evaluation(session.document(), sketch, 0, None)
+        .unwrap()
+        .0;
+    let center = source.add_point([3., 7.]);
+    let circle = source.add_circle(center, 40.);
+    source.sketch.curves[0].construction = true;
+    let edits = source.replace(session.document(), sketch).unwrap();
+    let mut session = Session::new(session.document().edited(&edits).unwrap()).unwrap();
+    let mut style = TextStyle::new("HI", 4., [0., 0.]);
+    style.path = Some(TextPath {
+        curves: vec![circle],
+        along_mm: 0.,
+        offset_mm: 2.,
+        reverse: false,
+    });
+    let id = apply(
+        &mut session,
+        sketch,
+        TextOperation::Add {
+            style: style.clone(),
+        },
+    );
+    let geom = |s: &Session| {
+        evaluate_document_sketch(s.document(), s.revision(), sketch, None)
+            .unwrap()
+            .text_geometry()
+            .unwrap()
+    };
+    let before = geom(&session);
+    assert_eq!(before.len(), 2);
+    let project = ProjectFile::new(session.document().clone()).unwrap();
+    assert!(project.capabilities().contains(EXTENDED_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let opened = project_file::read(
+        &mut &bytes[..],
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let mut session = Session::new(opened.project.document).unwrap();
+    assert_eq!(geom(&session), before);
+    style.path.as_mut().unwrap().along_mm = 20. * std::f64::consts::PI;
+    apply(
+        &mut session,
+        sketch,
+        TextOperation::Edit { text: id, style },
+    );
+    for (a, b) in before.iter().zip(geom(&session)) {
+        assert_eq!(a.id(), b.id());
+        let (Geometry::BSpline { poles: left, .. }, Geometry::BSpline { poles: right, .. }) =
+            (a, b)
+        else {
+            panic!()
+        };
+        for ([x, y], [u, v]) in left.iter().zip(right) {
+            assert!((u - (3. - (y - 7.))).abs() < 1e-8 && (v - (7. + (x - 3.))).abs() < 1e-8);
+        }
+    }
+    let mut source =
+        Source::read_for_evaluation(session.document(), sketch, session.revision(), None)
+            .unwrap()
+            .0;
+    source.sketch.curves.clear();
+    assert!(
+        source
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("Text path")
+    );
+}

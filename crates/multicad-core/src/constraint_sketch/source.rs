@@ -65,6 +65,63 @@ pub fn requires_text(document: &Document) -> bool {
                     .is_some_and(|a| !a.is_empty()))
     })
 }
+pub fn requires_extended_text(document: &Document) -> bool {
+    document.entities().any(|e| matches!(&e.data, EntityData::Sketch { definition, .. }
+        if definition.type_id == TYPE && definition.data["sketch"]["texts"].as_array().is_some_and(|texts|texts.iter().any(|t| t["style"].get("path").is_some() || t["style"].get("system_font").is_some()))))
+}
+impl super::Sketch {
+    /// Resolve curve coordinates from this snapshot. Call on the solved snapshot for display and profiles.
+    pub fn curve_geometry(&self) -> Result<Vec<sketch::Geometry>, DocumentError> {
+        use sketch::Geometry;
+        let point = |id| {
+            self.points
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.position_mm)
+                .ok_or_else(|| invalid("Curve point is missing"))
+        };
+        self.curves
+            .iter()
+            .map(|c| {
+                Ok(match c.kind {
+                    CurveKind::BSpline {
+                        ref poles,
+                        ref basis,
+                    } => Geometry::BSpline {
+                        id: c.id,
+                        poles: poles
+                            .iter()
+                            .map(|id| point(*id))
+                            .collect::<Result<_, _>>()?,
+                        basis: basis.clone(),
+                    },
+                    CurveKind::Line { start, end } => Geometry::Line {
+                        id: c.id,
+                        a: point(start)?,
+                        b: point(end)?,
+                    },
+                    CurveKind::Circle { center, radius_mm } => Geometry::Circle {
+                        id: c.id,
+                        center: point(center)?,
+                        radius_mm,
+                    },
+                    CurveKind::Arc {
+                        center,
+                        start,
+                        end,
+                        clockwise,
+                    } => Geometry::Arc {
+                        id: c.id,
+                        center: point(center)?,
+                        a: point(start)?,
+                        b: point(end)?,
+                        clockwise,
+                    },
+                })
+            })
+            .collect::<Result<Vec<_>, DocumentError>>()
+    }
+}
 pub fn requires_v4(document: &Document) -> bool {
     document.entities().any(|e|matches!(&e.data,EntityData::Sketch{definition,..} if definition.type_id==TYPE&&definition.schema_version==4))
 }
@@ -193,49 +250,7 @@ impl Source {
                 "Parameter-driven, spline or text sketch requires current evaluated geometry; authored point guesses are not a display or manufacturing result",
             ));
         }
-        let p = |id| {
-            self.sketch
-                .points
-                .iter()
-                .find(|p| p.id == id)
-                .map(|p| p.position_mm)
-                .ok_or_else(|| invalid("Curve point is missing"))
-        };
-        self.sketch
-            .curves
-            .iter()
-            .map(|c| {
-                Ok(match c.kind {
-                    CurveKind::BSpline { .. } => {
-                        return Err(invalid(
-                            "Spline display requires current evaluated pole geometry",
-                        ));
-                    }
-                    CurveKind::Line { start, end } => sketch::Geometry::Line {
-                        id: c.id,
-                        a: p(start)?,
-                        b: p(end)?,
-                    },
-                    CurveKind::Circle { center, radius_mm } => sketch::Geometry::Circle {
-                        id: c.id,
-                        center: p(center)?,
-                        radius_mm,
-                    },
-                    CurveKind::Arc {
-                        center,
-                        start,
-                        end,
-                        clockwise,
-                    } => sketch::Geometry::Arc {
-                        id: c.id,
-                        center: p(center)?,
-                        a: p(start)?,
-                        b: p(end)?,
-                        clockwise,
-                    },
-                })
-            })
-            .collect()
+        self.sketch.curve_geometry()
     }
     pub fn add_point(&mut self, position_mm: [f64; 2]) -> EntityId {
         let id = EntityId::new();
@@ -363,6 +378,16 @@ impl Source {
         let mut contours = 0;
         for text in &self.sketch.texts {
             text.validate()?;
+            if let Some(path) = &text.style.path
+                && path
+                    .curves
+                    .iter()
+                    .any(|id| !self.sketch.curves.iter().any(|c| c.id == *id))
+            {
+                return Err(invalid(
+                    "Text path curve is missing. Detach the text before removing its path.",
+                ));
+            }
             contours += text.style.contour_count()?;
         }
         if contours > super::text::MAX_TEXT_CONTOURS {
@@ -619,7 +644,7 @@ impl Source {
             .map(|c| c.id)
             .collect();
         for text in &self.sketch.texts {
-            ids.extend(text.contours()?.into_iter().map(|c| c.id));
+            ids.extend(text.contour_ids()?);
         }
         Ok(ids)
     }

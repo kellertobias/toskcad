@@ -918,6 +918,7 @@ impl Builder {
             s.sketch.texts.push(SketchText {
                 id: self.fresh(),
                 style: TextStyle {
+                    path: None,
                     text: code.into(),
                     font: TextFont::HackRegular,
                     height_mm: if self.kind.preset().category == Category::ElectricalLighting {

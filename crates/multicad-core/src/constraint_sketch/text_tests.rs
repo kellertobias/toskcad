@@ -400,3 +400,47 @@ fn every_supported_character_has_exact_closed_contours_in_both_fonts() {
         }
     }
 }
+
+#[test]
+fn path_follows_rectangle_and_rejects_gaps_and_overflow() {
+    let mut source = source();
+    source.add_rectangle([0., 0.], [40., 20.]).unwrap();
+    let geometry = source.sketch.curve_geometry().unwrap();
+    let mut t = text("HI");
+    let ids = t.contour_ids().unwrap();
+    let path = TextPath {
+        curves: geometry.iter().map(Geometry::id).collect(),
+        along_mm: 41.,
+        offset_mm: 0.,
+        reverse: false,
+    };
+    t.style.path = Some(path.clone());
+    let first = t.contours_on(&geometry).unwrap();
+    assert_eq!(t.contour_ids().unwrap(), ids);
+    assert!(t.contours().is_err());
+    let mut moved = geometry.clone();
+    for g in &mut moved {
+        if let Geometry::Line { a, b, .. } = g {
+            a[0] += 9.;
+            b[0] += 9.;
+        }
+    }
+    let next = t.contours_on(&moved).unwrap();
+    for (a, b) in first.iter().zip(next) {
+        for (u, v) in a.poles.iter().zip(b.poles) {
+            assert!((v[0] - u[0] - 9.).abs() < 1e-9);
+        }
+    }
+    let p = t.style.path.as_mut().unwrap();
+    p.curves = vec![path.curves[0], path.curves[2]];
+    assert!(t.contours_on(&geometry).is_err());
+    t.style.path.as_mut().unwrap().curves.truncate(1);
+    assert!(
+        t.contours_on(&geometry)
+            .unwrap_err()
+            .to_string()
+            .contains("fit")
+    );
+    t.style.path.as_mut().unwrap().along_mm = 0.;
+    assert!(t.contours_on(&geometry).is_ok());
+}

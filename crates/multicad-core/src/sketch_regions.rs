@@ -1172,8 +1172,13 @@ fn extract_impl_controlled(
         })
         .collect();
     let mut diagnostics = vec![];
+    let curves = if source.sketch.texts.iter().any(|t| t.style.path.is_some()) {
+        source.sketch.curve_geometry().expect("validated points")
+    } else {
+        vec![]
+    };
     for text in &source.sketch.texts {
-        match text.contours() {
+        match text.contours_on(&curves) {
             Ok(contours) => edges.extend(contours.into_iter().map(|c| Edge {
                 authored: c.id,
                 reversed: false,

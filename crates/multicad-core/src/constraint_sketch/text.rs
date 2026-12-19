@@ -10,6 +10,10 @@
 //! first line's cap height down to the last line's baseline vertically. One
 //! of nine anchors on that box sits at `position_mm`. Lines align left,
 //! center or right inside the box.
+mod path;
+use crate::sketch::Geometry;
+pub use path::TextPath;
+pub const EXTENDED_CAPABILITY: &str = "core.sketch_text.3";
 use crate::document::{DocumentError, EntityId};
 use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
@@ -163,6 +167,8 @@ pub struct TextStyle {
     /// separates lines.
     pub text: String,
     pub font: TextFont,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<TextPath>,
     /// Size: the cap height (height of capital letters such as H) in mm.
     pub height_mm: f64,
     /// Where the anchor point of the text block sits, in sketch mm.
@@ -183,6 +189,7 @@ pub struct TextStyle {
 struct TextStyleRecord {
     text: String,
     font: TextFont,
+    path: Option<TextPath>,
     height_mm: f64,
     #[serde(default)]
     position_mm: Option<[f64; 2]>,
@@ -209,6 +216,7 @@ impl TryFrom<TextStyleRecord> for TextStyle {
         Ok(Self {
             text: r.text,
             font: r.font,
+            path: r.path,
             height_mm: r.height_mm,
             position_mm,
             anchor,
@@ -236,6 +244,7 @@ impl TextStyle {
         Self {
             text: text.into(),
             font: TextFont::CantarellRegular,
+            path: None,
             height_mm,
             position_mm,
             anchor: TextAnchor::BottomLeft,
@@ -291,6 +300,9 @@ impl TextStyle {
     /// Structural checks shared by every entry point. Nothing is changed when
     /// this fails, and messages name the correction.
     pub fn validate(&self) -> Result<(), DocumentError> {
+        if let Some(path) = &self.path {
+            path.validate()?;
+        }
         let chars = self.text.chars().count();
         if self.text.trim().is_empty() {
             return Err(invalid(
@@ -415,6 +427,11 @@ impl TextStyle {
     /// bottom-left, bottom-right, top-right, top-left (before rotation).
     pub fn block_corners(&self) -> Result<[[f64; 2]; 4], DocumentError> {
         self.validate()?;
+        if self.path.is_some() {
+            return Err(invalid(
+                "Path text has no rectangular block in sketch coordinates",
+            ));
+        }
         let font = Font::load(self.font)?;
         let layout = self.layout(&font)?;
         let place = self.placer(&layout);
@@ -457,11 +474,40 @@ impl SketchText {
     }
     /// Deterministic exact outlines in sketch coordinates.
     pub fn contours(&self) -> Result<Vec<TextContour>, DocumentError> {
+        self.contours_on(&[])
+    }
+    pub fn contour_ids(&self) -> Result<Vec<EntityId>, DocumentError> {
+        self.validate()?;
+        let font = Font::load(self.style.font)?;
+        let mut ids = vec![];
+        for (index, c) in self
+            .style
+            .text
+            .chars()
+            .enumerate()
+            .filter(|(_, c)| *c != '\n')
+        {
+            ids.extend(
+                (0..font.glyph(c)?.len()).map(|i| derived_id(self.id, index as u64, i as u64)),
+            );
+        }
+        Ok(ids)
+    }
+    pub fn contours_on(&self, geometry: &[Geometry]) -> Result<Vec<TextContour>, DocumentError> {
         self.validate()?;
         let style = &self.style;
         let font = Font::load(style.font)?;
         let layout = style.layout(&font)?;
-        let place = style.placer(&layout);
+        let straight = style.placer(&layout);
+        let route = style
+            .path
+            .as_ref()
+            .map(|path| path.resolve(geometry))
+            .transpose()?;
+        if let Some(route) = &route {
+            route.check_fit(layout.width * layout.scale, layout.anchor[0] * layout.scale)?;
+        }
+        let (sin, cos) = exact_sin_cos(style.rotation_deg);
         let mut contours = vec![];
         let mut index = 0usize;
         for (number, (line, width)) in style.lines().zip(&layout.widths).enumerate() {
@@ -472,6 +518,21 @@ impl SketchText {
             };
             let baseline = -(number as f64 * layout.pitch);
             for c in line.chars() {
+                let advance = font.advance(c)?;
+                let mid = pen_x + advance / 2.;
+                let frame = route
+                    .as_ref()
+                    .map(|r| r.frame((mid - layout.anchor[0]) * layout.scale))
+                    .transpose()?;
+                let place = |x: f64, y: f64| {
+                    let Some(([u, v], [tx, ty])) = frame else {
+                        return straight(x, y);
+                    };
+                    let dx = (x - mid) * layout.scale;
+                    let dy = (y - layout.anchor[1]) * layout.scale;
+                    let (a, b) = (tx * cos - ty * sin, ty * cos + tx * sin);
+                    [u + a * dx - b * dy, v + b * dx + a * dy]
+                };
                 for (contour, segments) in font.glyph(c)?.into_iter().enumerate() {
                     let mut poles = Vec::with_capacity(segments.len() * 2 + 1);
                     poles.push(place(
@@ -507,7 +568,7 @@ impl SketchText {
                         basis,
                     });
                 }
-                pen_x += font.advance(c)?;
+                pen_x += advance;
                 index += 1;
             }
             // The line break keeps its character index.
@@ -529,7 +590,10 @@ impl SketchText {
     /// outlines (counters included). Used for click selection only; the
     /// test uses display samples, never manufacturing geometry.
     pub fn contains(&self, point: [f64; 2]) -> bool {
-        let Ok(contours) = self.contours() else {
+        self.contains_on(point, &[])
+    }
+    pub fn contains_on(&self, point: [f64; 2], geometry: &[Geometry]) -> bool {
+        let Ok(contours) = self.contours_on(geometry) else {
             return false;
         };
         contours
@@ -538,8 +602,7 @@ impl SketchText {
     }
     /// Whether `curve` is one of this text's derived contour identities.
     pub fn owns_contour(&self, curve: EntityId) -> bool {
-        self.contours()
-            .is_ok_and(|contours| contours.iter().any(|c| c.id == curve))
+        self.contour_ids().is_ok_and(|ids| ids.contains(&curve))
     }
 }
 
@@ -871,7 +934,9 @@ impl TextOperation {
                 .iter()
                 .find(|t| t.id == id)
                 .expect("applied text");
-            text.contours()?;
+            if text.style.path.is_none() {
+                text.contours()?;
+            }
         }
         Ok((next, id))
     }

@@ -215,64 +215,29 @@ impl EvaluatedSketch {
         let solved = self
             .solved()
             .ok_or_else(|| error(self.sketch, "Sketch has no current valid solved geometry"))?;
-        let point = |id| {
-            solved
-                .points
-                .iter()
-                .find(|p| p.id == id)
-                .map(|p| p.position_mm)
-                .ok_or_else(|| error(id, "Solved curve point is missing"))
-        };
         let mut geometry = solved
-            .curves
-            .iter()
-            .map(|c| {
-                Ok(match c.kind {
-                    CurveKind::BSpline {
-                        ref poles,
-                        ref basis,
-                    } => Geometry::BSpline {
-                        id: c.id,
-                        poles: poles
-                            .iter()
-                            .map(|id| point(*id))
-                            .collect::<Result<_, _>>()?,
-                        basis: basis.clone(),
-                    },
-                    CurveKind::Line { start, end } => Geometry::Line {
-                        id: c.id,
-                        a: point(start)?,
-                        b: point(end)?,
-                    },
-                    CurveKind::Circle { center, radius_mm } => Geometry::Circle {
-                        id: c.id,
-                        center: point(center)?,
-                        radius_mm,
-                    },
-                    CurveKind::Arc {
-                        center,
-                        start,
-                        end,
-                        clockwise,
-                    } => Geometry::Arc {
-                        id: c.id,
-                        center: point(center)?,
-                        a: point(start)?,
-                        b: point(end)?,
-                        clockwise,
-                    },
-                })
-            })
-            .collect::<Result<Vec<_>, InputError>>()?;
-        geometry.extend(self.text_geometry()?);
+            .curve_geometry()
+            .map_err(|e| error(self.sketch, e.to_string()))?;
+        geometry.extend(self.glyphs(&geometry)?);
         Ok(geometry)
     }
     /// Exact derived glyph contours of the canonical text elements, as closed
     /// display/profile splines. They are never solver points or source curves.
     pub fn text_geometry(&self) -> Result<Vec<Geometry>, InputError> {
+        let curves = self
+            .solved()
+            .ok_or_else(|| error(self.sketch, "Text needs a solved sketch"))?
+            .curve_geometry()
+            .map_err(|e| error(self.sketch, e.to_string()))?;
+        self.glyphs(&curves)
+    }
+    fn glyphs(&self, curves: &[Geometry]) -> Result<Vec<Geometry>, InputError> {
         let mut geometry = vec![];
         for text in &self.canonical.sketch.texts {
-            for contour in text.contours().map_err(|e| error(text.id, e.to_string()))? {
+            for contour in text
+                .contours_on(curves)
+                .map_err(|e| error(text.id, e.to_string()))?
+            {
                 geometry.push(Geometry::BSpline {
                     id: contour.id,
                     poles: contour.poles,

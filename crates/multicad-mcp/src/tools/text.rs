@@ -77,6 +77,7 @@ impl TextStyleArgs {
     fn style(self) -> TextStyle {
         TextStyle {
             text: self.text,
+            path: None,
             font: match self.font {
                 TextFontArg::CantarellRegular => TextFont::CantarellRegular,
                 TextFontArg::HackRegular => TextFont::HackRegular,
@@ -176,8 +177,7 @@ fn run(
                 id: prepared.text,
                 style: style.clone(),
             }
-            .contours()
-            .map(|c| c.into_iter().map(|c| c.id).collect())
+            .contour_ids()
             .unwrap_or_default(),
         };
         let revision = commit(target, &call, preview)?;

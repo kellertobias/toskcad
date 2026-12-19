@@ -130,10 +130,7 @@ pub(crate) fn elements(
         out.push(ListedElement {
             key: ElementKey::Text(text.id),
             label: format!("Text {} \u{201c}{content}\u{201d}", index + 1),
-            curves: text
-                .contours()
-                .map(|c| c.into_iter().map(|c| c.id).collect())
-                .unwrap_or_default(),
+            curves: text.contour_ids().unwrap_or_default(),
             kind: super::sketch_tree::ElementType::Text,
             parent: None,
         });
