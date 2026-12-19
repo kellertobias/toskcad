@@ -1,6 +1,7 @@
 //! Generate Linden House and its checked drawing set. See docs/architecture/demo-projects.md.
 mod attic;
 mod building;
+mod canopy;
 mod furniture;
 #[path = "../support/example_hierarchy.rs"]
 #[allow(dead_code)]
@@ -241,7 +242,11 @@ fn save(mut s: Session, dir: &Path, cover: Option<&String>) -> Result {
         ‘cutaway use Living rooms’ or ‘cutaway use Bath and bedrooms’. The basement rises 700 mm \
         above grade, then a 300 mm slab carries the entrance floor. Open Drawings for the plans \
         and sections, or Render for the street, garden, bathroom and attic cameras. In Architecture, \
-        drag the cut height down to explore the timber roof. Concept study only.";
+        drag the cut height down to explore the timber roof. Concept study only. \
+        In Simulation → Forces open Entrance canopy. The fixed concrete header carries four independent steel brackets. \
+        Adjust forces on panels 1–4 (90, 120, 165, 240 N down and 25 N outward each, gravity off). \
+        Connections compares each DIN 571 screw and assumed DuoPower plug against the library value for dry C20/25. \
+        The 180 mm contact arm is assumed. No sharing between panels, screw bending or header anchorage check. This is not a safety assessment.";
     let edits = project_file::info::edits(
         s.document(),
         &FileInfo {
@@ -278,18 +283,23 @@ fn save(mut s: Session, dir: &Path, cover: Option<&String>) -> Result {
     sheets::export(&doc, &model, dir)
 }
 fn main() -> Result {
-    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    let reuse_furniture = args.last().is_some_and(|s| s == "--reuse-furniture");
+    if reuse_furniture {
+        args.pop();
+    }
     let dir = Path::new(
         args.first()
-            .ok_or("Usage: house_demo OUTPUT_DIRECTORY [COVER.png]")?,
+            .ok_or("Usage: house_demo OUTPUT_DIRECTORY [COVER.png] [--reuse-furniture]")?,
     );
     fs::create_dir_all(dir)?;
     let mut house = House::new()?;
     house.structure()?;
     house.landscape()?;
     house.furnish()?;
-    furniture::install(&mut house, dir)?;
+    furniture::install(&mut house, dir, reuse_furniture)?;
     house.organize()?;
+    house.canopy()?;
     house.views()?;
     save(house.s, dir, args.get(1))
 }

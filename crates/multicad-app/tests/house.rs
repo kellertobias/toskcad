@@ -171,6 +171,56 @@ fn linden_house_keeps_levels_stairwells_fixtures_and_sheets()
             source.path
         );
     }
+    // Check the saved occurrence paths, including all four placements of one
+    // library definition. Independently sum panel moments about the header.
+    use multicad_core::simulation::{self, ConnectionKind};
+    let info = m.assembly_evaluation();
+    let mut study = doc.entities().find_map(simulation::force_study).unwrap();
+    assert_eq!(
+        doc.get(study.scope.unwrap()).unwrap().name,
+        "Entrance canopy"
+    );
+    assert_eq!(study.fixed.len(), 1);
+    assert_eq!(study.connections.len(), 4);
+    assert_eq!(study.inputs.len(), 4);
+    assert_eq!(study.acceleration_m_s2, [0.; 3]);
+    let mut markers = std::collections::BTreeSet::new();
+    for check in &study.connections {
+        assert_eq!(check.axis, 1);
+        assert!(study.fixed.contains(&check.link[0]));
+        assert_eq!(check.markers.len(), 1);
+        assert!(markers.insert(check.markers.first().unwrap().root));
+        let ConnectionKind::Library { install } = check.kind else {
+            panic!("Missing screw")
+        };
+        assert_eq!((install.diameter_mm, install.length_mm), (6, 60));
+        assert_eq!(install.contact_mm, Some(180.));
+    }
+    for last in [240., 480.] {
+        let result = study.solve(doc, &info, |id| m.solid(id)?.volume_mm3().ok())?;
+        for (check, load) in study.connections.iter().zip([90., 120., 165., last]) {
+            let demand = result.connection_demand(&study, check, |p| {
+                let b = &m.leaf_snapshot(p)?.bounds;
+                Some([b.min, b.max])
+            })?;
+            let moment = 0.614 * load + 0.113 * 25.;
+            assert!((demand.shear_n - load).abs() < 1e-6);
+            assert!((demand.normal_n - 25.).abs() < 1e-6);
+            assert!((demand.moment_nm - moment).abs() < 1e-6);
+            let comparison = demand.catalog.unwrap();
+            let tension = 25. + moment / 0.18;
+            assert!((comparison.tension_n - tension).abs() < 1e-6);
+            let ratio = comparison.ratio.unwrap();
+            assert!((ratio - tension.hypot(load) / 1100.).abs() < 1e-6);
+            assert_eq!(ratio > 1., load == 480.);
+        }
+        study
+            .inputs
+            .values_mut()
+            .find(|f| f.force_n[2] == -last)
+            .unwrap()
+            .force_n[2] = -480.;
+    }
     let book = drawings::books(doc).next().unwrap();
     let pages = drawings::read(doc, book)?
         .pages

@@ -104,7 +104,7 @@ fn write(dir: &Path, file: &str, title: &str, parts: Vec<Block>) -> Result {
     Ok(())
 }
 
-pub(super) fn install(house: &mut House, dir: &Path) -> Result {
+pub(super) fn install(house: &mut House, dir: &Path, reuse: bool) -> Result {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let pantry = shelves([600., 2300., 2100.], 6);
     // Rotate the shelving unit in the room to face west.
@@ -282,7 +282,7 @@ pub(super) fn install(house: &mut House, dir: &Path) -> Result {
             ],
         ),
     ] {
-        let source = if parts.is_empty() {
+        let source = if reuse || parts.is_empty() {
             sources.join(file)
         } else {
             write(dir, file, title, parts)?;
