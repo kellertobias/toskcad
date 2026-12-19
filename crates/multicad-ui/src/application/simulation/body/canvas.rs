@@ -30,6 +30,7 @@ impl Canvas {
         colors: &BTreeMap<OccurrencePath, [u8; 4]>,
         overlay: Option<super::balance::Overlay<'_>>,
         preview: Option<&super::preview::Preview>,
+        checks: &[multicad_core::simulation::ConnectionCheck],
     ) -> Result<Option<Option<OccurrencePath>>, String> {
         let changed = self
             .scene
@@ -120,12 +121,13 @@ impl Canvas {
                 }
             }
         }
-        let selection = response.clicked().then(|| {
+        let mut selection = response.clicked().then(|| {
             response
                 .interact_pointer_pos()
                 .and_then(|p| pick(self.camera, p))
                 .map(|hit| hit.path)
         });
+        let pointer = response.hover_pos();
         if let Some(preview) = preview
             && !response.dragged()
             && let Some(hit) = response.hover_pos().and_then(|pos| pick(self.camera, pos))
@@ -139,6 +141,53 @@ impl Canvas {
         viewport::paint_scene(&painter, rect, view, self.camera, None, *style);
         if let Some(overlay) = overlay {
             overlay.paint(&painter, self.camera, rect);
+        }
+        // A plate or panel may hide the actual screw. Project the saved
+        // receiver contact so a small or occluded fixing remains selectable.
+        let mut closest = 13.;
+        for (i, check) in checks.iter().enumerate() {
+            let multicad_core::simulation::ConnectionKind::Library { install } = check.kind else {
+                continue;
+            };
+            let Some(path) = check.markers.first() else {
+                continue;
+            };
+            let Some(&[r, g, b, a]) = colors.get(path) else {
+                continue;
+            };
+            let p = install.origin_mm;
+            let Some([at, _]) = self.camera.segment(p, p, rect) else {
+                continue;
+            };
+            if !rect.contains(at) {
+                continue;
+            }
+            let distance = pointer.map_or(f32::INFINITY, |p| p.distance(at));
+            let hovered = distance <= 13.;
+            if selection.is_some() && distance <= closest {
+                closest = distance;
+                selection = Some(Some(path.clone()));
+            }
+            painter.circle_filled(at, 12., Color32::from_rgba_unmultiplied(r, g, b, a));
+            painter.circle_stroke(
+                at,
+                12.,
+                Stroke::new(
+                    1.5,
+                    if hovered {
+                        Color32::WHITE
+                    } else {
+                        Color32::BLACK
+                    },
+                ),
+            );
+            painter.text(
+                at,
+                Align2::CENTER_CENTER,
+                format!("#{}", i + 1),
+                egui::FontId::proportional(11.),
+                Color32::BLACK,
+            );
         }
         Ok(selection)
     }
@@ -211,7 +260,8 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    if let Some(click) = canvas.show(ui, &source, &colors, None, None).unwrap() {
+                    if let Some(click) = canvas.show(ui, &source, &colors, None, None, &[]).unwrap()
+                    {
                         selected = Some(click);
                     }
                 },

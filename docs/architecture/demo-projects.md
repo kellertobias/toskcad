@@ -174,6 +174,27 @@ In **Render**, switch from **Street** to **Garden**, **Bathroom** or **Attic**. 
 
 **Drawings** contains seven A3 sheets. A-01 shows the site and roof at 1:125. A-02 through A-04 show the three floor plans at 1:50. A-05 cuts through the stair flights and A-06 faces the entrance. A-07 cuts the roof at +7,800 mm to show the attic. The floor dimensions reference wall faces. Room names and elevation labels are drawing notes. This is a concept study. Building regulations, accessibility and structural performance have not been assessed.
 
+### Inspect the canopy screws
+
+Open **Simulation → Forces → Connections**. The saved **Entrance canopy** study isolates the blue fixed header above the door. Click a numbered marker to inspect that connection, even when the panel covers the screw. Orbit below the panels to see the screw heads. Each connection links the header to a numbered plate. Its marker is a separate occurrence of the DIN 571 6 × 60 mm library screw.
+
+| Panel from left when facing the door | Force Z (N) | Force Y (N) |
+| --- | ---: | ---: |
+| 1 | −90 | −25 |
+| 2 | −120 | −25 |
+| 3 | −165 | −25 |
+| 4 | −240 | −25 |
+
+In **Adjust forces**, find **Canopy panel 4** and change **Force Z** to −480 N. Return to **Connections**. Only screw 4 crosses the example's comparison threshold. Reset the load to −240 N to restore the saved case.
+
+These are assumed net loads at each panel center. Gravity is off. Each steel panel, arm and plate (7,850 kg/m³, reference modulus 200,000 MPa) carries its own load to the concrete header (2,400 kg/m³). There is no load sharing. The header is fixed independently of the masonry. Each screw passes through a 14 mm plate into an assumed DuoPower 8 × 40 plug in dry C20/25. The model omits drilled holes and sleeves.
+
+The load center lies 614 mm outward and 113 mm above the fixing. The check adds direct outward force to the opening moment divided by an assumed 180 mm contact arm, then combines that tension with vertical shear as a vector. The resulting color compares demand with the catalog's single-plug value. This illustration does not check screw bending, anchor interaction, the attachment of the header, or structural safety.
+
+### Rebuild the house
+
+Use `--reuse-furniture` as the last argument to retain existing furniture identities when only the house changes. In that case copy just the house file back.
+
 To rebuild, choose a new output directory. Run from the repository root with the shipped workbench, cabinet and house cover available. Copy the generated house and all twelve furniture files together into examples/ after verification. The generator reopens the file and exports the drawing book there. For a catalog preview, export the Street camera as a PNG and pass that path as the second argument on a second run in a new directory.
 
 ```sh

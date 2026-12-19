@@ -363,6 +363,12 @@ impl Workspace {
                 &colors,
                 overlay,
                 (self.view == View::Deformation).then_some(&self.preview),
+                if self.view == View::Connections && self.result.as_ref().is_some_and(Result::is_ok)
+                {
+                    &self.study.connections
+                } else {
+                    &[]
+                },
             ) {
                 Ok(Some(choice)) => {
                     self.select(choice, tools::multiple(ui));
@@ -686,6 +692,32 @@ mod tests {
         );
         assert!(h.app.current().simulation.body.connection.invalid);
         assert!(!labels.iter().any(|s| s.contains("102.9%")));
+    }
+
+    #[test]
+    fn canopy_screw_badges_select_the_correct_saved_interface() {
+        use multicad_core::project_file;
+        let house = project_file::read(
+            &mut &include_bytes!("../../../../../examples/house.tcd")[..],
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap();
+        let mut h = Harness::with_size(house.project.document, egui::vec2(1440., 1100.));
+        h.click_label("Simulation");
+        h.click_label("Forces");
+        h.until("canopy connections", |app| {
+            app.current().simulation.body.result.is_some()
+        });
+        for i in [3, 0, 1, 2] {
+            h.click_label(&format!("#{}", i + 1));
+            let body = &h.app.current().simulation.body;
+            let check = &body.study.connections[i];
+            assert_eq!(body.connection.link.as_ref(), Some(&check.link));
+            assert_eq!(body.single(), check.markers.first());
+        }
+        h.click_label("Adjust forces");
+        assert!(!h.texts().iter().any(|label| label == "#4"));
     }
 
     #[test]
