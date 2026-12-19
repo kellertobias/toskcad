@@ -1,8 +1,0 @@
-{
-  "mode": "Render",
-  "project": "website/assets/drill-guide-studio.tcd",
-  "steps": [
-    "click:Save PNG · 1920 × 1080",
-    "png:saved"
-  ]
-}

@@ -62,18 +62,7 @@ The [offscreen runner](../docs/native-captures.md) sends input to the native app
 
 The landscape WB-102 presentation keeps the native isometric and its 22 weld callouts at drawing scale on the left. The unchanged order table is on the right, with the original title block below. The viewport paper in the house capture reflects the running app. The plan next to it opens as a blueprint.
 
-### Finished render
-
-Open the [saved drill guide](assets/drill-guide-studio.tcd) in Render. The scene keeps a 40° perspective camera, sun and point light. The project includes PETG parts and steel hardware. Save PNG exports the full image without UI overlays.
-
-To reproduce the published image, run the matching release from the repository root with a fresh output directory.
-
-```sh
-"$TOSKCAD" --record tools/fixtures/website-screenshots/export-render.json /tmp/guide-export
-cmp /tmp/guide-export/render.png website/assets/drill-guide-render.png
-```
-
-The [preparation timeline](../tools/fixtures/website-screenshots/prepare-render.json) starts from the bundled drill guide and saves the camera. To rebuild the scene, run it with `--record`, copy its `result.tcd` to `website/assets/drill-guide-studio.tcd`, then repeat the export. Copy `render.png` unchanged into the site and refresh its provenance and link hashes. The logo download is a byte-for-byte copy of `assets/branding/toskcad-logo.tcd`.
+The Render card uses the bundled drill guide with the native Gradient background and a 28° perspective camera. Its capture record identifies the local binary and commit.
 
 ## Feature manual
 

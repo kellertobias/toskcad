@@ -1,6 +1,6 @@
 const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (motion) {
-  const targets = document.querySelectorAll('.brand, nav a, .wordmark, .application figure > a, .application h3, .application figcaption > p, .supporting-shot, h1, .intro p, .action, .section-head h2, .section-head p, .workflow h2, .workflow p, .workflow dl > div, .development h2, .development-copy p, .resource-links a, footer > *');
+  const targets = document.querySelectorAll('.brand, nav a, .wordmark, .application figure > a, .application h3, .application figcaption > p, .supporting-shot, h1, .intro p, .action, .section-head h2, .section-head p, .workflow h2, .workflow p, .workflow dl > div, .development h2, .development-copy p, footer > *');
   const observer = new IntersectionObserver(entries => {
     entries.forEach(entry => {
       if (!entry.isIntersecting) return;
@@ -15,7 +15,7 @@ if (motion) {
 }
 
 const preview = document.querySelector('.image-preview');
-const imageLinks = [...document.querySelectorAll('.application a[href], .hero-shot, .feature-grid a[href], .render-example figure a[href]')].filter(link => link.querySelector('img'));
+const imageLinks = [...document.querySelectorAll('.application a[href], .hero-shot, .feature-grid a[href]')].filter(link => link.querySelector('img'));
 const gallery = [...new Map(imageLinks.map(link => [link.href, link])).values()];
 const previewImage = preview.querySelector('img');
 const caption = preview.querySelector('#preview-caption');

@@ -1,5 +1,5 @@
 {
-  "recipes": "59a48a227fcdcbf2e76803e5bd6f4b1bfd9b39e44b14d09ba9da640d0c6a168e",
+  "recipes": "9aeff7624df1d9e968fad5268c2558842d80cde876981fd448d7998b928b9101",
   "images": {
     "cabinet-assistant": "d4c8ee7d25fb3e541a6bccf05822a5e180b1d4dc383b976b3d2f59780bf047c4",
     "drill-guide-plate": "765ef9ea7e37b34c0bb0109a4462c304dc6bdcb163fd59c03226c5bc691ea861",
@@ -25,7 +25,7 @@
     "view-cutaway": "1503520ec402df87a003a353227d9681c0c5215536af868959e5429b1d790fb6",
     "view-drawings": "7fc15a16ec1295a277a9a9430f712b2ee1b4cc8c9fc31aaa46f9874ef7285890",
     "view-multi": "b7f7840a58d03cc208d82db984f0b70e0229ab70c79abe4b7d058497fe012a23",
-    "view-render": "b028e20043b26857a48babe5f97d537da3e020c5eadba431079b3faa06767dc8",
+    "view-render": "fd07eb16550f3f418bacdf16db6784f24cc3e1f10d1a2ecefcc01d11ee0ab087",
     "workbench-weld-inspector": "d8ef70688d8cc3b505b43f830d57255baac3d2015bb4884dbac223e77be1e0a5"
   },
   "captures": {
@@ -78,8 +78,8 @@
       "state": "49633fc3539ff6a42837b5f64f34f2a9510a49140b2b9541d9332f2f9ef006e1"
     },
     "view-render": {
-      "png": "0bbb8aa12b64e1ac81d2053535569ada3a97efd99c2572ae26f2a26e5bbdd75e",
-      "state": "35eceabf7d0257436f93c442f2fc3d0aa1f720ea798f435eef1b662ace9bd382"
+      "png": "f3744c37b5a61ff7bd44fbac7a8971847813b58fcdacc3d69307009666b0a046",
+      "state": "1ef76b3e4dd884ad02360b54bfab2067fd74ceb4abd0e40149aeb98e94f19f25"
     },
     "view-drawings": {
       "png": "283f314f708e1bb8f5030a6c53389b82bd9a25f9f50abd06da2814f37cca86a4",
