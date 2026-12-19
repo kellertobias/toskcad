@@ -8,6 +8,16 @@ import {requireVersion} from './release-policy.mjs';
 
 export const portableName=version=>`multicad-${requireVersion(version)}-windows-x64.exe`;
 
+export function verifyInvalidOption(executable,{cwd,env}={}){
+  const invalid=spawnSync(executable,['--invalid-option'],{cwd,env,encoding:'utf8',timeout:30000});
+  if(invalid.error)throw invalid.error;
+  const expected='multicad: unsupported argument "--invalid-option"; see --help';
+  if(invalid.status!==2||invalid.stdout!==''||invalid.stderr.trimEnd()!==expected){
+    const {status,stdout,stderr}=invalid;
+    throw new Error(`Expected exit 2, empty stdout and "${expected}" on stderr, received ${JSON.stringify({status,stdout,stderr}).slice(0,512)}`);
+  }
+}
+
 export async function smokePortable(executable,{version,commit,validateDiagnostics}){
   const scratch=mkdtempSync(join(tmpdir(),'multicad-portable-'));
   try{
@@ -39,11 +49,7 @@ export async function smokePortable(executable,{version,commit,validateDiagnosti
 
     auditRuntime(isolated);
     if(run(['--version'])!==`ToskCAD ${version}`)throw new Error('Standalone executable reports a different version');
-    const invalid=spawnSync(isolated,['--invalid-option'],{cwd,env,encoding:'utf8',timeout:30000});
-    if(invalid.error)throw invalid.error;
-    if(invalid.status!==2||invalid.stdout!==''||!invalid.stderr.includes('unsupported arguments')){
-      throw new Error('Windows CLI must report bad arguments on stderr with exit code 2');
-    }
+    verifyInvalidOption(isolated,{cwd,env});
     const diagnostics=run(['--diagnostics']);
     validateDiagnostics(diagnostics,version,commit,'windows-x64');
     if(!/^Bundled resources: embedded\r?$/m.test(diagnostics))throw new Error('Standalone executable does not report embedded resources');

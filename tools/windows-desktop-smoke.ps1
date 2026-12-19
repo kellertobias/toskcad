@@ -35,8 +35,12 @@ function Test-DesktopLaunch([string]$Target, [switch]$OpenProject) {
         do {
             Start-Sleep -Milliseconds 250
             $app.Refresh()
-            if ($app.HasExited) { throw "Desktop startup failed with exit code $($app.ExitCode)" }
-            if ([DateTime]::UtcNow -gt $limit) { throw "No responsive ToskCAD window for $Target" }
+            if ($app.HasExited) {
+                $detail = Get-ChildItem -LiteralPath $env:TEMP -Filter 'multicad-startup-*.log' |
+                    ForEach-Object { Get-Content -LiteralPath $_.FullName -TotalCount 5 }
+                throw "Desktop startup failed with exit code $($app.ExitCode) $detail"
+            }
+            if ([DateTime]::UtcNow -gt $limit) { throw "Desktop not ready for $Target (title $($app.MainWindowTitle), project $OpenProject)" }
             $ready = $app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -like '*ToskCAD*' -and $app.Responding
             if ($OpenProject -and $ready) {
                 $recent = Join-Path $env:LOCALAPPDATA 'MultiCAD\recent-projects.json'
@@ -45,6 +49,7 @@ function Test-DesktopLaunch([string]$Target, [switch]$OpenProject) {
             }
         } until ($ready)
         [ToskWindowProbe]::Check($app.Id)
+        Write-Output "Responsive ToskCAD window without console for $Target (project $OpenProject)"
         if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
             throw "Desktop window failed to close normally for $Target"
         }
