@@ -28,6 +28,25 @@ fn ink(page: &mut Page, kind: AnnotationKind) {
     });
 }
 const GUIDE: f64 = 0.11;
+// The crown and foot keep their original 37.2 mm span. Derive the
+// remaining outside vertices from the same circle, including both bevels.
+const CENTER: Point = [454., 372.];
+const CROWN: Point = [472., 186.];
+const TIP_X: f64 = 552.;
+fn radius() -> f64 {
+    (CROWN[0] - CENTER[0]).portable_hypot(CROWN[1] - CENTER[1])
+}
+fn left(y: f64) -> Point {
+    let dy = y - CENTER[1];
+    [CENTER[0] - (radius() * radius() - dy * dy).sqrt(), y]
+}
+fn upper_tip() -> Point {
+    let dx = TIP_X - CENTER[0];
+    [TIP_X, CENTER[1] - (radius() * radius() - dx * dx).sqrt()]
+}
+fn mirror([x, y]: Point) -> Point {
+    [x, 2. * CENTER[1] - y]
+}
 fn guides(page: &mut Page) {
     // Blueprint centre lines, baseline and counters in source pixels.
     let mut line = |a: Point, b: Point, dashed: bool| {
@@ -68,7 +87,7 @@ fn guides(page: &mut Page) {
     }
     for (x, t, b) in [
         (199., 166., 580.),
-        (315., 243., 500.),
+        (left(287.)[0], 243., 500.),
         (349., 128., 269.),
         (472., 129., 601.),
         (577., 127., 288.),
@@ -95,8 +114,8 @@ fn guides(page: &mut Page) {
         );
     }
     for (a, b) in [
-        ([315., 287.], [370., 312.]),
-        ([315., 466.], [387., 463.]),
+        (left(287.), [370., 312.]),
+        (mirror(left(287.)), [387., 463.]),
         ([408., 431.], [408., 459.]),
         ([408., 459.], [552., 518.]),
         ([382., 292.], [440., 232.]),
@@ -109,7 +128,7 @@ fn guides(page: &mut Page) {
     ] {
         line(a, b, true);
     }
-    for [cx, cy] in [[883., 422.], [1420., 378.], [1510., 288.], [1510., 468.]] {
+    for [cx, cy] in [[1420., 378.], [1510., 288.], [1510., 468.]] {
         for d in [-7., 7.] {
             line([cx - 7., cy - d], [cx + 7., cy + d], false);
         }
@@ -138,14 +157,6 @@ fn guides(page: &mut Page) {
     }
     for x in [1306., 1528.] {
         line([x, 516.], [x, 565.], false);
-    }
-    let ellipse = |deg: f64| {
-        let (s, c) = deg.to_radians().portable_sin_cos();
-        [445. + 169. * c, 373. + 189. * s]
-    };
-    for i in 0..64 {
-        let start = 360. * i as f64 / 64.;
-        line(ellipse(start), ellipse(start + 4.4), false);
     }
     for i in 0..24 {
         ink(
@@ -179,10 +190,10 @@ fn strokes(page: &mut Page) {
     };
     path(
         &[
-            [315., 287.],
-            [328., 265.],
-            [472., 186.],
-            [552., 227.],
+            left(287.),
+            left(265.),
+            CROWN,
+            upper_tip(),
             [552., 275.],
             [525., 290.],
             [495., 276.],
@@ -192,18 +203,18 @@ fn strokes(page: &mut Page) {
             [482., 463.],
             [509., 448.],
             [552., 469.],
-            [552., 516.],
-            [472., 558.],
-            [329., 487.],
-            [315., 466.],
-            [315., 287.],
+            mirror(upper_tip()),
+            mirror(CROWN),
+            mirror(left(265.)),
+            mirror(left(287.)),
+            left(287.),
         ],
         0.5,
     );
     for line in [
-        &[[328., 265.], [382., 292.], [408., 319.]][..],
+        &[left(265.), [382., 292.], [408., 319.]][..],
         &[
-            [532., 216.75],
+            [532., CROWN[1] + 0.75 * (upper_tip()[1] - CROWN[1])],
             [382., 292.],
             [369., 312.],
             [369., 444.],
@@ -297,7 +308,7 @@ fn strokes(page: &mut Page) {
     for (center, radius_mm, start_deg, sweep_deg) in [
         ([234., 402.], 2.2, 0., 360.),
         ([883., 422.], 8.2, 0., 360.),
-        ([883., 422.], 0.27, 0., 360.),
+        ([883., 422.], 0.72, 0., 360.),
         ([1420., 378.], 12.8, 45., 270.),
         ([1883., 378.], 12.8, -90., 180.),
     ] {
@@ -317,7 +328,7 @@ fn strokes(page: &mut Page) {
             AnnotationKind::Draft {
                 geometry,
                 line_width_mm: if radius_mm < 1. {
-                    0.58
+                    1.5
                 } else if radius_mm < 3. {
                     0.4
                 } else if radius_mm < 10. {
@@ -328,12 +339,22 @@ fn strokes(page: &mut Page) {
             },
         );
     }
+    ink(
+        page,
+        AnnotationKind::Draft {
+            geometry: DraftGeometry::Circle {
+                center: paper(CENTER),
+                radius_mm: radius() / 10.,
+            },
+            line_width_mm: GUIDE,
+        },
+    );
 }
 fn dimensions(page: &mut Page) {
     for (a, b, offset_mm) in [
         ([205., 560.], [2011., 560.], -22.),
-        ([315., 186.], [552., 186.], 16.),
-        ([315., 186.], [315., 558.], -25.),
+        ([left(287.)[0], 186.], [TIP_X, 186.], 16.),
+        ([left(287.)[0], 186.], [left(287.)[0], 558.], -25.),
         ([205., 286.], [205., 474.], -6.),
         ([618., 254.], [826., 254.], 12.),
         ([801., 422.], [965., 422.], -20.),
@@ -392,7 +413,11 @@ fn sketch(session: &mut Session, page: &Page) -> Result<(), Error> {
         }
     };
     for a in &page.annotations {
-        let AnnotationKind::Draft { ref geometry, .. } = a.kind else {
+        let AnnotationKind::Draft {
+            ref geometry,
+            line_width_mm,
+        } = a.kind
+        else {
             continue;
         };
         match *geometry {
@@ -404,6 +429,14 @@ fn sketch(session: &mut Session, page: &Page) -> Result<(), Error> {
             DraftGeometry::Circle { center, radius_mm } => {
                 let c = point(&mut source, center);
                 source.add_circle(c, radius_mm);
+                if line_width_mm == GUIDE {
+                    source
+                        .sketch
+                        .curves
+                        .last_mut()
+                        .expect("added circle")
+                        .construction = true;
+                }
             }
             DraftGeometry::Arc {
                 center: [x, y],
@@ -448,7 +481,7 @@ fn main() -> Result<(), Error> {
     page.info.title = "Logo construction".into();
     page.info.author = "ToskCAD".into();
     page.info.project = NAME.into();
-    page.info.revision = "B".into();
+    page.info.revision = "C".into();
     strokes(&mut page);
     sketch(&mut session, &page)?;
     // Dashes are paper-space construction marks, not separate sketch entities.
