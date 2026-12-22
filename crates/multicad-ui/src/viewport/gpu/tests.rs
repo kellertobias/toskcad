@@ -1534,22 +1534,32 @@ fn distant_visible_edges_hide_the_rear_plate_in_both_projections() {
         .unwrap(),
         color: [240, 40, 40, 255],
     };
-    let front = plate(front, [0., 0., 8.]);
-    let rear = plate(rear, [40., 40., 0.]);
+    // A remote instance puts the eye inside the scene bounds. The two
+    // nearby plates still need distinct depths when viewed from afar.
+    let remote = plate(front, [1_000_000., 0., 1_000_000.]);
+    let front = plate(front, [0., 0., 4.1]);
+    let mut rear = plate(rear, [40., 40., 0.]);
+    rear.color = [40, 40, 240, 255];
     let stamp = SceneStamp {
         document: EntityId::new(),
         revision: 0,
         generation: 0,
     };
-    let combined =
-        Arc::new(Scene::new(stamp, geometry.clone(), vec![front.clone(), rear]).unwrap());
-    let front_only = Arc::new(Scene::new(stamp, geometry, vec![front]).unwrap());
+    let combined = Arc::new(
+        Scene::new(
+            stamp,
+            geometry.clone(),
+            vec![front.clone(), rear, remote.clone()],
+        )
+        .unwrap(),
+    );
+    let front_only = Arc::new(Scene::new(stamp, geometry, vec![front, remote]).unwrap());
     let (color, depth, readback) = targets(&device);
     for perspective in [false, true] {
-        for scale in [0.2, 0.8] {
+        for scale in [0.1, 0.2, 0.8] {
             let camera = Camera {
                 roll: 0.0,
-                target: [90., 70., 12.],
+                target: [90., 70., 8.1],
                 yaw: 0.,
                 pitch: std::f32::consts::FRAC_PI_2,
                 scale,

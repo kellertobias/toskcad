@@ -165,6 +165,7 @@ struct Renderer {
     stock_pipeline: wgpu::RenderPipeline,
     highlight_faces: [wgpu::RenderPipeline; 2],
     highlight_edges: wgpu::RenderPipeline,
+    depth_reset: wgpu::RenderPipeline,
     axes_pipeline: wgpu::RenderPipeline,
     axes_vertices: wgpu::Buffer,
     panes: [Pane; PANE_COUNT],
@@ -293,7 +294,7 @@ impl Renderer {
             pipeline(
                 wgpu::PrimitiveTopology::TriangleList,
                 "fragment",
-                wgpu::CompareFunction::LessEqual,
+                wgpu::CompareFunction::GreaterEqual,
                 true,
                 Default::default(),
                 false,
@@ -301,7 +302,7 @@ impl Renderer {
             pipeline(
                 wgpu::PrimitiveTopology::LineList,
                 "line_fragment",
-                wgpu::CompareFunction::LessEqual,
+                wgpu::CompareFunction::GreaterEqual,
                 false,
                 Default::default(),
                 false,
@@ -318,7 +319,7 @@ impl Renderer {
         let stock_pipeline = pipeline(
             wgpu::PrimitiveTopology::TriangleList,
             "fragment",
-            wgpu::CompareFunction::LessEqual,
+            wgpu::CompareFunction::GreaterEqual,
             true,
             Default::default(),
             true,
@@ -327,7 +328,7 @@ impl Renderer {
             pipeline(
                 wgpu::PrimitiveTopology::TriangleList,
                 "highlight_fragment",
-                wgpu::CompareFunction::LessEqual,
+                wgpu::CompareFunction::GreaterEqual,
                 true,
                 Default::default(),
                 stock,
@@ -336,11 +337,42 @@ impl Renderer {
         let highlight_edges = pipeline(
             wgpu::PrimitiveTopology::LineList,
             "highlight_fragment",
-            wgpu::CompareFunction::LessEqual,
+            wgpu::CompareFunction::GreaterEqual,
             false,
             Default::default(),
             false,
         );
+        let depth_reset = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("CAD pane depth reset"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("depth_reset_vertex"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("depth_reset_fragment"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::empty(),
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let axes_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("CAD world origin axes"),
             layout: Some(&pipeline_layout),
@@ -361,7 +393,7 @@ impl Renderer {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -398,6 +430,7 @@ impl Renderer {
             stock_pipeline,
             highlight_faces,
             highlight_edges,
+            depth_reset,
             axes_pipeline,
             axes_vertices,
             contour_layout,
@@ -642,7 +675,7 @@ impl Renderer {
                     }
                     words(&mut bytes, emphasis);
                     // Further faces of one instance are highlight-only overlay
-                    // records (w = 1): identical placement at LessEqual depth,
+                    // records (w = 1): identical placement at GreaterEqual depth,
                     // every other triangle and edge is discarded in the shader.
                     for ordinal in extra {
                         for row in instance.transform.rows() {
@@ -678,46 +711,42 @@ impl Renderer {
         pane.origin_axes = origin_axes;
         let [right, up, forward] = camera.basis();
         let distance = camera.eye_distance(size.y);
-        let margin = VIEW_DEPTH_MARGIN_MM as f32;
         let mut near = PERSPECTIVE_NEAR_MM;
         let mut far = distance + 1.;
-        let mut nearest = f32::INFINITY;
-        let mut farthest = f32::NEG_INFINITY;
-        let mut include_depth = |depth: f32| {
-            nearest = nearest.min(depth);
-            farthest = farthest.max(depth);
-        };
-        let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-        for corner in references.iter().flat_map(ReferencePlane::corners) {
-            include_depth(camera.project(corner.map(|x| x as f32), viewport)[2]);
-        }
-        if let Some(bounds) = scene.world_bounds() {
-            let [front, back] = camera.bounds_depths(bounds, size.y);
-            include_depth(front as f32);
-            include_depth(back as f32);
-        }
-        if origin_axes {
-            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-            for (end, _) in ORIGIN_AXES {
-                if let Some(segment) = camera.clip_segment([0.; 3], end, rect) {
-                    let [a, b] = segment.map(|p| camera.project(p.map(|v| v as f32), rect));
-                    // An offscreen guide must not reduce solid depth precision.
-                    if egui::Rect::from_two_pos(egui::pos2(a[0], a[1]), egui::pos2(b[0], b[1]))
-                        .intersects(rect)
-                    {
-                        include_depth(a[2]);
-                        include_depth(b[2]);
+        if !camera.perspective {
+            let mut nearest = f32::INFINITY;
+            let mut farthest = f32::NEG_INFINITY;
+            let mut include_depth = |depth: f32| {
+                nearest = nearest.min(depth);
+                farthest = farthest.max(depth);
+            };
+            let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for corner in references.iter().flat_map(ReferencePlane::corners) {
+                include_depth(camera.project(corner.map(|x| x as f32), viewport)[2]);
+            }
+            if let Some(bounds) = scene.world_bounds() {
+                let [front, back] = camera.bounds_depths(bounds, size.y);
+                include_depth(front as f32);
+                include_depth(back as f32);
+            }
+            if origin_axes {
+                let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                for (end, _) in ORIGIN_AXES {
+                    if let Some(segment) = camera.clip_segment([0.; 3], end, rect) {
+                        let [a, b] = segment.map(|p| camera.project(p.map(|v| v as f32), rect));
+                        // An offscreen guide must not reduce solid depth precision.
+                        if egui::Rect::from_two_pos(egui::pos2(a[0], a[1]), egui::pos2(b[0], b[1]))
+                            .intersects(rect)
+                        {
+                            include_depth(a[2]);
+                            include_depth(b[2]);
+                        }
                     }
                 }
             }
-        }
-        if nearest.is_finite() && farthest.is_finite() {
-            // Fit the perspective depth range to the visible geometry. A near
-            // plane at the eye gives distant surfaces almost the same depth.
-            if camera.perspective {
-                near = (nearest - margin).max(near);
-                far = (farthest + margin).max(near + margin);
-            } else {
+            if nearest.is_finite() && farthest.is_finite() {
+                let extent = distance.max(nearest.abs()).max(farthest.abs());
+                let margin = (VIEW_DEPTH_MARGIN_MM as f32).max(8. * f32::EPSILON * extent);
                 // Orthographic XY projection has no eye plane. Geometry in
                 // front of the nominal eye still belongs to the same image.
                 near = near.min(nearest - margin);
@@ -763,6 +792,8 @@ impl Renderer {
     }
     fn paint(&self, pass: &mut wgpu::RenderPass<'_>, style: DisplayStyle, slot: usize) {
         let pane = &self.panes[slot];
+        pass.set_pipeline(&self.depth_reset);
+        pass.draw(0..3, 0..1);
         pass.set_bind_group(0, &pane.bind_group, &[]);
         let contours = pane
             .scene

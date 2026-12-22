@@ -20,6 +20,15 @@ struct Fragment {
     @location(2) @interpolate(flat) emphasis: u32,
     @location(3) stock_mm: vec3<f32>, @location(4) @interpolate(flat) stock_code: u32,
 }
+// egui shares a depth attachment across panes. Clear just this viewport
+// to the farthest reversed depth without touching its background color.
+@vertex fn depth_reset_vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    return vec4(p[i], 0.0, 1.0);
+}
+@fragment fn depth_reset_fragment() -> @location(0) vec4<f32> {
+    return vec4(0.0);
+}
 fn project(world: vec3<f32>, bias_edge: bool) -> vec4<f32> {
     let relative = world - camera.focus.xyz;
     let x = dot(relative, camera.right.xyz) * camera.viewport.z * 2.0 / camera.viewport.x;
@@ -29,15 +38,16 @@ fn project(world: vec3<f32>, bias_edge: bool) -> vec4<f32> {
     // after projection can pull edges through distant surfaces in perspective.
     let edge = bias_edge && z > camera.clip.x;
     let test_z = select(z, max(camera.clip.x, z - 0.05), edge);
-    let span = camera.clip.y - camera.clip.x;
-    var w = 1.0;
-    var depth = (test_z - camera.clip.x) / span;
     if camera.clip.z > 0.5 {
-        w = z / camera.viewport.w;
-        depth *= camera.clip.y / camera.viewport.w;
+        // After division by w this is near / test_z. Depth32Float retains
+        // relative precision even when the eye is inside a very large model.
+        let w = z / camera.viewport.w;
+        var depth = camera.clip.x / camera.viewport.w;
         if edge { depth *= z / test_z; }
+        return vec4(x, y, depth, w);
     }
-    return vec4(x, y, depth, w);
+    let depth = (camera.clip.y - test_z) / (camera.clip.y - camera.clip.x);
+    return vec4(x, y, depth, 1.0);
 }
 fn solid_vertex(v: Vertex, stock: vec4<f32>) -> Fragment {
     let local = vec4(v.position, 1.0);

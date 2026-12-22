@@ -110,7 +110,7 @@ impl Images {
         };
         Self {
             plain: pipeline(wgpu::CompareFunction::Always),
-            tested: pipeline(wgpu::CompareFunction::LessEqual),
+            tested: pipeline(wgpu::CompareFunction::GreaterEqual),
             layout,
             sampler,
             cache: BTreeMap::new(),
