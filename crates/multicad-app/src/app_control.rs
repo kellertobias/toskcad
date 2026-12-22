@@ -17,6 +17,48 @@ use std::{
     },
 };
 
+// This opt-in belongs to the local desktop host. Portable settings and
+// projects must never be able to enable a listener on another machine.
+#[cfg(unix)]
+struct Startup {
+    path: PathBuf,
+    enabled: bool,
+}
+#[cfg(unix)]
+impl Startup {
+    const OPT_IN: &[u8] = b"enabled\n";
+
+    fn load(directory: PathBuf) -> std::io::Result<Self> {
+        let path = directory.join("mcp-startup");
+        let enabled = match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e),
+            Ok(meta) if meta.is_file() && meta.len() == Self::OPT_IN.len() as u64 => {
+                std::fs::read(&path)? == Self::OPT_IN
+            }
+            Ok(_) => false,
+        };
+        Ok(Self { path, enabled })
+    }
+
+    fn save(&mut self, enabled: bool) -> std::io::Result<()> {
+        use std::io::Write;
+        if enabled {
+            let directory = self.path.parent().expect("startup file has a parent");
+            std::fs::create_dir_all(directory)?;
+            let mut file = tempfile::NamedTempFile::new_in(directory)?;
+            file.write_all(Self::OPT_IN)?;
+            file.persist(&self.path)?;
+        } else if let Err(e) = std::fs::remove_file(&self.path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e);
+        }
+        self.enabled = enabled;
+        Ok(())
+    }
+}
+
 struct WindowHost {
     geometry_backend: GeometryBackend,
     pair_cycle_proofs: Option<multicad_model::PairCycleProofStore>,
@@ -72,10 +114,40 @@ pub struct WindowControl {
     clients: Arc<Mutex<BTreeMap<u64, String>>>,
     #[cfg(unix)]
     listener: Option<multicad_mcp::local_socket::Listener>,
+    #[cfg(unix)]
+    startup: Option<Startup>,
     error: Option<String>,
 }
 impl WindowControl {
-    pub fn new(
+    pub fn desktop(wake: egui::Context, backend: GeometryBackend) -> Self {
+        let control = Self::new(wake, default_endpoint(), backend);
+        #[cfg(unix)]
+        if let Some(directory) =
+            crate::files::ProjectStore::user_directory().filter(|p| p.is_absolute())
+        {
+            return control.with_startup(directory);
+        }
+        control
+    }
+
+    #[cfg(unix)]
+    fn with_startup(mut self, directory: PathBuf) -> Self {
+        match Startup::load(directory) {
+            Ok(startup) => {
+                let enabled = startup.enabled;
+                self.startup = Some(startup);
+                if enabled {
+                    // set_enabled retains any bind error for the connection panel.
+                    // Another window may already be serving this user.
+                    let _ = self.set_enabled(true);
+                }
+            }
+            Err(error) => self.error = Some(format!("Cannot load MCP startup setting: {error}")),
+        }
+        self
+    }
+
+    fn new(
         wake: egui::Context,
         endpoint: Result<PathBuf, String>,
         geometry_backend: GeometryBackend,
@@ -91,6 +163,8 @@ impl WindowControl {
             clients: Arc::default(),
             #[cfg(unix)]
             listener: None,
+            #[cfg(unix)]
+            startup: None,
             error: None,
         }
     }
@@ -164,9 +238,21 @@ impl ExternalControl for WindowControl {
             Ok(())
         }
     }
+    #[cfg(unix)]
+    fn set_start_on_launch(&mut self, enabled: bool) -> Result<(), String> {
+        self.startup
+            .as_mut()
+            .ok_or("MCP startup preferences are unavailable in this host")?
+            .save(enabled)
+            .map_err(|error| format!("Cannot save MCP startup setting: {error}"))
+    }
     fn status(&self) -> ControlStatus {
         ControlStatus {
             enabled: self.enabled(),
+            #[cfg(unix)]
+            start_on_launch: self.startup.as_ref().map(|pref| pref.enabled),
+            #[cfg(not(unix))]
+            start_on_launch: None,
             endpoint: self.endpoint.as_ref().ok().map(|p| p.display().to_string()),
             clients: self
                 .clients
@@ -345,6 +431,100 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         worker.join().unwrap()
+    }
+
+    #[test]
+    fn startup_is_opt_in_and_independent_of_the_current_session() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("private/app.sock");
+        let profile = directory.path().join("profile");
+        let launch = || {
+            WindowControl::new(
+                egui::Context::default(),
+                Ok(socket.clone()),
+                GeometryBackend::Rust,
+            )
+            .with_startup(profile.clone())
+        };
+        let mut first = launch();
+        assert_eq!(first.status().start_on_launch, Some(false));
+        assert!(!first.enabled());
+        first.set_enabled(true).unwrap();
+        drop(first);
+        let mut second = launch();
+        assert!(
+            !second.enabled(),
+            "a session switch does not grant future access"
+        );
+        second.set_start_on_launch(true).unwrap();
+        assert!(!second.enabled());
+        drop(second);
+
+        let mut third = launch();
+        assert!(third.enabled());
+        assert_eq!(third.status().start_on_launch, Some(true));
+        let busy = launch();
+        assert!(!busy.enabled());
+        assert!(busy.status().error.unwrap().contains("already accepts"));
+        assert_eq!(busy.status().start_on_launch, Some(true));
+        drop(busy);
+        third.set_enabled(false).unwrap();
+        assert!(!socket.exists());
+        drop(third);
+
+        let mut fourth = launch();
+        assert!(fourth.enabled());
+        fourth.set_start_on_launch(false).unwrap();
+        assert!(fourth.enabled());
+        let mut app = Application::new(Box::new(crate::files::SnapshotStore)).unwrap();
+        app.set_external_control(Box::new(fourth));
+        let path = socket.clone();
+        let info = pump(&mut app, move || {
+            connect(&path).call("document_info", json!({}))
+        });
+        assert_eq!(info["scope"]["mode"], "application");
+        drop(app);
+        assert!(!launch().enabled());
+    }
+
+    #[test]
+    fn invalid_startup_data_and_a_blocked_endpoint_fail_closed() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("private/app.sock");
+        let profile = directory.path().to_path_buf();
+        let marker = profile.join("mcp-startup");
+        let launch = || {
+            WindowControl::new(
+                egui::Context::default(),
+                Ok(socket.clone()),
+                GeometryBackend::Rust,
+            )
+            .with_startup(profile.clone())
+        };
+        std::fs::write(&marker, b"invalid\n").unwrap();
+        assert!(!launch().enabled());
+        std::fs::remove_file(&marker).unwrap();
+        let other = profile.join("other");
+        std::fs::write(&other, Startup::OPT_IN).unwrap();
+        std::os::unix::fs::symlink(&other, &marker).unwrap();
+        assert!(!launch().enabled());
+        std::fs::remove_file(&marker).unwrap();
+        std::fs::create_dir(&marker).unwrap();
+        let mut blocked = launch();
+        assert!(blocked.set_start_on_launch(true).is_err());
+        assert_eq!(blocked.status().start_on_launch, Some(false));
+        std::fs::remove_dir(&marker).unwrap();
+        blocked.set_start_on_launch(true).unwrap();
+        blocked.set_enabled(true).unwrap();
+        drop(blocked);
+        std::fs::write(&socket, b"keep").unwrap();
+        let failed = launch();
+        assert!(!failed.enabled());
+        assert!(failed.status().error.unwrap().contains("Not a socket"));
+        assert_eq!(std::fs::read(&socket).unwrap(), b"keep");
+        std::fs::remove_file(&socket).unwrap();
+        drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+        assert!(launch().enabled(), "a stale socket is recoverable");
     }
 
     #[test]

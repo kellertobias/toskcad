@@ -6,7 +6,7 @@ use rmcp::ServiceExt;
 use std::{
     io::{Read, Write},
     os::unix::{
-        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
         net::UnixStream,
     },
     path::{Path, PathBuf},
@@ -64,6 +64,9 @@ fn private_directory(socket: &Path) -> Result<(), String> {
 }
 
 pub struct Listener {
+    // Held through Drop so simultaneous desktop launches cannot race to
+    // replace a stale socket or unlink another window's live endpoint.
+    _lock: std::fs::File,
     runtime: Option<tokio::runtime::Runtime>,
     path: PathBuf,
 }
@@ -76,11 +79,30 @@ impl Listener {
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         private_directory(&path)?;
-        if path.exists() {
-            if UnixStream::connect(&path).is_ok() {
-                return Err("Another MultiCAD window already accepts MCP connections".into());
+        const BUSY: &str = "Another MultiCAD window already accepts MCP connections";
+        let mut lock_name = path.as_os_str().to_owned();
+        lock_name.push(".lock");
+        let lock = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock_name)
+            .map_err(|e| e.to_string())?;
+        lock.try_lock().map_err(|e| match e {
+            std::fs::TryLockError::WouldBlock => BUSY.to_owned(),
+            std::fs::TryLockError::Error(e) => e.to_string(),
+        })?;
+        if let Ok(meta) = path.symlink_metadata() {
+            if !meta.file_type().is_socket() {
+                return Err(format!("Not a socket: {}", path.display()));
             }
-            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+            match UnixStream::connect(&path) {
+                Ok(_) => return Err(BUSY.into()),
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+                }
+                Err(e) => return Err(e.to_string()),
+            }
         }
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -119,6 +141,7 @@ impl Listener {
             }
         });
         Ok(Self {
+            _lock: lock,
             runtime: Some(runtime),
             path,
         })

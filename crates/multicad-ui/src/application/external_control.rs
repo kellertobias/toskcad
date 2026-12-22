@@ -11,6 +11,8 @@ use std::collections::BTreeSet;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ControlStatus {
     pub enabled: bool,
+    /// Only available on desktop hosts with a persistent local profile.
+    pub start_on_launch: Option<bool>,
     /// Where same-user local clients connect, shown to the user.
     pub endpoint: Option<String>,
     pub clients: Vec<ControlClient>,
@@ -28,6 +30,9 @@ pub struct ControlRequest {
 /// Supplied by the executable; the UI never sees transports or protocols.
 pub trait ExternalControl: Send {
     fn set_enabled(&mut self, enabled: bool) -> Result<(), String>;
+    fn set_start_on_launch(&mut self, _enabled: bool) -> Result<(), String> {
+        Err("MCP startup preferences are unavailable in this host".into())
+    }
     fn status(&self) -> ControlStatus;
     fn poll(&mut self) -> Option<ControlRequest>;
 }
@@ -127,6 +132,16 @@ impl Application {
     }
     fn run_control_job(&mut self, request: ControlRequest) {
         let active = self.current().local_id;
+        // A client may connect before the user chooses New or Open. Never
+        // bind it to the disposable Welcome document, even for an inspection.
+        if self.welcome_placeholder == Some(active)
+            && !self.control_bindings.contains_key(&request.connection)
+        {
+            (request.job)(Err(
+                "Open or create a project in ToskCAD, then retry this call.".into(),
+            ));
+            return;
+        }
         let bound = *self
             .control_bindings
             .entry(request.connection)
@@ -300,6 +315,17 @@ impl Application {
             .changed()
             && let Some(control) = self.external_control.as_mut()
             && let Err(error) = control.set_enabled(enabled)
+        {
+            self.message = error;
+            self.message_error = true;
+        }
+        if let Some(mut startup) = status.start_on_launch
+            && ui
+                .checkbox(&mut startup, crate::localization::text("Start MCP when ToskCAD opens"))
+                .on_hover_text(crate::localization::text("Applies to future launches on this device. Use Allow local MCP connections for this session."))
+                .changed()
+            && let Some(control) = self.external_control.as_mut()
+            && let Err(error) = control.set_start_on_launch(startup)
         {
             self.message = error;
             self.message_error = true;
@@ -531,6 +557,32 @@ mod tests {
             }),
         });
         seen
+    }
+
+    #[test]
+    fn connecting_at_welcome_waits_for_a_real_project_before_binding() {
+        let mut app = Application::welcome(Box::new(Storage)).unwrap();
+        let queue = Queue::default();
+        app.set_external_control(Box::new(queue.clone()));
+        let early = rename(&queue, "Hidden");
+        assert!(app.run_external_jobs());
+        assert!(
+            early
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .unwrap_err()
+                .contains("Open or create")
+        );
+        assert!(app.control_bindings.is_empty());
+        assert_eq!(app.current().session.revision(), 0);
+
+        app.invoke(Command::New, &[], Channel::Ui).unwrap();
+        let retried = rename(&queue, "Visible");
+        assert!(app.run_external_jobs());
+        assert_eq!(*retried.lock().unwrap(), Some(Ok("Visible".into())));
+        assert_eq!(app.current().session.document().name(), "Visible");
     }
 
     #[test]

@@ -175,6 +175,9 @@ All tags	Alle Schlagwörter
 All visible bodies	Alle sichtbaren Körper
 Allow exact geometry behind other visible faces. Explicit source inspection can display a retained source definition	Auch exakte Geometrie hinter sichtbaren Flächen zulassen. Bei der Quellprüfung kann eine erhaltene Quelldefinition angezeigt werden.
 Allow local MCP connections	Lokale MCP-Verbindungen zulassen
+Start MCP when ToskCAD opens	MCP beim Öffnen von ToskCAD starten
+Applies to future launches on this device. Use Allow local MCP connections for this session.	Gilt für künftige Starts auf diesem Gerät. Für diese Sitzung „Lokale MCP-Verbindungen zulassen“ verwenden.
+Open or create a project in ToskCAD, then retry this call.	Öffnen oder erstellen Sie ein Projekt in ToskCAD und versuchen Sie es erneut.
 Along length	Längs
 Along the joint, including the rounded ends	Entlang der Verbindung einschließlich der abgerundeten Enden
 Along width	Quer

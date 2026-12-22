@@ -19,6 +19,15 @@ pub struct ProjectStore {
 }
 impl Default for ProjectStore {
     fn default() -> Self {
+        Self::new(
+            Self::user_directory()
+                .unwrap_or_else(|| std::env::temp_dir().join("MultiCAD"))
+                .join("recovery"),
+        )
+    }
+}
+impl ProjectStore {
+    pub(crate) fn user_directory() -> Option<PathBuf> {
         let base = if cfg!(target_os = "macos") {
             std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support"))
         } else if cfg!(target_os = "windows") {
@@ -28,13 +37,8 @@ impl Default for ProjectStore {
                 .map(PathBuf::from)
                 .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")))
         };
-        Self::new(
-            base.unwrap_or_else(std::env::temp_dir)
-                .join("MultiCAD/recovery"),
-        )
+        base.map(|p| p.join("MultiCAD"))
     }
-}
-impl ProjectStore {
     pub fn new(recovery_directory: PathBuf) -> Self {
         Self { recovery_directory }
     }

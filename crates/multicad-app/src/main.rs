@@ -235,13 +235,7 @@ fn run_application(project: Option<PathBuf>, model_backend: GeometryBackend) -> 
         app.set_file_picker(Box::new(file_picker::NativePicker::new(context)));
         app.set_external_control(Box::new(multicad_model::with_pair_cycle_proofs(
             pair_proofs.clone(),
-            || {
-                app_control::WindowControl::new(
-                    context.egui_ctx.clone(),
-                    app_control::default_endpoint(),
-                    model_backend,
-                )
-            },
+            || app_control::WindowControl::desktop(context.egui_ctx.clone(), model_backend),
         )));
         Ok(Box::new(app))
     }))?;

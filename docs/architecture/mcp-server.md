@@ -27,9 +27,15 @@ Use `"args": ["--mcp", "--app"]` to control the open window instead.
 
 Neither mode opens a network port, and remote control is not offered.
 
-- **Window listener.** It starts only after **Allow local MCP connections** is
-  switched on in **Command and MCP history**. That window shows the endpoint,
-  the connected clients and the project each client controls.
+- **Window listener.** In **Settings → MCP History**, turn on **Allow local MCP
+  connections** for the current session. Select **Start MCP when ToskCAD opens**
+  to listen on future launches. Both controls default to off. The startup
+  preference stays on this device and is excluded from settings transfers.
+  Client trust lasts only for the current session. If a second window starts,
+  the first keeps the connection. The panel shows the endpoint and any error.
+- **Welcome screen.** Clients can connect and list tools before a project opens.
+  Open or create a project before calling a document tool. If a call arrived
+  too early, retry it on the same connection.
 - **Socket location.** The socket lives in `multicad-mcp-<uid>` under
   `$XDG_RUNTIME_DIR` or the per-user temporary directory. The directory must be
   owned by the user with mode 0700, and the socket has mode 0600.
