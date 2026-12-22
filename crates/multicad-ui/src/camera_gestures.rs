@@ -179,7 +179,7 @@ fn apply_events_with_plane(
     for event in events {
         match event {
             Event::Zoom(factor) if !three_fingers && factor.is_finite() && *factor > 0. => {
-                camera.scale = (camera.scale * factor).clamp(0.02, 100.);
+                camera.scale = (camera.scale * factor).clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
             }
             Event::Rotate(angle) if roll_enabled => camera.roll_by(*angle),
             Event::MouseWheel {
@@ -283,6 +283,23 @@ mod tests {
         expected = original;
         expected.orbit(delta);
         assert_eq!(orbit, expected);
+    }
+    #[test]
+    fn wheel_and_pinch_can_zoom_out_across_kilometre_scenes() {
+        for event in [
+            wheel(
+                MouseWheelUnit::Line,
+                egui::vec2(0., -3.),
+                Default::default(),
+            ),
+            Event::Zoom(0.8),
+        ] {
+            let mut camera = Camera::default();
+            for _ in 0..44 {
+                apply_events(&mut camera, std::slice::from_ref(&event), false);
+            }
+            assert!(camera.scale * 1_200_000. < 600.);
+        }
     }
     #[test]
     fn pinch_ratio_is_applied_once_and_native_orbit_suppresses_derived_pan_zoom() {

@@ -7,29 +7,32 @@ use crate::{
 use multicad_core::model::{self, PrimitiveParameters, PrimitiveRequest};
 
 fn stock_parts() -> (Document, [EntityId; 2]) {
+    stock_parts_at([72., 39., 0.])
+}
+
+fn stock_parts_at(far: [f64; 3]) -> (Document, [EntityId; 2]) {
     let mut session = Session::new(Document::new("Viewport pane stock").unwrap()).unwrap();
-    let parts =
-        [("Near stock", [0., 0., 0.]), ("Far stock", [72., 39., 0.])].map(|(name, origin)| {
-            let part = PrimitiveRequest::new(
-                name,
-                PrimitiveParameters::Box {
-                    size: [30., 20., 10.].map(model::length),
-                    frame: model::PrimitiveFrame {
-                        origin: origin.map(model::length),
-                        ..Default::default()
-                    },
+    let parts = [("Near stock", [0., 0., 0.]), ("Far stock", far)].map(|(name, origin)| {
+        let part = PrimitiveRequest::new(
+            name,
+            PrimitiveParameters::Box {
+                size: [30., 20., 10.].map(model::length),
+                frame: model::PrimitiveFrame {
+                    origin: origin.map(model::length),
+                    ..Default::default()
                 },
-            );
-            let prepared = model::prepare_primitive(
-                &session,
-                session.revision(),
-                Actor::local(Channel::Ui),
-                &part,
-            )
-            .unwrap();
-            session.commit(prepared.prepared).unwrap();
-            part.body
-        });
+            },
+        );
+        let prepared = model::prepare_primitive(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            &part,
+        )
+        .unwrap();
+        session.commit(prepared.prepared).unwrap();
+        part.body
+    });
     (session.document().clone(), parts)
 }
 
@@ -281,6 +284,19 @@ fn assert_painted_reference_axes(output: &egui::FullOutput, views: &[(Camera, eg
                 )),
                 "the origin axis {expected:?} did not paint in {pane:?}"
             );
+        }
+    }
+}
+
+#[test]
+fn kilometre_scene_stays_in_frame_when_switching_layouts() {
+    let far = [2_000_000., 1_000_000., 0.];
+    let (document, _) = stock_parts_at(far);
+    let mut h = Harness::new(document);
+    for (name, count) in [("Multi-view", 4), ("Single view", 1)] {
+        for view in choose_layout(&mut h, name, count) {
+            in_pane(view, [0.; 3]);
+            in_pane(view, far.map(|v| v as f32));
         }
     }
 }

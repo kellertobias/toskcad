@@ -6063,7 +6063,7 @@ impl SketchEditor {
                 self.camera.scale = ((rect.width() - 64.).max(1.)
                     / (high[0] - low[0]).max(0.001) as f32)
                     .min((rect.height() - 64.).max(1.) / (high[1] - low[1]).max(0.001) as f32)
-                    .clamp(0.02, 100.);
+                    .clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
                 self.fit_requested = false;
             }
         }

@@ -55,7 +55,7 @@ impl Canvas {
             self.camera = Camera::model_home();
         } else if self.size != rect.size() && self.size.min_elem() > 0. {
             self.camera.scale = (self.camera.scale * rect.size().min_elem() / self.size.min_elem())
-                .clamp(0.02, 100.);
+                .clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
         }
         self.size = rect.size();
         let style = self.style.get_or_insert(DisplayStyle::VisibleEdges);

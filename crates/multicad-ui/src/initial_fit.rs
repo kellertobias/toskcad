@@ -193,6 +193,36 @@ mod tests {
     }
 
     #[test]
+    fn large_models_fit_on_open_and_home_with_room_to_zoom_out() {
+        for bounds in [
+            [
+                [-1_000., -600_000., -160_000.],
+                [1_200_000., 600_000., 160_000.],
+            ],
+            [[-1e9; 3], [1e9; 3]],
+        ] {
+            for pane in [rect(965., 670.), rect(140., 420.), rect(MIN_SIDE, MIN_SIDE)] {
+                for perspective in [false, true] {
+                    let camera = Camera {
+                        perspective,
+                        ..Camera::default()
+                    };
+                    let opened = InitialFit::default()
+                        .update(EntityId::new(), Some(bounds), camera, Some(pane))
+                        .unwrap();
+                    let homed = home(camera, Some(bounds), pane);
+                    for mut view in [opened, homed] {
+                        assert!(visible(view, bounds, pane));
+                        let fitted = view.scale;
+                        view.zoom(-120.);
+                        assert!(view.scale < fitted && visible(view, bounds, pane));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn empty_or_failed_models_stay_bounded() {
         let doc = EntityId::new();
         let mut fit = InitialFit::default();
@@ -210,7 +240,10 @@ mod tests {
             Some([[5.; 3], [5.; 3]]),
             rect(800., 600.),
         );
-        assert!(point.scale.is_finite() && (0.02..=100.).contains(&point.scale));
+        assert!(
+            point.scale.is_finite()
+                && (Camera::MIN_SCALE..=Camera::MAX_SCALE).contains(&point.scale)
+        );
     }
 
     #[test]

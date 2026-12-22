@@ -255,7 +255,8 @@ impl ViewportPanes {
             }
             let zoom = (reference_rect.width() / projected.width().max(1.))
                 .min(reference_rect.height() / projected.height().max(1.));
-            reference.scale = (reference.scale * zoom * 0.80).clamp(0.02, 100.);
+            reference.scale =
+                (reference.scale * zoom * 0.80).clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
         }
         self.link_references(reference);
         self.reference_fit
@@ -264,7 +265,7 @@ impl ViewportPanes {
         let perspective_rect = perspective.rect.unwrap_or(rect);
         perspective.camera.fit(points, perspective_rect);
         if self.cabinet.is_some() {
-            perspective.camera.scale = (perspective.camera.scale * 1.18).min(100.);
+            perspective.camera.scale = (perspective.camera.scale * 1.18).min(Camera::MAX_SCALE);
         }
         self.perspective_fit
             .settle_at(document, perspective.camera, perspective_rect);
@@ -320,7 +321,7 @@ impl ViewportPanes {
                 if let Some(rect) = self.panes[self.active].rect {
                     enlarged.scale = (enlarged.scale * ui.available_size().min_elem()
                         / rect.size().min_elem().max(1.))
-                    .clamp(0.02, 100.);
+                    .clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
                 }
                 *camera = enlarged;
             } else {
@@ -369,7 +370,7 @@ impl ViewportPanes {
         if !self.initialized {
             let scale = (camera.scale * responses[0].1.rect.size().min_elem()
                 / outer.size().min_elem())
-            .clamp(0.02, 100.);
+            .clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
             self.link_references(Camera { scale, ..*camera });
             self.panes[PERSPECTIVE].camera = Camera {
                 yaw: Camera::PLAN_YAW + self.cabinet.as_ref().map_or(0., |c| 0.55 - c.rotation),

@@ -684,7 +684,7 @@ fn paint_plane(
         color,
     );
     if axes {
-        let length = (42. / camera.scale.max(0.02)) as f64;
+        let length = (42. / camera.scale.max(Camera::MIN_SCALE)) as f64;
         for (name, vector, color) in [
             ("U", frame.u, Color32::from_rgb(225, 95, 105)),
             ("V", frame.v, Color32::from_rgb(80, 185, 125)),

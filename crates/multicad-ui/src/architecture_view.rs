@@ -559,7 +559,7 @@ impl Context {
             let height = (high[1] - low[1]).max(1.) as f32;
             camera.scale = ((rect.width() - 64.) / width)
                 .min((rect.height() - 96.).max(32.) / height)
-                .clamp(0.02, 100.);
+                .clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
         }
         camera
     }

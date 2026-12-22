@@ -76,7 +76,7 @@ pub fn restore(render: &RenderCamera, height_px: f32) -> Result<Camera, String> 
         roll: 0.0,
         yaw: f[0].portable_atan2(f[1]) as f32,
         pitch: f[2].clamp(-1., 1.).portable_asin() as f32,
-        scale: (height_px as f64 / height_mm).clamp(0.02, 100.) as f32,
+        scale: ((height_px as f64 / height_mm) as f32).clamp(Camera::MIN_SCALE, Camera::MAX_SCALE),
         target: render.target_mm.map(|c| c as f32),
         perspective,
     })
@@ -136,6 +136,21 @@ mod tests {
             assert_eq!(style_of(display_of(style)), style);
         }
         assert!(capture(&Camera::default(), 0.).is_err());
+    }
+
+    #[test]
+    fn restoring_a_kilometre_view_keeps_its_framing_after_resize() {
+        for perspective in [false, true] {
+            let camera = Camera {
+                perspective,
+                scale: 0.0001,
+                ..Camera::default()
+            };
+            let render = capture(&camera, 600.).unwrap();
+            let restored = restore(&render, 300.).unwrap();
+            assert_eq!(restored.perspective, perspective);
+            assert!((restored.scale / camera.scale - 0.5).abs() < 1e-6);
+        }
     }
 
     #[test]

@@ -61,6 +61,11 @@ impl Default for Camera {
     }
 }
 impl Camera {
+    // Points per millimetre. Even a 64-point pane can frame a model
+    // spanning ±1e9 mm on all axes, with room to keep zooming out.
+    pub(crate) const MIN_SCALE: f32 = 1e-9;
+    pub(crate) const MAX_SCALE: f32 = 100.;
+
     /// Yaw at which a straight top-down view shows +X to the right and +Y up
     /// (and a bottom-up view +X right, +Y down), as in a standard plan view.
     pub const PLAN_YAW: f32 = std::f32::consts::PI;
@@ -159,7 +164,8 @@ impl Camera {
         true
     }
     pub fn zoom(&mut self, scroll: f32) {
-        self.scale = (self.scale * (scroll * 0.002).portable_exp()).clamp(0.02, 100.0);
+        self.scale = (self.scale * (scroll * 0.002).portable_exp())
+            .clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
     }
 
     pub(crate) fn eye_distance(&self, height: f32) -> f32 {
@@ -315,7 +321,8 @@ impl Camera {
             .sum::<f32>()
             .sqrt()
             * 0.5;
-        self.scale = (rect.width().min(rect.height()) * 0.32 / radius.max(1.0)).clamp(0.02, 100.0);
+        self.scale = (rect.width().min(rect.height()) * 0.32 / radius.max(1.0))
+            .clamp(Camera::MIN_SCALE, Camera::MAX_SCALE);
     }
 }
 /// Clip a projected line before generating screen-space geometry along it.
@@ -375,7 +382,7 @@ mod tests {
             c.zoom(100000.0);
             assert_eq!(c.scale, 100.0);
             c.zoom(-100000.0);
-            assert_eq!(c.scale, 0.02);
+            assert_eq!(c.scale, Camera::MIN_SCALE);
         }
     }
     #[test]
