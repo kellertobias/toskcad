@@ -13,6 +13,8 @@ use multicad_core::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, mpsc};
 mod canvas;
+mod export;
+pub use export::{render_scene_png, validate_render_size};
 mod finishes;
 mod panels;
 mod raster;
@@ -172,6 +174,44 @@ impl Studio {
         self.select(session.document(), id)
     }
 
+    fn surface_looks(
+        &self,
+        doc: &Document,
+        scene: &Scene,
+    ) -> Result<(Looks, BTreeSet<EntityId>), String> {
+        let resolver = materials::Resolver::new(doc).map_err(|e| e.to_string())?;
+        let mut looks = Looks::new();
+        let mut overrides = BTreeSet::new();
+        let occurrences = scene
+            .instances()
+            .iter()
+            .filter_map(|instance| part_id(doc, instance.id).map(|p| (instance.id, p)));
+        let leaves = scene
+            .assembly_evaluation()
+            .into_iter()
+            .flat_map(|info| &info.leaves)
+            .filter_map(|leaf| part_id(doc, leaf.component).map(|p| (p, p)));
+        let draft = self.draft.as_ref().filter(|_| self.face.is_none());
+        for (id, part) in occurrences.chain(leaves) {
+            if let std::collections::btree_map::Entry::Vacant(slot) = looks.entry(id) {
+                if draft.is_some_and(|(p, _)| *p == part) || resolver.has_part_appearance(part) {
+                    overrides.insert(id);
+                }
+                let a = match draft {
+                    Some((id, draft)) if *id == part => draft.clone(),
+                    _ => {
+                        resolver
+                            .resolve(part)
+                            .map_err(|e| e.to_string())?
+                            .appearance
+                    }
+                };
+                slot.insert(a);
+            }
+        }
+        Ok((looks, overrides))
+    }
+
     fn render(
         &mut self,
         ctx: &egui::Context,
@@ -245,36 +285,7 @@ impl Studio {
         }
         self.request_png = false;
         self.config.validate().map_err(|e| e.to_string())?;
-        let resolver = materials::Resolver::new(doc).map_err(|e| e.to_string())?;
-        let mut looks = Looks::new();
-        let mut overrides = BTreeSet::new();
-        let occurrences = scene
-            .instances()
-            .iter()
-            .filter_map(|instance| part_id(doc, instance.id).map(|p| (instance.id, p)));
-        let leaves = scene
-            .assembly_evaluation()
-            .into_iter()
-            .flat_map(|info| &info.leaves)
-            .filter_map(|leaf| part_id(doc, leaf.component).map(|p| (p, p)));
-        let draft = self.draft.as_ref().filter(|_| self.face.is_none());
-        for (id, part) in occurrences.chain(leaves) {
-            if let std::collections::btree_map::Entry::Vacant(slot) = looks.entry(id) {
-                if draft.is_some_and(|(p, _)| *p == part) || resolver.has_part_appearance(part) {
-                    overrides.insert(id);
-                }
-                let a = match draft {
-                    Some((id, draft)) if *id == part => draft.clone(),
-                    _ => {
-                        resolver
-                            .resolve(part)
-                            .map_err(|e| e.to_string())?
-                            .appearance
-                    }
-                };
-                slot.insert(a);
-            }
-        }
+        let (looks, overrides) = self.surface_looks(doc, scene)?;
         let (sender, receiver) = mpsc::sync_channel(1);
         let source = scene.clone();
         let repaint = ctx.clone();

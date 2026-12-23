@@ -125,7 +125,7 @@ pub(crate) fn write_png(path: &Path, image: &ColorImage) -> Result<(), String> {
     Ok(())
 }
 
-fn encode_png(image: &ColorImage) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png(image: &ColorImage) -> Result<Vec<u8>, String> {
     let [w, h] = image.size;
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, w as u32, h as u32);

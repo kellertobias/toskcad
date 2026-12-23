@@ -251,6 +251,21 @@ fn availability(
         count,
     )))
 }
+/// Build one export-ready sheet, checking linked schedule tables as well
+/// as the drawing evaluation before handing it to a file encoder.
+pub fn render_drawing_page(
+    model: &Model,
+    document: &Document,
+    revision: u64,
+    page: &PageRef,
+    evaluation: &multicad_core::drawings::DrawingEvaluation,
+) -> Result<multicad_core::drawings::render::PageRender, String> {
+    stale_schedule_tables(model, document, revision, page)?;
+    multicad_core::drawings::render::render_page(
+        document, revision, page.book, page.page, evaluation,
+    )
+}
+
 /// Render drawing pages to PDF (all pages in one file) or DXF (one page).
 /// A stale view, unresolved view or detached dimension blocks the output
 /// with a reason naming the page; nothing old is presented as current.
@@ -263,7 +278,7 @@ fn drawing_output(
     named: &NamedOutput,
     evaluation: &multicad_core::drawings::DrawingEvaluation,
 ) -> Result<(Vec<u8>, DrawingEvidence), String> {
-    use multicad_core::drawings::{dxf as sheet_dxf, pdf, render};
+    use multicad_core::drawings::{dxf as sheet_dxf, pdf};
     let pages: Vec<PageRef> = match &named.subject {
         OutputSubject::Page(p) => vec![p.clone()],
         OutputSubject::Pages(ps) => ps.clone(),
@@ -276,10 +291,8 @@ fn drawing_output(
             .iter()
             .find(|p| p.reference == *page)
             .map_or_else(|| page.page.to_string(), |p| p.number.clone());
-        stale_schedule_tables(model, document, revision, page)
-            .map_err(|e| format!("Page {label} cannot export: {e}"))?;
         renders.push(
-            render::render_page(document, revision, page.book, page.page, evaluation)
+            render_drawing_page(model, document, revision, page, evaluation)
                 .map_err(|e| format!("Page {label} cannot export: {e}"))?,
         );
     }

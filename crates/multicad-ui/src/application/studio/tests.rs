@@ -363,3 +363,72 @@ fn picking_above_the_frame_and_resizing_use_the_same_camera() {
         h.app.current_mut().studio.config.camera = camera;
     }
 }
+
+#[test]
+fn saved_camera_png_uses_studio_lighting_and_rejects_stale_geometry() {
+    fn evaluate(session: &Session) -> Arc<Scene> {
+        let doc = session.document();
+        let model = multicad_model::Compiler::default()
+            .compile(doc, session.revision())
+            .unwrap();
+        crate::modeling::native_fixture::scene(doc, model.snapshot(), 1).unwrap()
+    }
+    fn pixels(bytes: &[u8]) -> Vec<u8> {
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        let mut rgb = vec![0; reader.output_buffer_size().unwrap()];
+        let frame = reader.next_frame(&mut rgb).unwrap();
+        assert_eq!([frame.width, frame.height], [160, 96]);
+        assert_eq!(frame.color_type, png::ColorType::Rgb);
+        rgb
+    }
+
+    let (mut session, body) = block();
+    let mut studio = Studio {
+        name: "Front".into(),
+        config: RenderScene {
+            camera: RenderCamera {
+                eye_mm: [45., -300., 32.5],
+                target_mm: [45., 40., 32.5],
+                projection: Projection::Orthographic { height_mm: 120. },
+            },
+            background_rgb: [13, 31, 57],
+            parts: vec![body],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    studio.save(&mut session).unwrap();
+    let camera = studio.selected.unwrap();
+    let source = evaluate(&session);
+    let render = |session: &Session, scene: &Arc<Scene>| {
+        render_scene_png(session.document(), scene, camera, 160, 96)
+    };
+    let lit = pixels(&render(&session, &source).unwrap());
+    assert_eq!(&lit[..3], &[13, 31, 57]);
+    let center = 3 * (48 * 160 + 80);
+    assert_ne!(&lit[center..center + 3], &lit[..3]);
+    assert!(render_scene_png(session.document(), &source, body, 160, 96).is_err());
+
+    studio.config.lights.clear();
+    studio.save(&mut session).unwrap();
+    assert!(
+        render(&session, &source)
+            .unwrap_err()
+            .contains("current document")
+    );
+    let unlit = pixels(&render(&session, &evaluate(&session)).unwrap());
+    assert_eq!(&lit[..3], &unlit[..3]);
+    assert!(lit[center] > unlit[center]);
+}
+
+#[test]
+fn render_resolution_is_bounded_before_allocating_buffers() {
+    for [width, height] in [[4096, 2160], [2160, 4096], [8192, 1]] {
+        assert!(validate_render_size(width, height).is_ok());
+    }
+    for [width, height] in [[0, 1], [1, 0], [8193, 1], [4096, 2161], [u32::MAX; 2]] {
+        assert!(validate_render_size(width, height).is_err());
+    }
+}

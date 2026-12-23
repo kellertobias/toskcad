@@ -14,6 +14,7 @@ use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod environment;
+pub(super) const MAX_PIXELS: usize = 4096 * 2160;
 const NEAR: f64 = 1e-5;
 fn unit(v: Point) -> Option<Point> {
     let n = dot(v, v).sqrt();
@@ -552,7 +553,7 @@ pub(super) fn render(
     config.validate().map_err(|e| e.to_string())?;
     let pixels = size[0]
         .checked_mul(size[1])
-        .filter(|count| (1..=8_847_360).contains(count))
+        .filter(|count| (1..=MAX_PIXELS).contains(count))
         .ok_or("Choose a nonempty preview up to 4096 × 2160 pixels")?;
     let meshes = visible(scene, config, looks)?;
     let background = linear(config.background_rgb).map(|c| c as f32);

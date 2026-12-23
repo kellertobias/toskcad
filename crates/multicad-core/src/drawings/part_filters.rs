@@ -11,6 +11,31 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+/// The model's top-level sources: unconsumed parts and assemblies not used as a
+/// component of an instance, and instances not owned by an assembly.
+pub fn whole_model(document: &Document) -> Vec<EntityId> {
+    let mut used = crate::model::consumed_boolean_tools(document);
+    for entity in document.entities() {
+        match &entity.data {
+            EntityData::Instance { component, .. } => {
+                used.insert(*component);
+            }
+            EntityData::Assembly { instances } => used.extend(instances.iter().copied()),
+            _ => {}
+        }
+    }
+    document
+        .entities()
+        .filter(|e| {
+            matches!(
+                e.data,
+                EntityData::Part { .. } | EntityData::Instance { .. } | EntityData::Assembly { .. }
+            ) && !used.contains(&e.id)
+        })
+        .map(|e| e.id)
+        .collect()
+}
+
 /// Files with view part filters need a reader that applies them.
 pub const PART_FILTER_CAPABILITY: &str = "drawings.part_filters.1";
 

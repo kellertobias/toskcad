@@ -69,6 +69,7 @@ mod spatial_commands;
 mod stairwell_tests;
 mod startup_update;
 mod studio;
+pub use studio::{render_scene_png, validate_render_size};
 mod symbol_files;
 mod viewport_png;
 mod welcome;
