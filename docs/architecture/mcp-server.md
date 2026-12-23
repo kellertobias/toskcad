@@ -18,7 +18,7 @@ A typical client configuration:
 
 ```json
 { "mcpServers": { "multicad": {
-    "command": "/Applications/MultiCAD.app/Contents/MacOS/multicad",
+    "command": "/Applications/ToskCAD.app/Contents/MacOS/multicad",
     "args": ["--mcp", "--project", "/Users/me/parts/bracket.tcd",
              "--export-dir", "/Users/me/parts/out"] } } }
 ```
@@ -86,8 +86,16 @@ share one revision sequence and history.
   legacy `.multicad`, which is saved in place and never renamed.
 - **Exports.** `export_step` writes only into `--export-dir`, using a bare
   `.step` or `.stp` file name. It writes to a hidden partial file, reads the file
-  back, then renames it. It fails without an export folder. In window mode,
-  exports are unavailable.
+  back, then renames it. It fails without an export folder.
+- **Drawings and PNGs.** `export_drawing` and `export_render` write new files
+  inside `document_info.scope.drawing_render_directory`. Headless sessions
+  use `--export-dir`. Desktop sessions use the **MCP Exports** folder shown
+  in MCP History. On macOS this is
+  `~/Library/Application Support/MultiCAD/MCP Exports`. This folder permits
+  only drawing and PNG output. It does not enable imports or project saves.
+  Each result gives the path, byte count and document revision. An existing
+  name returns `file_exists`. If the project changes before publication, the
+  tool returns `stale_revision` and discards its temporary file.
 - **Read-only.** `--read-only` refuses every mutating tool.
 - **Window binding.** A window connection controls the project that was active
   at its first call. It does not follow later tab switches. When that project
@@ -212,6 +220,9 @@ schema is generated from the Rust argument types with schemars and returned by
 | `set_stair` | yes | Straight, quarter-turn or half-turn stair between levels, with geometric riser/going notes |
 | `create_envelope` | yes | Service envelope around a placed Part or Instance |
 | `check_clearances` | no | Overlap of every service envelope with final model solids |
+| `list_drawings` | no | Find drawing books and inspect page and view IDs, sources and settings |
+| `set_drawing` | yes | Create or edit a book, its sheets and model views in one undoable change |
+| `export_drawing` | no | Write a multi-page PDF or a single PDF, SVG or DXF sheet |
 | `set_drawing_guide` | yes | Floor plan, section or elevation guide, optionally generating or updating its linked drawing views (see [drawing guides](drawing-guides.md)) |
 | `set_fence_type` | yes | Create a canonical construction or explicitly edit all its consuming runs; native preflight applies to used types |
 | `inspect_fence_type` | no | Unit-bearing construction/formulas, stable recipe IDs and affected run IDs |
@@ -256,6 +267,8 @@ schema is generated from the Rust argument types with schemars and returned by
 | `set_fdm_aid` | yes | Create or edit a thin bridge or removable support as its own Part serving a finished Part |
 | `remove_fdm_aid` | yes | Remove an aid feature and its Part, including a saved Breakaway Tab, while preserving the target Part |
 | `fdm_aid_report` | no | Aid bounds, contact with target and bridge partner, fit-clearance neighbours, allowance findings, placement findings (`contact_issues`) and a saved tab's exact contact, measured from the solids |
+| `list_render_scenes` | no | Find saved scenes with their IDs, cameras, lights and part scope |
+| `export_render` | no | Write a native Studio PNG of a saved scene |
 | `set_render_scene` | yes | Render scene stored in the document: camera, background, sun and point lights, display style, Part scope and aid exclusion (see [render handoff](render-handoff.md)) |
 | `create_appearance` | yes | Render appearance definition (base color, roughness, metallic), separate from Materials, stock and hatch |
 | `assign_appearance` | yes | Give one Part an appearance, or clear it, keeping its Material, stock and hatch |
@@ -288,6 +301,53 @@ schema is generated from the Rust argument types with schemars and returned by
 `evaluate_model` reports each part's producing feature, solid count, volume
 and bounds, and each placed instance's component, solid count, volume and
 bounds.
+
+### Drawing and render workflow
+
+Read `document_info` and `evaluate_model` first. Use actual part, instance
+or assembly IDs in place of `PART`. For an A3 sheet with linked front, top
+and right projections plus an isometric view, call `set_drawing` with the
+current revision.
+
+```json
+{
+  "expected_revision": 0, "name": "Workshop plans",
+  "pages": [
+    {"number": "01", "title": "Assembly", "paper": "a3", "standard_views": "whole_model"},
+    {"number": "02", "title": "Plan", "views": [
+      {"direction": "top", "sources": ["PART"], "hidden_lines": true}
+    ]}
+  ]
+}
+```
+
+Both `standard_views` and `sources` accept a list of IDs or `"whole_model"`.
+The latter uses the same top-level selection as the drawing editor so
+components already in an assembly appear once.
+A single new view fits the printable area automatically. To place several
+views by hand, give each a `position_mm` measured right and down from the
+paper's top left and a `scale` such as `[1, 5]`. Use `section_offset_mm`
+for a section and `pose` for a saved pose ID. To edit, pass `book` and the
+existing page and view `id` values from `list_drawings`. Omitting IDs adds
+new items. Omitted sheets and views stay in the document. In a reviewed
+session wait for acceptance, then read the current revision and IDs again.
+
+| Tool | Example arguments |
+| --- | --- |
+| `export_drawing` | `{"book":"BOOK","file_name":"assembly.pdf","expected_revision":1}` |
+| `export_drawing` | `{"book":"BOOK","page":"PAGE","file_name":"plan.svg"}` |
+| `export_drawing` | `{"book":"BOOK","page":"PAGE","file_name":"plan.dxf"}` |
+| `export_render` | `{"scene":"SCENE","file_name":"product.png","width":1600,"height":900}` |
+
+PDF includes every page in book order unless you select one. SVG and DXF
+require a page ID for multi-page books. DXF uses paper millimetres. Native
+drawing checks block unresolved views, detached dimensions and stale tables.
+
+Use `list_render_scenes` to find `SCENE` or create a scene with
+`set_render_scene`. Export uses its saved active camera, lighting, display
+style and part scope. The PNG defaults to 1920 × 1080. Each dimension must
+be 1–8192 pixels, with at most 8,847,360 pixels total. Both export tools
+accept an optional `expected_revision` and leave the document untouched.
 
 ### Values and units
 
@@ -1031,10 +1091,6 @@ through direct Part export.
 
 ## Not yet covered
 
-- **More tools.** There are no tools yet for revolve, fillet and chamfer,
-  patterns, assemblies and joints, drawings, symbols, materials, or exports
-  other than STEP. They will use the same tool layer as their shared commands
-  become available.
 - **Review limits.**
   - Each queued change is its own transaction; several calls cannot be merged
     into one group.

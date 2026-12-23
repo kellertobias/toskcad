@@ -1,8 +1,8 @@
 # Render scenes and the Blender handoff
 
-Export → Render prepares a model for rendering in Blender. MultiCAD has no
-renderer of its own. A render scene is a record in the canonical document;
-the handoff is built from the same native model the export sets use.
+ToskCAD Studio renders saved scenes locally. MCP can export a native PNG
+or prepare a separate Blender handoff. Both use a render scene stored in
+the canonical document and the current native model.
 
 | Code | Contents |
 | --- | --- |
@@ -114,8 +114,10 @@ invalid or stale, or no Part in scope has a current solid.
   that the window does not write the handoff yet, and that an automation
   client connected through external control can write it. The ribbon's
   Blender handoff button stays disabled.
-- **MCP.** `set_render_scene`, `create_appearance`, `assign_appearance` and
-  `blender_handoff`. The handoff writes `NAME.glb` and `NAME.render.json`
+- **MCP.** Use `list_render_scenes` or `set_render_scene` and pass the scene
+  ID to `export_render` for a PNG. See the [drawing and render workflow](mcp-server.md#drawing-and-render-workflow).
+  `create_appearance` and `assign_appearance` control surface appearance.
+  For Blender, `blender_handoff` writes `NAME.glb` and `NAME.render.json`
   into the server's export folder, through partial files that are renamed
   into place.
 
@@ -145,12 +147,8 @@ report. See the [verification record](../verification/render-handoff-2026-10-29.
 
 ## Limits
 
-- **No renderer.** There is no photorealistic or offline renderer and no
-  online service. Blender renders the handoff.
-- **Window handoff.** The window does not write the handoff yet; the native
-  export backend has no render job. Use `blender_handoff` over MCP.
-- **One scene in the window.** Capture and Show use the document's first
-  render scene. Lights, background and scope are edited over MCP.
+- **Blender handoff.** Use headless MCP with `--export-dir` to write the GLB and
+  manifest. Window MCP supports native PNG output through `export_render`.
 - **Background.** glTF has no world background. The background is in the
   manifest and the scene extras; Blender does not apply it to its World.
 - **Display style.** Blender uses its own shading; the style is a MultiCAD
