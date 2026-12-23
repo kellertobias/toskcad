@@ -20,13 +20,31 @@ pub struct Scope {
     pub transport: &'static str,
     /// The only project file `save_project` may write.
     pub project: Option<PathBuf>,
-    /// The only folder exports may write into. `None` disables file exports.
+    /// Headless file exchange folder. Window hosts keep this disabled.
     pub export_directory: Option<PathBuf>,
     /// Inspection only: every mutating tool is refused.
     pub read_only: bool,
 }
 
+/// The application supplies the same renderer for desktop and stdio hosts.
+/// Keep the protocol crate independent of the window and GPU stack.
+pub type PngRenderer = fn(
+    &multicad_core::document::Document,
+    &multicad_model::ModelSnapshot,
+    multicad_core::document::EntityId,
+    u32,
+    u32,
+) -> Result<Vec<u8>, String>;
+
 pub trait Host: Send + Sync + 'static {
+    fn png_renderer(&self) -> Option<PngRenderer> {
+        None
+    }
+    /// A window can offer a dedicated write-only destination without granting
+    /// access to the headless file exchange directory (also used for imports).
+    fn drawing_render_directory(&self) -> Option<PathBuf> {
+        self.scope().export_directory
+    }
     /// Use the same solid backend for the document owner and its tool workers.
     fn geometry_backend(&self) -> GeometryBackend {
         GeometryBackend::default()

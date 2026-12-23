@@ -1,5 +1,5 @@
 //! A private Session for one scoped project file, with no window.
-use crate::host::{Host, Job, Scope, Target};
+use crate::host::{Host, Job, PngRenderer, Scope, Target};
 use multicad_core::{
     commands::Session,
     control::ControlLedger,
@@ -105,6 +105,7 @@ pub struct Headless {
     geometry_backend: GeometryBackend,
     workspace: Mutex<Workspace>,
     scope: Scope,
+    png_renderer: Option<PngRenderer>,
 }
 impl Headless {
     pub fn new(workspace: Workspace, export_directory: Option<PathBuf>, read_only: bool) -> Self {
@@ -133,7 +134,12 @@ impl Headless {
             geometry_backend,
             workspace: Mutex::new(workspace),
             scope,
+            png_renderer: None,
         }
+    }
+    pub fn with_png_renderer(mut self, renderer: PngRenderer) -> Self {
+        self.png_renderer = Some(renderer);
+        self
     }
     /// The canonical document, for deterministic comparison in tests.
     pub fn document(&self) -> Document {
@@ -146,6 +152,9 @@ impl Headless {
     }
 }
 impl Host for Headless {
+    fn png_renderer(&self) -> Option<PngRenderer> {
+        self.png_renderer
+    }
     fn geometry_backend(&self) -> GeometryBackend {
         self.geometry_backend
     }

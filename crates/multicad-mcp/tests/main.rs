@@ -11,6 +11,8 @@ mod compound_cutouts;
 mod curved_region_extrude;
 mod custom_connection_commands;
 mod dimension_preflight;
+mod drawing_definition;
+mod drawing_export;
 mod engraving;
 mod equipment;
 mod extrude_targets;

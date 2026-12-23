@@ -822,7 +822,7 @@ Click to enter a dimension, or drag to resize	Zum Eingeben eines Maßes klicken 
 Click to place the first riser	Klicken, um die erste Steigung zu platzieren
 Click to set the walking direction	Klicken, um die Laufrichtung festzulegen
 Click two points in this view to add a finite section through them; it looks toward the left of the picked direction	Zwei Punkte in dieser Ansicht anklicken, um einen begrenzten Schnitt durch beide Punkte zu erzeugen. Die Blickrichtung zeigt nach links, bezogen auf die gewählte Richtung.
-Clients run the same typed tools as headless MCP. Changes wait for review unless the client is trusted. File saves stay in the window; exports are unavailable.	Clients verwenden dieselben typisierten Werkzeuge wie MCP ohne Oberfläche. Änderungen warten auf Prüfung, sofern der Client nicht als vertrauenswürdig gilt. Das Fenster übernimmt das Speichern. Exporte sind nicht verfügbar.
+Changes wait for review unless the client is trusted. Save projects in the window. Drawing and PNG exports always create new files.	Änderungen warten auf Prüfung, sofern der Client nicht als vertrauenswürdig gilt. Projekte im Fenster speichern. Zeichnungs- und PNG-Exporte erstellen immer neue Dateien.
 Clip the display; source geometry and exports stay unchanged	Darstellung beschneiden. Quellgeometrie und Exporte bleiben unverändert.
 Clockwise arc	Bogen im Uhrzeigersinn
 Close	Schließen

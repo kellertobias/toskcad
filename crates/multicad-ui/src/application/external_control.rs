@@ -15,6 +15,7 @@ pub struct ControlStatus {
     pub start_on_launch: Option<bool>,
     /// Where same-user local clients connect, shown to the user.
     pub endpoint: Option<String>,
+    pub drawing_render_directory: Option<std::path::PathBuf>,
     pub clients: Vec<ControlClient>,
     pub error: Option<String>,
 }
@@ -340,7 +341,14 @@ impl Application {
             ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         if status.enabled {
-            ui.small(crate::localization::text("Clients run the same typed tools as headless MCP. Changes wait for review unless the client is trusted. File saves stay in the window; exports are unavailable."));
+            ui.small(crate::localization::text("Changes wait for review unless the client is trusted. Save projects in the window. Drawing and PNG exports always create new files."));
+            if let Some(directory) = &status.drawing_render_directory {
+                let folder = directory.display();
+                ui.small(crate::localization::localized_format!(
+                    "Drawings and PNGs: {folder}",
+                    "Zeichnungen und PNGs: {folder}"
+                ));
+            }
             if status.clients.is_empty() {
                 ui.label(crate::localization::text("No clients connected."));
             }

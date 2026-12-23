@@ -57,6 +57,13 @@ use compound_cutouts::{
 mod delete;
 pub use delete::DeleteEntityArgs;
 use delete::delete_entity;
+mod drawing_export;
+mod drawings;
+mod output;
+pub use drawing_export::DrawingExportArgs;
+use drawing_export::export_drawing;
+pub use drawings::{DrawingArgs, ListDrawingsArgs};
+use drawings::{list_drawings, set_drawing};
 mod engraving;
 mod fdm;
 mod profile_connections;
@@ -169,10 +176,12 @@ pub use reference_repair::{
 };
 use reference_repair::{apply_reference_repairs, preview_reference_repairs, reference_candidates};
 pub use render::{
-    AssignAppearanceArgs, CreateAppearanceArgs, HandoffArgs, RenderSceneArgs, StockAppearanceArgs,
+    AssignAppearanceArgs, CreateAppearanceArgs, HandoffArgs, RenderExportArgs, RenderSceneArgs,
+    StockAppearanceArgs,
 };
 use render::{
-    assign_appearance, blender_handoff, create_appearance, set_render_scene, set_stock_appearance,
+    assign_appearance, blender_handoff, create_appearance, export_render, list_render_scenes,
+    set_render_scene, set_stock_appearance,
 };
 use schedules::schedule;
 pub use schedules::{ScheduleArgs, ScheduleKindArg};
@@ -518,6 +527,12 @@ tools! {
     "check_clearances" => NoArgs, "Check service clearances", true,
         "Evaluate every service envelope against the final model solids and report each box and the entities it overlaps, with overlap volume.",
         check_clearances;
+    "list_drawings" => ListDrawingsArgs, "Inspect drawings", true,
+        "List drawing books with sheet and view IDs, sources, placements and scales. Optionally select a book.", list_drawings;
+    "set_drawing" => DrawingArgs, "Create or edit a drawing", false,
+        "Create a named drawing or edit a book by ID. Add or edit pages and placed model views in one transaction. Use standard_views for a fitted layout. Omitted sheets and views are preserved. Use list_drawings for IDs.", set_drawing;
+    "export_drawing" => DrawingExportArgs, "Export drawing", true,
+        "Write a PDF of an entire drawing or a single sheet, or one SVG or DXF sheet. Use a new bare file name in the drawing and render folder shown by document_info. The extension selects the format.", export_drawing;
     "set_drawing_guide" => GuideArgs, "Create or edit drawing guide", false,
         "Create or edit a floor plan (cut height and view depth above each listed level), section (plan line, optional depth, limited to the levels' extent) or elevation (plan direction) guide, and optionally generate or update its linked drawing views in the same transaction. Rerunning updates the views it made before; views whose level left the guide are reported as stale. Generated views are evaluated natively before commit.",
         set_drawing_guide;
@@ -673,6 +688,10 @@ tools! {
     "fdm_aid_report" => NoArgs, "FDM aid report", true,
         "Every FDM aid measured from the evaluated solids: bounds, volume, contact with its target and bridge partner (separated, contact or overlapping, distance and common volume), neighbouring Parts inside the fit clearance, findings against its process allowances, the placement findings (contact_issues) the window refuses to apply, and the exact contact for any saved breakaway tab.",
         fdm_aid_report;
+    "list_render_scenes" => NoArgs, "List render scenes", true,
+        "List saved render scene IDs, names, cameras, lights, display styles and part scopes for export_render or blender_handoff.", list_render_scenes;
+    "export_render" => RenderExportArgs, "Export PNG render", true,
+        "Render a saved scene with native Studio using its active camera. Write a new PNG to the drawing and render folder shown by document_info. Defaults to 1920 by 1080 pixels.", export_render;
     "set_render_scene" => RenderSceneArgs, "Create or edit render scene", false,
         "Create or replace a render scene stored in the document: camera eye and target in millimeters (+Z up) with a vertical field of view or orthographic height, background color, sun (W/m²) and point (W) lights, display style (shaded, shaded_edges, xray, wireframe), an optional Part scope and whether removable FDM aids are left out. Holds no geometry.",
         set_render_scene;
@@ -686,7 +705,7 @@ tools! {
         "Set the 3D display pattern of the material assigned to the given panel, profile, or sheet stock. The pattern applies to all supported stock using that material. Returns the material ID and its appearance record ID.",
         set_stock_appearance;
     "blender_handoff" => HandoffArgs, "Blender handoff", true,
-        "Write a render scene's Parts as NAME.glb (glTF 2.0 in meters, assembly groups, shared instance meshes, appearances, the scene camera and KHR_lights_punctual lights) and NAME.render.json (scope, units, revision, lights in Blender units, excluded aids, notes) into the export folder, built from the current native model. MultiCAD does not render; Blender does.",
+        "Write a render scene's Parts as NAME.glb (glTF 2.0 in meters, assembly groups, shared instance meshes, appearances, the scene camera and KHR_lights_punctual lights) and NAME.render.json (scope, units, revision, lights in Blender units, excluded aids, notes) into the export folder, built from the current native model. Use export_render for a native PNG.",
         blender_handoff;
     "create_profile_stock" => ProfileStockArgs, "Create profile stock", false,
         "Create tube, bar or angle profile stock (rectangular SHS/RHS or flat bar, round CHS or round bar, angle) with section size, optional wall and bar length; parametric channel, tee or beam stock with flange and web thicknesses; a standard EN 10365 channel or beam size (standard_size such as \"IPE 200\", \"HE 200 A\", \"UPN 100\": every dimension, root and toe radii and designation come from the cited table); or custom sketch stock (shape \"sketch\") whose section is drawn from rectangles, circles, polygons, lines and arcs (one closed outline with optional holes; size derived), on an existing Material or a new one. Commits one transaction.",
@@ -1332,7 +1351,8 @@ fn diagnostics_json(d: &multicad_solver::Diagnostics) -> Value {
 // ---- Tools ----------------------------------------------------------------
 
 fn document_info(host: &dyn Host, call: &Request, _: NoArgs) -> ToolResult {
-    let scope = host.scope();
+    let mut scope = json!(host.scope());
+    scope["drawing_render_directory"] = json!(host.drawing_render_directory());
     let geometry_backend = match call.backend {
         GeometryBackend::OpenCascade => "opencascade",
         GeometryBackend::Rust => "rust",

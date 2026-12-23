@@ -1224,6 +1224,96 @@ fn rust_stdio_extrude_cut_keeps_an_imported_triangle_after_reopen() {
 }
 
 #[test]
+fn stdio_reopens_and_exports_saved_drawings_and_native_scenes() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("desk.tcd");
+    let args = [
+        "--project",
+        project.to_str().unwrap(),
+        "--export-dir",
+        dir.path().to_str().unwrap(),
+    ];
+    let mut client = Client::start(&args);
+    let stock = client.ok(
+        "create_panel_stock",
+        json!({
+            "expected_revision":0,"name":"Birch 18","material_name":"Birch","thickness_mm":18,
+            "sheet_length_mm":2500,"sheet_width_mm":1250
+        }),
+    );
+    client.ok(
+        "create_panel",
+        json!({
+            "expected_revision":1,"name":"Desk","stock":stock["stock"],"plane":"xy",
+            "origin_mm":[0,0,0],"length":length(600.),"width":length(300.)
+        }),
+    );
+    let drawing = client.ok(
+        "set_drawing",
+        json!({"expected_revision":2,"name":"Assembly",
+        "pages":[{"standard_views":"whole_model"}]}),
+    );
+    let render = client.ok(
+        "set_render_scene",
+        json!({"expected_revision":3,"name":"Desk scene",
+        "camera_eye_mm":[900,-700,500],"camera_target_mm":[300,150,9],"background_rgb":[20,30,40]}),
+    );
+    client.ok("save_project", json!({"expected_revision":4}));
+    drop(client);
+    let saved = std::fs::read(&project).unwrap();
+    let mut reopened = Client::start(&args);
+    assert_eq!(
+        reopened.ok("list_drawings", json!({}))["drawings"][0]["book"],
+        drawing["book"]
+    );
+    let scene = &render["scene"];
+    assert_eq!(
+        reopened.ok("list_render_scenes", json!({}))["scenes"][0]["scene"],
+        *scene
+    );
+    let request = json!({"file_name":"desk.png","scene":scene,"width":240,"height":120,"expected_revision":0});
+    for (field, value) in [
+        ("expected_revision", json!(3)),
+        ("width", json!(0)),
+        ("height", json!(10000)),
+        ("file_name", json!("../bad.png")),
+    ] {
+        let mut bad = request.clone();
+        bad[field] = value;
+        reopened.fail("export_render", bad);
+    }
+    assert!(!dir.path().join("desk.png").exists());
+    let receipt = reopened.ok("export_render", request.clone());
+    let image = std::fs::read(dir.path().join("desk.png")).unwrap();
+    assert_eq!(receipt["bytes"], image.len());
+    let mut reader = png::Decoder::new(std::io::Cursor::new(&image))
+        .read_info()
+        .unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let frame = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((frame.width, frame.height), (240, 120));
+    assert_eq!(frame.color_type, png::ColorType::Rgb);
+    assert_eq!(pixels[..3], [20, 30, 40]);
+    assert_ne!(
+        pixels[..3],
+        pixels[3 * (60 * 240 + 120)..][..3],
+        "visible solid at the camera target"
+    );
+    assert_eq!(
+        reopened.fail("export_render", request)["code"],
+        "file_exists"
+    );
+    assert_eq!(std::fs::read(dir.path().join("desk.png")).unwrap(), image);
+    let pdf = reopened.ok(
+        "export_drawing",
+        json!({"file_name":"desk.pdf","book":drawing["book"]}),
+    );
+    assert!(pdf["pages"][0]["vectors"].as_u64().unwrap() > 0);
+    assert_eq!(reopened.revision(), 0);
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+}
+
+#[test]
 fn tool_discovery_is_complete_and_schemas_are_objects() {
     let mut client = Client::start(&[]);
     let tools = client.request("tools/list", json!({}));
@@ -1231,6 +1321,11 @@ fn tool_discovery_is_complete_and_schemas_are_objects() {
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     for expected in [
         "document_info",
+        "list_drawings",
+        "set_drawing",
+        "export_drawing",
+        "list_render_scenes",
+        "export_render",
         "list_entities",
         "get_entity",
         "list_parameters",

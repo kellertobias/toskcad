@@ -60,6 +60,7 @@ impl Startup {
 }
 
 struct WindowHost {
+    output_directory: Option<PathBuf>,
     geometry_backend: GeometryBackend,
     pair_cycle_proofs: Option<multicad_model::PairCycleProofStore>,
     connection: u64,
@@ -67,6 +68,12 @@ struct WindowHost {
     wake: egui::Context,
 }
 impl Host for WindowHost {
+    fn png_renderer(&self) -> Option<multicad_mcp::host::PngRenderer> {
+        Some(crate::mcp::render_png)
+    }
+    fn drawing_render_directory(&self) -> Option<PathBuf> {
+        self.output_directory.clone()
+    }
     fn geometry_backend(&self) -> GeometryBackend {
         self.geometry_backend
     }
@@ -147,6 +154,17 @@ impl WindowControl {
         self
     }
 
+    fn output_directory(&self) -> Option<PathBuf> {
+        #[cfg(unix)]
+        return self
+            .startup
+            .as_ref()?
+            .path
+            .parent()
+            .map(|dir| dir.join("MCP Exports"));
+        #[cfg(not(unix))]
+        None
+    }
     fn new(
         wake: egui::Context,
         endpoint: Result<PathBuf, String>,
@@ -177,10 +195,12 @@ impl WindowControl {
         let pair_cycle_proofs = self.pair_cycle_proofs.clone();
         let geometry_backend = self.geometry_backend;
         let events_wake = self.wake.clone();
+        let output_directory = self.output_directory();
         self.listener = Some(multicad_mcp::local_socket::Listener::bind(
             path,
             move |connection| {
                 Arc::new(WindowHost {
+                    output_directory: output_directory.clone(),
                     geometry_backend,
                     pair_cycle_proofs: pair_cycle_proofs.clone(),
                     connection,
@@ -253,6 +273,7 @@ impl ExternalControl for WindowControl {
             start_on_launch: self.startup.as_ref().map(|pref| pref.enabled),
             #[cfg(not(unix))]
             start_on_launch: None,
+            drawing_render_directory: self.output_directory(),
             endpoint: self.endpoint.as_ref().ok().map(|p| p.display().to_string()),
             clients: self
                 .clients
@@ -545,6 +566,92 @@ mod tests {
         assert_eq!(info["geometry_backend"], "rust");
         assert_eq!(info["scope"]["mode"], "application");
         assert!(info["scope"]["export_directory"].is_null());
+    }
+
+    #[test]
+    fn desktop_exports_native_drawings_and_renders_in_an_output_only_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("private/app.sock");
+        let mut control = WindowControl::new(
+            egui::Context::default(),
+            Ok(socket.clone()),
+            GeometryBackend::Rust,
+        )
+        .with_startup(directory.path().to_path_buf());
+        control.set_enabled(true).unwrap();
+        let output = directory.path().join("MCP Exports");
+        assert_eq!(
+            control.status().drawing_render_directory.as_ref(),
+            Some(&output)
+        );
+        let mut app = Application::new(Box::new(crate::files::SnapshotStore)).unwrap();
+        app.set_external_control(Box::new(control));
+        app.set_client_trusted("window-test", true);
+
+        pump(&mut app, move || {
+            let mut wire = connect(&socket);
+            let info = wire.call("document_info", json!({}));
+            assert_eq!(info["scope"]["drawing_render_directory"], json!(output));
+            assert!(info["scope"]["export_directory"].is_null());
+            assert!(!output.exists());
+            let mut ok = |name, args| {
+                let value = wire.call(name, args);
+                assert!(value.get("code").is_none(), "{name}: {value}");
+                value
+            };
+            let sketch = ok(
+                "create_sketch",
+                json!({"expected_revision":0, "plane":"xy", "name":"Base"}),
+            )["sketch"]
+                .clone();
+            ok(
+                "sketch_add_rectangle",
+                json!({"expected_revision":1,"sketch":sketch,"origin_mm":[0,0],
+                "width":{"value":80,"unit":"mm"},"height":{"value":40,"unit":"mm"}}),
+            );
+            let body = ok(
+                "extrude",
+                json!({"expected_revision":2,"sketch":sketch,"regions":[0],
+                "operation":"new_body","distance":{"value":20,"unit":"mm"}}),
+            );
+            let drawing = ok(
+                "set_drawing",
+                json!({"expected_revision":3,"name":"Shop",
+                "pages":[{"standard_views":[body["created"][0]["part"]]}]}),
+            );
+            let scene = ok(
+                "set_render_scene",
+                json!({"expected_revision":4,"name":"Product",
+                "camera_eye_mm":[150,-120,100],"camera_target_mm":[40,20,10]}),
+            );
+            let png = ok(
+                "export_render",
+                json!({"expected_revision":5,"scene":scene["scene"],
+                "file_name":"part.png","width":320,"height":180}),
+            );
+            let pdf = ok(
+                "export_drawing",
+                json!({"expected_revision":5,"book":drawing["book"],"file_name":"shop.pdf"}),
+            );
+            assert_eq!(pdf["path"], json!(output.join("shop.pdf")));
+            assert!(
+                std::fs::read(output.join("shop.pdf"))
+                    .unwrap()
+                    .starts_with(b"%PDF-")
+            );
+            let image = std::fs::read(output.join("part.png")).unwrap();
+            assert_eq!(png["bytes"], image.len());
+            assert!(image.starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert_eq!(ok("document_info", json!({}))["revision"], 5);
+            assert_eq!(
+                wire.call(
+                    "export_step",
+                    json!({"file_name":"outside.step","part":body["created"][0]["part"]})
+                )["code"],
+                "out_of_scope"
+            );
+            assert_eq!(output.read_dir().unwrap().count(), 2);
+        });
     }
 
     #[test]

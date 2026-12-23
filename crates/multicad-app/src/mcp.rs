@@ -116,6 +116,18 @@ pub fn run(options: Options) -> Result<(), String> {
     multicad_mcp::run_stdio(Arc::new(host))
 }
 
+pub(crate) fn render_png(
+    document: &multicad_core::document::Document,
+    snapshot: &multicad_model::ModelSnapshot,
+    scene: multicad_core::document::EntityId,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    multicad_ui::application::validate_render_size(width, height)?;
+    let display = crate::modeling::scene(document, snapshot, 0).map_err(|error| error.message)?;
+    multicad_ui::application::render_scene_png(document, &display, scene, width, height)
+}
+
 /// Shared native storage/scope construction for stdio and one-shot commands.
 pub(crate) fn headless(options: Options, save_enabled: bool) -> Result<Headless, String> {
     // stdout carries machine-readable replies, never native diagnostics.
@@ -154,7 +166,8 @@ pub(crate) fn headless(options: Options, save_enabled: bool) -> Result<Headless,
         export_directory,
         options.read_only,
         geometry_backend,
-    ))
+    )
+    .with_png_renderer(render_png))
 }
 
 #[cfg(test)]

@@ -292,6 +292,53 @@ pub(super) fn set_stock_appearance(
     })?
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenderExportArgs {
+    /// Saved scene ID from list_render_scenes or set_render_scene.
+    pub scene: String,
+    /// Bare .png file name. Existing files are never replaced.
+    pub file_name: String,
+    /// Width in pixels (default 1920, max 8192).
+    pub width: Option<u32>,
+    /// Height in pixels (default 1080, max 8192). At most 8,847,360 pixels total.
+    pub height: Option<u32>,
+    /// If supplied, reject a render from any other revision.
+    pub expected_revision: Option<u64>,
+}
+
+pub(super) fn list_render_scenes(host: &dyn Host, _: &Request, _: super::NoArgs) -> ToolResult {
+    let (document, revision, _) = snapshot(host)?;
+    let mut scenes = Vec::new();
+    for entity in model::render_scenes(&document) {
+        let config = model::read_render_scene(&document, entity.id)?;
+        scenes.push(json!({"scene": entity.id, "name": entity.name, "settings": config}));
+    }
+    Ok(json!({"revision":revision, "scenes":scenes}))
+}
+
+pub(super) fn export_render(host: &dyn Host, call: &Request, args: RenderExportArgs) -> ToolResult {
+    call.check()?;
+    let (document, revision, path) =
+        super::output::source(host, &args.file_name, &["png"], args.expected_revision)?;
+    let scene = id(&args.scene)?;
+    model::read_render_scene(&document, scene)?;
+    let width = args.width.unwrap_or(1920);
+    let height = args.height.unwrap_or(1080);
+    let render = host
+        .png_renderer()
+        .ok_or_else(|| ToolError::new("unavailable", "This host has no Studio renderer"))?;
+    let model = super::compile(&document, revision, call)?;
+    let bytes = call.finish(
+        render(&document, model.snapshot(), scene, width, height)
+            .map_err(|e| ToolError::new("export_failed", e).involving(scene)),
+    )?;
+    let path = super::output::publish(host, call, revision, path, &bytes)?;
+    Ok(
+        json!({"revision":revision,"scene":scene,"path":path,"format":"png","width":width,"height":height,"bytes":bytes.len()}),
+    )
+}
+
 pub(super) fn blender_handoff(host: &dyn Host, call: &Request, args: HandoffArgs) -> ToolResult {
     let directory = host.scope().export_directory.ok_or_else(|| {
         ToolError::new(
@@ -340,7 +387,7 @@ pub(super) fn blender_handoff(host: &dyn Host, call: &Request, args: HandoffArgs
         "parts": m.parts.len(),
         "excluded_aids": m.excluded_aids.len(),
         "triangles": m.triangles,
-        "scope": "One GLB in meters (Z-up restored on import) with the scene camera and lights, plus a manifest. Blender renders it; MultiCAD has no renderer.",
+        "scope": "One GLB in meters (Z-up restored on import) with the scene camera and lights, plus a manifest. Use export_render for a native PNG.",
         "notes": m.notes,
     }))
 }
