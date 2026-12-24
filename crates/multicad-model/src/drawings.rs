@@ -143,11 +143,13 @@ pub fn drawing_preview_sources(document: &Document, page: EntityId) -> Option<Ve
     crate::validate_source_roots(document, &roots.into_iter().collect::<Vec<_>>()).ok()
 }
 pub struct DrawingProviders {
+    measuring: BTreeSet<EntityId>,
     providers: BTreeMap<DrawingSourceKind, Box<dyn DrawingSourceProvider>>,
 }
 impl Default for DrawingProviders {
     fn default() -> Self {
         Self {
+            measuring: BTreeSet::new(),
             providers: BTreeMap::from([(
                 DrawingSourceKind::Model,
                 Box::new(ModelDrawingSource) as Box<dyn DrawingSourceProvider>,
@@ -156,6 +158,52 @@ impl Default for DrawingProviders {
     }
 }
 impl DrawingProviders {
+    /// Only for preliminary, automatic placement. The final drawing is
+    /// always regenerated at the user's chosen or fitted scale.
+    pub fn measuring_views(mut self, ids: impl IntoIterator<Item = EntityId>) -> Self {
+        self.measuring.extend(ids);
+        self
+    }
+
+    /// Avoid spending the entire preview budget on sub-pixel samples at
+    /// the provisional page scale (often 1:1). The projected bounds only
+    /// seed chord precision. The actual vectors still determine placement.
+    fn measurement_tolerance(
+        &self,
+        view: &DrawingView,
+        page: Option<&Page>,
+        bodies: &[DrawingBody<'_>],
+    ) -> Option<f64> {
+        if !self.measuring.contains(&view.id)
+            || view.kind != ViewKind::Projection
+            || view.guide.is_some()
+        {
+            return None;
+        }
+        let dimensions = page?.settings.dimensions();
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        for body in bodies {
+            let b = body.shape.solid().bounds().ok()?;
+            for (i, axis) in [view.frame.u, view.frame.v].iter().enumerate() {
+                let (mut lo, mut hi) = (0., 0.);
+                for (j, &component) in axis.iter().enumerate() {
+                    let [a, b] =
+                        [b.min[j], b.max[j]].map(|x| (x - view.frame.origin_mm[j]) * component);
+                    lo += a.min(b);
+                    hi += a.max(b);
+                }
+                min[i] = min[i].min(lo);
+                max[i] = max[i].max(hi);
+            }
+        }
+        // Use the entire sheet so the estimate errs on the finer side.
+        let extent = [0, 1].map(|i| max[i] - min[i]);
+        let estimate = fit_scale(extent, dimensions, FitMode::Exact).ok()?;
+        let scale = scale_factor(estimate).min(scale_factor(view.scale));
+        Some((view.paper_chord_tolerance_mm / scale).min(1e4))
+    }
+
     pub fn register(
         &mut self,
         kind: DrawingSourceKind,
@@ -635,6 +683,9 @@ impl Model {
                 },
             })
             .collect();
+        let chord_tolerance_mm = providers
+            .measurement_tolerance(view, page, &bodies)
+            .unwrap_or(view.paper_chord_tolerance_mm / scale);
         let options = DrawingProjection {
             frame: PlaneFrame {
                 origin: view.frame.origin_mm,
@@ -677,7 +728,7 @@ impl Model {
             },
             hidden_lines: view.hidden_lines,
             tangent_edges: view.tangent_edges,
-            chord_tolerance_mm: view.paper_chord_tolerance_mm / scale,
+            chord_tolerance_mm,
             ..Default::default()
         };
         // The kernel validates its own approximation interval. A scale demanding
@@ -774,7 +825,7 @@ impl Model {
             self,
             view,
             &surfaces,
-            view.paper_chord_tolerance_mm / scale,
+            chord_tolerance_mm,
         )?);
         let mut labels = vec![];
         crate::levels::ramp_vectors(document, view, &identities, &mut vectors, &mut labels)?;

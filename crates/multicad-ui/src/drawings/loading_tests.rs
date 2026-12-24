@@ -278,6 +278,7 @@ fn an_unavailable_provider_reports_failure_instead_of_an_endless_generation() {
         0,
         0.,
         EntityId::new(),
+        None,
     )
     .unwrap();
     assert!(feed.pending());

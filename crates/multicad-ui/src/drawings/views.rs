@@ -124,15 +124,22 @@ impl DrawingEditor {
                 .count())
         })
     }
+    /// Preliminary extents are not a displayed, selectable or applicable
+    /// drawing. Only the guided placement step may consume them.
     pub(super) fn preview_matches(&self, session: &Session) -> bool {
-        self.preview_input
-            .as_ref()
-            .is_some_and(|(doc, rev, book, draft)| {
-                *doc == session.document().id()
-                    && *rev == session.revision()
-                    && *book == self.book
-                    && draft == &self.draft
-            })
+        self.feed.fit.is_none() && self.preview_request_matches(session)
+    }
+    pub(super) fn preview_request_matches(&self, session: &Session) -> bool {
+        self.feed.fit == self.pending_fit()
+            && self
+                .preview_input
+                .as_ref()
+                .is_some_and(|(doc, rev, book, draft)| {
+                    *doc == session.document().id()
+                        && *rev == session.revision()
+                        && *book == self.book
+                        && draft == &self.draft
+                })
     }
     pub(super) fn candidate_document(&self, session: &Session) -> Result<Document, String> {
         let (Some(id), Some(draft)) = (self.book, self.draft.as_ref()) else {
@@ -161,7 +168,16 @@ impl DrawingEditor {
             self.preview_input = None;
             return;
         }
-        if !self.preview_matches(session) {
+        if !self.preview_request_matches(session) {
+            // Building the fitted snapshot of a large assembly between
+            // press and release can outlast the click timeout. Let the
+            // overlay consume the click first, then project its final anchor.
+            if self.view_placement_active()
+                && ctx.input(|i| i.pointer.primary_down() || i.pointer.primary_released())
+            {
+                ctx.request_repaint();
+                return;
+            }
             if self.validate_draft().is_err() {
                 self.feed.clear();
                 self.preview_input = None;
@@ -173,17 +189,20 @@ impl DrawingEditor {
                 self.book,
                 self.draft.clone(),
             ));
+            let fit = self.pending_fit();
             match self.candidate_document(session).and_then(|document| {
                 self.feed.schedule_page(
                     document,
                     session.revision(),
                     ctx.input(|i| i.time),
                     self.draft.as_ref().expect("page with views").id,
+                    fit,
                 )
             }) {
                 Ok(()) => {}
                 Err(error) => {
                     self.feed.clear();
+                    self.feed.fit = fit;
                     self.feed.error = Some(error);
                 }
             }

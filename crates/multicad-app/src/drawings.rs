@@ -2,13 +2,15 @@
 //! native solids and projection operations off the UI thread.
 use multicad_core::{
     document::{Document, EntityId},
-    drawings::{DrawingEvaluation, DrawingStamp},
+    drawings::{DrawingEvaluation, DrawingStamp, Page},
     response_trace as trace,
     schedules::ScheduleSpec,
 };
 use multicad_model::{Compiler, DrawingProviders, GeometryBackend, ModelError, Runtime, schedules};
 use multicad_ui::{
-    drawings::{DrawingBackend, DrawingReply, FixtureOutcome, FixtureReply, FixtureRequest},
+    drawings::{
+        DrawingBackend, DrawingReply, FixtureOutcome, FixtureReply, FixtureRequest, PendingFit,
+    },
     schedules::{ScheduleReply, ScheduleTable},
 };
 use std::sync::Arc;
@@ -51,28 +53,71 @@ fn build_tables(document: &Document, model: &multicad_model::Model, mask: u64) -
         })
         .collect()
 }
-/// Request tags identify pages without changing the canonical document/hash.
-fn page_ids(document: &Document) -> Result<Vec<EntityId>, ModelError> {
-    let mut pages = Vec::new();
+/// Low bits retain the existing one-based page IDs used by disk cache
+/// entries. High bits identify an uncached, provisional fit request.
+const FIT_SHIFT: u32 = 61;
+const PAGE_MASK: u64 = (1 << FIT_SHIFT) - 1;
+
+fn find_page(
+    document: &Document,
+    mut matches: impl FnMut(u64, EntityId) -> bool,
+) -> Result<(u64, Page), ModelError> {
+    let mut number = 0;
     for id in multicad_core::drawings::books(document) {
         let book = multicad_core::drawings::read(document, id).map_err(|e| ModelError {
             entity: Some(id),
             message: e.to_string(),
         })?;
-        pages.extend(book.pages.into_iter().map(|page| page.id));
+        for page in book.pages {
+            number += 1;
+            if matches(number, page.id) {
+                return Ok((number, page));
+            }
+        }
     }
-    Ok(pages)
+    Err(ModelError {
+        entity: None,
+        message: "The selected drawing page is missing".into(),
+    })
 }
-fn page_for_tag(document: &Document, tag: u64) -> Result<EntityId, ModelError> {
-    page_ids(document)?
-        .get(tag.saturating_sub(1) as usize)
-        .copied()
-        .ok_or_else(|| ModelError {
-            entity: None,
-            message: "The selected drawing page is missing".into(),
-        })
+
+fn page_for_tag(document: &Document, tag: u64) -> Result<Page, ModelError> {
+    find_page(document, |number, _| number == (tag & PAGE_MASK)).map(|(_, page)| page)
 }
+
+fn measuring_views(
+    page: &Page,
+    tag: u64,
+) -> Result<impl Iterator<Item = EntityId> + '_, ModelError> {
+    let count = (tag >> FIT_SHIFT) as usize;
+    if !matches!(count, 1 | 4) || count > page.views.len() {
+        return Err(ModelError {
+            entity: Some(page.id),
+            message: "The pending drawing views are missing".into(),
+        });
+    }
+    Ok(page.views[page.views.len() - count..]
+        .iter()
+        .map(|view| view.id))
+}
+
 impl Backend {
+    fn request_preview(
+        &mut self,
+        document: &Document,
+        stamp: DrawingStamp,
+        page: EntityId,
+        fit: Option<PendingFit>,
+    ) -> Result<(), String> {
+        stamp.check(document, stamp.revision)?;
+        let (number, _) = find_page(document, |_, id| page == id).map_err(|e| e.to_string())?;
+        let tag = number | ((fit.map_or(0, PendingFit::count) as u64) << FIT_SHIFT);
+        let runtime = self.runtime.as_mut().map_err(|e| e.clone())?;
+        let generation = runtime.request_tagged(document, stamp.revision, tag)?;
+        self.expected = Some((generation, stamp));
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self::with_cache(cache::Cache::installed())
     }
@@ -98,6 +143,9 @@ impl Backend {
                 },
                 geometry_backend,
                 move |document, revision, tag| {
+                    if tag >> FIT_SHIFT != 0 {
+                        return None;
+                    }
                     let reader = reader.as_ref()?;
                     let mut read = trace::span(trace::Stage::Query, "drawing-disk-cache");
                     trace::set(&mut read, "revision", revision);
@@ -111,7 +159,7 @@ impl Backend {
                     }
                     multicad_model::drawing_preview_sources(
                         document,
-                        page_for_tag(document, tag).ok()?,
+                        page_for_tag(document, tag).ok()?.id,
                     )
                 },
                 move |document, model, tag| {
@@ -123,12 +171,19 @@ impl Backend {
                         model.drawings(document, revision, &providers)
                     } else {
                         let page = page_for_tag(document, tag)?;
-                        model.drawing_page_preview(document, revision, &providers, page)
+                        let providers = if tag >> FIT_SHIFT == 0 {
+                            providers
+                        } else {
+                            providers.measuring_views(measuring_views(&page, tag)?)
+                        };
+                        model.drawing_page_preview(document, revision, &providers, page.id)
                     };
                     trace::set(&mut projection, "ok", result.is_ok());
                     drop(projection);
                     let result = result?;
-                    if let Some(cache) = &cache {
+                    if tag >> FIT_SHIFT == 0
+                        && let Some(cache) = &cache
+                    {
                         let _write = trace::span(trace::Stage::Publication, "drawing-disk-cache");
                         cache.write(document, tag, &result);
                     }
@@ -165,16 +220,16 @@ impl DrawingBackend for Backend {
         stamp: DrawingStamp,
         page: EntityId,
     ) -> Result<(), String> {
-        stamp.check(document, stamp.revision)?;
-        let index = page_ids(document)
-            .map_err(|e| e.to_string())?
-            .iter()
-            .position(|id| *id == page)
-            .ok_or("The selected drawing page is missing")?;
-        let runtime = self.runtime.as_mut().map_err(|e| e.clone())?;
-        let generation = runtime.request_tagged(document, stamp.revision, index as u64 + 1)?;
-        self.expected = Some((generation, stamp));
-        Ok(())
+        self.request_preview(document, stamp, page, None)
+    }
+    fn request_measurement(
+        &mut self,
+        document: &Document,
+        stamp: DrawingStamp,
+        page: EntityId,
+        fit: PendingFit,
+    ) -> Result<(), String> {
+        self.request_preview(document, stamp, page, Some(fit))
     }
     fn request_schedules(
         &mut self,
@@ -351,6 +406,10 @@ mod tests {
         backend
             .request_page(session.document(), stamp, page)
             .unwrap();
+        wait_preview(backend)
+    }
+
+    fn wait_preview(backend: &mut Backend) -> Arc<DrawingEvaluation> {
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
             if let Some(reply) = backend.poll() {
@@ -752,6 +811,65 @@ mod tests {
             equipment_categories: None,
         });
         page
+    }
+
+    #[test]
+    fn guided_measurements_only_target_appended_views_and_never_fill_the_disk_cache() {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = cache::Cache::isolated(directory.path().to_owned());
+        let mut session = Session::new(Document::new("Provisional projection").unwrap()).unwrap();
+        let source = add_box(&mut session, "Panel", 0.).body;
+        let mut page = projection_page(source);
+        for n in 1..=4 {
+            let mut view = page.views[0].clone();
+            view.id = EntityId::new();
+            view.name = format!("New view {n}");
+            page.views.push(view);
+        }
+        let (_, prepared) = drawings::prepare_create(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            "Drawing",
+            Some(page.clone()),
+        )
+        .unwrap();
+        session.commit(prepared).unwrap();
+        let mut backend = Backend::with_cache_and_backend(Some(cache), GeometryBackend::Rust);
+        let document = session.document();
+        let stamp = DrawingStamp {
+            document: document.id(),
+            revision: session.revision(),
+            source_hash: multicad_core::project_file::ContentHash::document(document).unwrap(),
+        };
+        for fit in [PendingFit::Single, PendingFit::Standard] {
+            let tag = 1 | ((fit.count() as u64) << FIT_SHIFT);
+            let resolved = page_for_tag(document, tag).unwrap();
+            assert_eq!(resolved.id, page.id);
+            let targets = measuring_views(&resolved, tag).unwrap().collect::<Vec<_>>();
+            assert_eq!(
+                targets,
+                page.views[5 - fit.count()..]
+                    .iter()
+                    .map(|view| view.id)
+                    .collect::<Vec<_>>()
+            );
+            backend
+                .request_measurement(document, stamp, page.id, fit)
+                .unwrap();
+            let result = wait_preview(&mut backend);
+            assert_eq!(result.views.len(), 5);
+            assert!(
+                result
+                    .views
+                    .values()
+                    .all(|v| matches!(v, drawings::ViewEvaluation::Ready { .. }))
+            );
+            assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+        }
+        let full = preview(&mut backend, &session, page.id);
+        assert_eq!(full.views.len(), 5);
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
     #[test]

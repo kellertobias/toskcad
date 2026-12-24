@@ -14,7 +14,7 @@ mod snapping;
 mod title_edit;
 mod view_parts;
 mod views;
-pub use evaluation::{DrawingBackend, DrawingBackendFactory, DrawingReply};
+pub use evaluation::{DrawingBackend, DrawingBackendFactory, DrawingReply, PendingFit};
 pub use fixtures::{FixtureOutcome, FixturePlanSpec, FixtureReply, FixtureRequest};
 pub use guided::{StandardView, whole_model};
 pub use placement::Placement;

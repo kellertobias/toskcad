@@ -546,3 +546,50 @@ fn logo_checks(bytes: &[u8], pages: usize, shown: bool) {
         );
     }
 }
+
+#[test]
+fn automatic_measurement_samples_only_pending_views_at_sheet_precision() {
+    use multicad_model::DrawingProviders;
+    let mut session = Session::new(Document::new("Large drawing").unwrap()).unwrap();
+    let part = add(
+        &mut session,
+        "Ring",
+        PrimitiveParameters::Cylinder {
+            radius: length(50_000.),
+            height: length(500.),
+            frame: PrimitiveFrame::default(),
+        },
+    );
+    let mut page = Page::new("01");
+    for name in ["Existing", "Pending"] {
+        page.views
+            .push(view(name, part, [1., 0., 0.], [0., 1., 0.]));
+    }
+    let [existing, pending] = [0, 1].map(|i| page.views[i].id);
+    let (_, change) = prepare_create(
+        &session,
+        session.revision(),
+        actor(),
+        "Drawing",
+        Some(page.clone()),
+    )
+    .unwrap();
+    session.commit(change).unwrap();
+    let model = compile(&session);
+    let evaluate = |providers: &DrawingProviders| {
+        model
+            .drawing_page(session.document(), session.revision(), providers, page.id)
+            .unwrap()
+    };
+    let preview = evaluate(&DrawingProviders::default().measuring_views([pending]));
+    let saved = evaluate(&DrawingProviders::default());
+    let samples = |evaluation: &DrawingEvaluation, id: EntityId| {
+        let ViewEvaluation::Ready { vectors, .. } = &evaluation.views[&id] else {
+            panic!("expected a projected view")
+        };
+        vectors.iter().map(|v| v.preview_mm.len()).sum::<usize>()
+    };
+    assert!(samples(&preview, pending) < samples(&preview, existing));
+    assert_eq!(samples(&preview, existing), samples(&saved, existing));
+    assert_eq!(samples(&saved, pending), samples(&saved, existing));
+}

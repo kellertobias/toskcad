@@ -310,6 +310,99 @@ fn the_drawings_ribbon_offers_no_second_new_drawing_and_guided_view_tools() {
 }
 
 #[test]
+fn unchanged_fitted_page_still_requires_a_separate_full_precision_preview() {
+    // At 1:1 this centered view already has the fitted origin and scale.
+    let (doc, ids, _) = boxed_document(&[[200., 50., 80.]]);
+    let boxes = std::collections::BTreeMap::from([(ids[0], ([-100., 0., -40.], [100., 50., 40.]))]);
+    let mut session = Session::new(doc).unwrap();
+    let mut editor = DrawingEditor::default();
+    editor.set_backend_factory(box_factory(Arc::new(boxes)));
+    editor
+        .invoke(&mut session, DrawingTool::NewDocument, Channel::Ui)
+        .unwrap();
+    editor
+        .invoke(&mut session, DrawingTool::AddView, Channel::Ui)
+        .unwrap();
+    let initial = editor.draft.clone();
+    let ctx = context();
+    editor.tick_views(&ctx, &session);
+    assert_eq!(editor.feed.fit, Some(PendingFit::Single));
+    editor.tick_views(&ctx, &session);
+    let measured = editor.feed.result.clone().unwrap();
+    assert!(editor.last_shown.is_none());
+    assert!(!editor.enabled(DrawingTool::Apply, &session));
+    editor.tick_view_placement(&mut session);
+    assert_eq!(editor.draft, initial);
+    assert!(editor.pending_fit().is_none());
+    assert!(!editor.preview_matches(&session));
+    editor.tick_views(&ctx, &session);
+    assert!(editor.feed.pending(), "a measurement is not a cache hit");
+    assert_eq!(editor.feed.fit, None);
+    editor.tick_views(&ctx, &session);
+    assert!(editor.preview_matches(&session));
+    assert!(editor.enabled(DrawingTool::Apply, &session));
+    let full = editor.feed.result.as_ref().unwrap();
+    assert_eq!(measured.stamp, full.stamp);
+    assert!(!Arc::ptr_eq(&measured, full));
+}
+
+#[test]
+fn only_the_new_automatic_placement_suffix_is_measured() {
+    let (mut editor, mut session, _) = editor(&[[200., 50., 80.]]);
+    editor
+        .invoke(&mut session, DrawingTool::NewDocument, Channel::Ui)
+        .unwrap();
+    editor
+        .invoke(&mut session, DrawingTool::StandardViews, Channel::Ui)
+        .unwrap();
+    assert_eq!(editor.pending_fit(), Some(PendingFit::Standard));
+    editor.draft.as_mut().unwrap().views.swap(0, 1);
+    assert_eq!(editor.pending_fit(), None);
+    assert!(editor.cancel_view_placement());
+    editor
+        .invoke(&mut session, DrawingTool::AddView, Channel::Ui)
+        .unwrap();
+    editor.set_placement_orientation(StandardView::Iso);
+    assert_eq!(editor.pending_fit(), Some(PendingFit::Single));
+    let scale = drawings::Scale {
+        numerator: 1,
+        denominator: 100,
+    };
+    editor.set_placement_scale(scale);
+    assert_eq!(editor.pending_fit(), None);
+    assert_eq!(editor.placement_scale(), Some(scale));
+    editor.tick_views(&context(), &session);
+    assert_eq!(editor.feed.fit, None);
+}
+
+#[test]
+fn clicking_immediately_after_fitting_skips_the_unplaced_snapshot() {
+    let (mut editor, mut session, _) = editor(&[[1_200_000., 50., 80.]]);
+    editor
+        .invoke(&mut session, DrawingTool::NewDocument, Channel::Ui)
+        .unwrap();
+    editor
+        .invoke(&mut session, DrawingTool::AddView, Channel::Ui)
+        .unwrap();
+    let ctx = context();
+    until(&ctx, &mut editor, &mut session, "fit", |e, _| {
+        e.next_step_hint()
+            .is_some_and(|h| h.starts_with("Click the sheet"))
+    });
+    let target = screen(&editor, [140., 90.]);
+    click_at(&ctx, &mut editor, &mut session, target);
+    // No expensive projection was started between press and release.
+    assert_eq!(editor.feed.fit, Some(PendingFit::Single));
+    assert!(editor.next_step_hint().unwrap().starts_with("Placing"));
+    until(&ctx, &mut editor, &mut session, "apply", |e, _| {
+        !e.view_placement_active()
+    });
+    let page = saved(&session, &editor);
+    assert!((page.views[0].position_mm[0] - 140.).abs() < 0.5);
+    assert!(editor.feed.fit.is_none());
+}
+
+#[test]
 fn add_view_defaults_to_a_front_view_of_the_whole_model_that_follows_the_pointer() {
     // 200 × 50 × 80 mm: the front view is 200 wide and 80 high.
     let (mut editor, mut session, parts) = editor(&[[200., 50., 80.], [40., 30., 20.]]);

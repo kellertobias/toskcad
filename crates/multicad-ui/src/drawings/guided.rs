@@ -117,6 +117,28 @@ impl DrawingEditor {
     pub fn view_placement_active(&self) -> bool {
         self.view_placement.is_some()
     }
+    /// Fit only auto-scaled additions still at the end of the draft. Never
+    /// infer provisional precision from a saved view's scale or orientation.
+    pub(super) fn pending_fit(&self) -> Option<PendingFit> {
+        let placement = self.view_placement.as_ref()?;
+        if placement.measured || placement.scale.is_some() {
+            return None;
+        }
+        let fit = if placement.standard {
+            PendingFit::Standard
+        } else {
+            PendingFit::Single
+        };
+        let page = self.draft.as_ref()?;
+        let appended = page.views.get(placement.before.views.len()..)?;
+        (page.id == placement.before.id
+            && appended.len() == fit.count()
+            && appended
+                .iter()
+                .map(|view| view.id)
+                .eq(placement.views.iter().copied()))
+        .then_some(fit)
+    }
     fn view_sources(&self, session: &Session) -> Result<(Vec<EntityId>, String), String> {
         let document = session.document();
         let selected: Vec<_> = self
@@ -279,6 +301,15 @@ impl DrawingEditor {
         };
         placement.scale = Some(scale);
         placement.measured = false;
+        // A scale chosen before the first result must already govern the
+        // full-precision projection that will determine its frame origin.
+        if let Some(page) = &mut self.draft {
+            for view in &mut page.views {
+                if placement.views.contains(&view.id) {
+                    view.scale = scale;
+                }
+            }
+        }
     }
     pub fn placement_scale(&self) -> Option<Scale> {
         let placement = self.view_placement.as_ref()?;
@@ -319,7 +350,7 @@ impl DrawingEditor {
             return;
         };
         if !placement.measured {
-            if !self.preview_matches(session) || self.feed.pending() {
+            if !self.preview_request_matches(session) || self.feed.pending() {
                 return;
             }
             let Some(result) = self.feed.result.clone() else {

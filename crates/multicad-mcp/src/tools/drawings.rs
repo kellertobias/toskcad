@@ -582,7 +582,12 @@ pub(super) fn set_drawing(host: &dyn Host, call: &Request, args: DrawingArgs) ->
         // Only the final, fitted candidate is submitted for review or commit.
         let candidate = prepared.document();
         let model = compile_without_display(candidate, revision, call)?;
-        let providers = multicad_model::DrawingProviders::default();
+        let measuring = placements.values().flat_map(|p| {
+            p.changed.iter().copied().filter(move |id| {
+                p.standard || p.center.get(id).is_some_and(|&(_, auto_scale)| auto_scale)
+            })
+        });
+        let providers = multicad_model::DrawingProviders::default().measuring_views(measuring);
         let total = source.pages.len();
         for (i, page) in source.pages.iter_mut().enumerate() {
             let Some(placement) = placements.get(&page.id).filter(|p| !p.changed.is_empty()) else {

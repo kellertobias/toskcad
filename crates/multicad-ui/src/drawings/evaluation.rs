@@ -15,6 +15,23 @@ pub struct DrawingReply {
     pub stamp: DrawingStamp,
     pub result: Result<Arc<DrawingEvaluation>, String>,
 }
+/// Only these freshly appended views need provisional extents. A normal
+/// page request always uses the authored scale and chord precision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PendingFit {
+    Single,
+    Standard,
+}
+
+impl PendingFit {
+    pub fn count(self) -> usize {
+        match self {
+            Self::Single => 1,
+            Self::Standard => 4,
+        }
+    }
+}
+
 pub trait DrawingBackend {
     fn request(&mut self, document: &Document, stamp: DrawingStamp) -> Result<(), String>;
     fn request_page(
@@ -24,6 +41,17 @@ pub trait DrawingBackend {
         _page: EntityId,
     ) -> Result<(), String> {
         self.request(document, stamp)
+    }
+    /// Measure the last one or four views of a guided placement. Backends
+    /// without a measurement mode can still project at full precision.
+    fn request_measurement(
+        &mut self,
+        document: &Document,
+        stamp: DrawingStamp,
+        page: EntityId,
+        _fit: PendingFit,
+    ) -> Result<(), String> {
+        self.request_page(document, stamp, page)
     }
     fn poll(&mut self) -> Option<DrawingReply>;
     fn cancel(&mut self) {}
@@ -64,6 +92,7 @@ pub(super) struct DrawingFeed {
     queued: Option<(Document, f64)>,
     pending: bool,
     page: Option<EntityId>,
+    pub(super) fit: Option<PendingFit>,
     cache: std::collections::VecDeque<(EntityId, Arc<DrawingEvaluation>)>,
     pub result: Option<Arc<DrawingEvaluation>>,
     pub error: Option<String>,
@@ -77,6 +106,7 @@ impl DrawingFeed {
         self.error = None;
         self.queued = None;
         self.pending = false;
+        self.fit = None;
         self.cache.clear();
     }
     pub fn has_factory(&self) -> bool {
@@ -95,12 +125,14 @@ impl DrawingFeed {
         revision: u64,
         now: f64,
         page: EntityId,
+        fit: Option<PendingFit>,
     ) -> Result<(), String> {
-        if self.page != Some(page) {
+        if self.page != Some(page) || self.fit != fit {
             self.queued = None;
             self.pending = false;
         }
         self.page = Some(page);
+        self.fit = fit;
         self.schedule_inner(document, revision, now)
     }
     fn schedule_inner(
@@ -125,11 +157,13 @@ impl DrawingFeed {
         self.error = None;
         // Page navigation starts immediately. Only rapid changes to the same
         // page are debounced; a completed page returns in this very frame.
-        if let Some(index) = self.cache.iter().position(|(page, result)| {
-            Some(*page) == self.page
-                && result.stamp.document == stamp.document
-                && result.stamp.source_hash == stamp.source_hash
-        }) {
+        if self.fit.is_none()
+            && let Some(index) = self.cache.iter().position(|(page, result)| {
+                Some(*page) == self.page
+                    && result.stamp.document == stamp.document
+                    && result.stamp.source_hash == stamp.source_hash
+            })
+        {
             let (page, mut result) = self.cache.remove(index).expect("cached page");
             Arc::make_mut(&mut result).stamp = stamp;
             self.cache.push_back((page, result.clone()));
@@ -161,6 +195,7 @@ impl DrawingFeed {
         self.error = None;
         self.queued = None;
         self.pending = false;
+        self.fit = None;
     }
     pub fn tick(&mut self, now: f64) -> bool {
         let mut changed = false;
@@ -176,6 +211,7 @@ impl DrawingFeed {
             return changed;
         };
         if let Some(reply) = backend.poll()
+            && self.pending
             && Some(reply.stamp) == self.expected
         {
             changed = true;
@@ -226,7 +262,8 @@ impl DrawingFeed {
                         Some("Drawing measurement publication exceeds the edge limit".into());
                 }
                 Ok(result) if result.stamp == reply.stamp => {
-                    if let Some(page) = self.page
+                    if self.fit.is_none()
+                        && let Some(page) = self.page
                         && result.views.values().all(|view| {
                             matches!(view, multicad_core::drawings::ViewEvaluation::Ready { .. })
                         })
@@ -282,9 +319,10 @@ impl DrawingFeed {
             let Some(stamp) = self.expected else {
                 return changed;
             };
-            let request = match self.page {
-                Some(page) => backend.request_page(&document, stamp, page),
-                None => backend.request(&document, stamp),
+            let request = match (self.page, self.fit) {
+                (Some(page), Some(fit)) => backend.request_measurement(&document, stamp, page, fit),
+                (Some(page), None) => backend.request_page(&document, stamp, page),
+                (None, _) => backend.request(&document, stamp),
             };
             match request {
                 Ok(()) => {
@@ -339,9 +377,10 @@ mod page_tests {
         let document = Document::new("Page previews").unwrap();
         let first = EntityId::new();
         let second = EntityId::new();
-        feed.schedule_page(document.clone(), 0, 0., first).unwrap();
+        feed.schedule_page(document.clone(), 0, 0., first, None)
+            .unwrap();
         feed.tick(1.);
-        feed.schedule_page(document, 0, 1., second).unwrap();
+        feed.schedule_page(document, 0, 1., second, None).unwrap();
         feed.tick(2.);
         assert_eq!(*pages.lock().unwrap(), vec![first, second]);
     }
@@ -399,7 +438,8 @@ mod page_tests {
         let mut document = Document::new("Fast drawing").unwrap();
         let pages = [EntityId::new(), EntityId::new()];
         for page in pages {
-            feed.schedule_page(document.clone(), 4, 0., page).unwrap();
+            feed.schedule_page(document.clone(), 4, 0., page, None)
+                .unwrap();
             feed.tick(0.); // First use starts without a debounce delay.
             feed.tick(0.);
             assert!(feed.result.is_some());
@@ -407,14 +447,15 @@ mod page_tests {
         let start = std::time::Instant::now();
         for page in pages {
             feed.clear(); // Also retain previews across leaving/reopening Drawings.
-            feed.schedule_page(document.clone(), 0, 0., page).unwrap();
+            feed.schedule_page(document.clone(), 0, 0., page, None)
+                .unwrap();
             assert!(!feed.pending());
             assert_eq!(feed.result.as_ref().unwrap().stamp.revision, 0);
         }
         eprintln!("Same-frame repeat page lookup: {:?}", start.elapsed() / 2);
         assert_eq!(*requests.lock().unwrap(), 2);
         document.rename("Changed source").unwrap();
-        feed.schedule_page(document, 0, 0., pages[0]).unwrap();
+        feed.schedule_page(document, 0, 0., pages[0], None).unwrap();
         assert!(feed.result.is_none());
         assert!(feed.pending());
         feed.tick(1.);
@@ -437,15 +478,16 @@ mod page_tests {
         let document = Document::new("Bounded previews").unwrap();
         let pages: Vec<_> = (0..9).map(|_| EntityId::new()).collect();
         for page in &pages {
-            feed.schedule_page(document.clone(), 0, 0., *page).unwrap();
+            feed.schedule_page(document.clone(), 0, 0., *page, None)
+                .unwrap();
             feed.tick(0.);
             feed.tick(0.);
         }
-        feed.schedule_page(document.clone(), 0, 0., pages[0])
+        feed.schedule_page(document.clone(), 0, 0., pages[0], None)
             .unwrap();
         assert!(feed.result.is_none());
         feed.set_factory(factory);
-        feed.schedule_page(document, 0, 0., pages[8]).unwrap();
+        feed.schedule_page(document, 0, 0., pages[8], None).unwrap();
         assert!(feed.result.is_none());
     }
 
@@ -463,7 +505,8 @@ mod page_tests {
         }));
         let document = Document::new("Retry preview").unwrap();
         let page = EntityId::new();
-        feed.schedule_page(document.clone(), 0, 0., page).unwrap();
+        feed.schedule_page(document.clone(), 0, 0., page, None)
+            .unwrap();
         feed.tick(0.);
         feed.tick(0.);
         assert!(
@@ -478,7 +521,7 @@ mod page_tests {
                 ))
         );
         feed.clear();
-        feed.schedule_page(document, 0, 1., page).unwrap();
+        feed.schedule_page(document, 0, 1., page, None).unwrap();
         assert!(feed.pending());
         feed.tick(1.);
         feed.tick(1.);
