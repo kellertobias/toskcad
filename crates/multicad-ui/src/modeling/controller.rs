@@ -2243,6 +2243,12 @@ impl ModelToolController {
             )),
         )
     }
+    pub(crate) fn equipment_kind(&self) -> Option<multicad_core::equipment::Kind> {
+        match self.form.as_ref()? {
+            ModelForm::Architecture(panel) => panel.equipment_kind(),
+            _ => None,
+        }
+    }
     pub(crate) fn equipment_floor(&self) -> Option<EntityId> {
         match self.form.as_ref()? {
             ModelForm::Architecture(panel) => panel.equipment_floor(),

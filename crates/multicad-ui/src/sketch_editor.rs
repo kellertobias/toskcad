@@ -935,6 +935,9 @@ impl SketchEditor {
     pub(crate) fn model_creation_form_active(&self) -> bool {
         self.model.active() && !self.model.editing()
     }
+    pub(crate) fn equipment_kind(&self) -> Option<multicad_core::equipment::Kind> {
+        self.model.equipment_kind()
+    }
     pub(crate) fn wood_preset(&self) -> Option<crate::wood_navigation::Preset> {
         self.model_creation_form_active()
             .then(|| self.model.wood_preset())

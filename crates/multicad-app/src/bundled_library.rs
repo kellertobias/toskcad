@@ -219,7 +219,7 @@ mod tests {
     fn bundled_cards_use_checked_projects_and_do_not_evaluate_native_geometry() {
         let directory = fixture();
         let entries = load(directory.path()).unwrap();
-        assert_eq!(entries.len(), 173);
+        assert_eq!(entries.len(), 182);
         let mut bearings = 0;
         let mut washers = BTreeSet::new();
         let mut screws = BTreeSet::new();
@@ -428,7 +428,7 @@ mod tests {
                 expected.into_iter().collect()
             );
         }
-        assert_eq!(equipment.len(), 22);
+        assert_eq!(equipment.len(), multicad_core::equipment::Kind::ALL.len());
         assert_eq!(
             screws.iter().map(|s| s.0).collect::<BTreeSet<_>>(),
             [2000, 2500, 3000, 4000, 5000, 6000, 8000, 10000].into()

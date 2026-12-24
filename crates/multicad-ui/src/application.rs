@@ -617,6 +617,9 @@ impl Application {
         {
             return self.current().studio.panel == panel;
         }
+        if let Command::EquipmentPreset(kind) = command {
+            return self.current().sketch.equipment_kind() == Some(kind);
+        }
         if let Command::WoodPreset(preset) = command
             && preset != crate::wood_navigation::Preset::Hardware
         {
@@ -637,10 +640,9 @@ impl Application {
         }
         self.active_tool == Some((self.active, command))
             && match command {
-                Command::Modeling(_)
-                | Command::EquipmentPreset(_)
-                | Command::PlantPreset(_)
-                | Command::WoodPreset(_) => self.current().sketch.model_creation_form_active(),
+                Command::Modeling(_) | Command::PlantPreset(_) | Command::WoodPreset(_) => {
+                    self.current().sketch.model_creation_form_active()
+                }
                 Command::SheetFlange | Command::SheetFasteners => {
                     self.current().sketch.model_active()
                 }

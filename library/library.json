@@ -141,6 +141,51 @@
       "sha256": "fb9a5942161c9626f5afbfa0739747de05474c08b4cf19543635576553a15308"
     },
     {
+      "document": "cad20300-0000-4000-8000-000000038271",
+      "file": "equipment-bed.tcd",
+      "sha256": "ebb8a9df07e5025e2802fe685e3bedea114c07e2fdb4c3eb325b696808db72b4"
+    },
+    {
+      "document": "cad20300-0000-4000-8000-00000003a981",
+      "file": "equipment-dining-table-two.tcd",
+      "sha256": "3c4d1aa63cf9071f807e45c994ab3461dfa632425f634479d84c7aa71ad1b1ba"
+    },
+    {
+      "document": "cad20300-0000-4000-8000-00000003d091",
+      "file": "equipment-dining-table-four.tcd",
+      "sha256": "27254112479ecd6e0763b7fd2bb5860a11d5232a3f64faf785fe3832acf9c5a4"
+    },
+    {
+      "document": "cad20300-0000-4000-8000-00000003f7a1",
+      "file": "equipment-dining-table-six.tcd",
+      "sha256": "d3805de33459e7744b75f0d8bb2e96bb5c8a4231afd70c7ecd3d4df1273e8a6f"
+    },
+    {
+      "document": "cad20300-0000-4000-8000-000000041eb1",
+      "file": "equipment-computer-desk.tcd",
+      "sha256": "d5cc350d15b11f2ab47949951243025d151965b89fb4756fba544c93a5129f8c"
+    },
+    {
+      "document": "cad20300-0000-4000-8000-0000000445c1",
+      "file": "equipment-lift-hydraulic.tcd",
+      "sha256": "3bb83aba91d647fefa297992d4c1a43927dd4ee19284c7821a525b8353a92ca3"
+    },
+    {
+      "document": "cad20300-0000-4000-8000-000000046cd1",
+      "file": "equipment-lift-hydraulic-through.tcd",
+      "sha256": "62052c036a423c366c60b487869506c3a57652e7fb63ef75e3cbad7a119d9f3b"
+    },
+    {
+      "document": "cad20300-0000-4000-8000-0000000493e1",
+      "file": "equipment-lift-counterweight.tcd",
+      "sha256": "ede216eee7b96f184f0a4b7dcede652663e3f79bdda8735d15a2b22ecd5bab49"
+    },
+    {
+      "document": "cad20300-0000-4000-8000-00000004baf1",
+      "file": "equipment-lift-counterweight-through.tcd",
+      "sha256": "1bded956869710060162517bdeb9a411087577ded0c81ec0e8f794f1eae82e8b"
+    },
+    {
       "document": "cad23300-0000-4000-8000-000000030d40",
       "file": "washer-normal-m2.tcd",
       "sha256": "a1c86653d8b025ae1464167250ea56d2ebfec1c0eb6f8e997e57a179af1bfa0e"
@@ -895,6 +940,6 @@
     "equipment-refrigerator.tcd",
     "equipment-dishwasher.tcd"
   ],
-  "revision": "12",
+  "revision": "13",
   "version": 1
 }

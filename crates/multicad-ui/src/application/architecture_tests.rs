@@ -2574,6 +2574,7 @@ fn category_tabs_replace_the_peer_row_and_keep_the_model_viewport_in_place() {
             (Category::Electrical, "Switch"),
             (Category::Heating, "Radiator"),
             (Category::Furniture, "Add Cabinet"),
+            (Category::Lifts, "Hydraulic lift"),
             (Category::Landscaping, "Add Planting"),
         ] {
             if category != Category::Water {
@@ -3628,4 +3629,73 @@ fn enter_and_escape_finish_or_cancel_the_wall_path_before_they_apply_or_discard_
     app.current_mut().sketch.cancel();
     assert!(!app.current().sketch.model_active());
     assert_eq!(app.current().session.document(), &document);
+}
+
+#[test]
+fn equipment_catalog_and_inspector_change_furniture_and_lift_variants_before_apply() {
+    use super::ui_harness::Harness;
+    use multicad_core::equipment::{self, Kind};
+    let (source, _, _, _) = crate::architecture_view::tests::building();
+    let mut h = Harness::new(source.document().clone());
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    for label in ["Architecture", "Add Equipment", "Bath & kitchen"] {
+        h.click_label(label);
+    }
+    let fixtures = h.texts();
+    for label in ["Kitchen sink", "Bathtub", "Shower"] {
+        assert!(
+            fixtures.iter().any(|text| text == label),
+            "{label}: {fixtures:?}"
+        );
+    }
+    h.click_label("Cancel");
+    for label in ["Furniture", "Bed", "Wide · 1800 mm"] {
+        h.click_label(label);
+    }
+    assert!(h.app.tool_active(Command::EquipmentPreset(Kind::Bed)));
+    h.key(egui::Key::Escape);
+    for label in ["Table for 2", "6"] {
+        h.click_label(label);
+    }
+    assert!(
+        h.app
+            .tool_active(Command::EquipmentPreset(Kind::DiningTableSix))
+    );
+    h.key(egui::Key::Escape);
+    for label in [
+        "Lifts",
+        "Hydraulic lift",
+        "Side counterweight",
+        "Front and rear",
+    ] {
+        h.click_label(label);
+    }
+    assert!(
+        h.app
+            .tool_active(Command::EquipmentPreset(Kind::LiftCounterweightThrough))
+    );
+    h.type_into_field_and_enter("Depth", "1900");
+    h.app.submit_line("at 1000 2000".into());
+    assert!(!h.app.message_error);
+    h.until("through lift preview", |app| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    });
+    assert_eq!(h.revision(), 0);
+    h.click_label("Apply");
+    h.until("lift placement", |app| {
+        app.current().session.revision() == 1
+    });
+    let s = &h.app.current().session;
+    let placed = s
+        .document()
+        .entities()
+        .find_map(|e| {
+            equipment::resolve(s.document(), s.parameters(), e.id)
+                .ok()
+                .flatten()
+        })
+        .expect("placed lift");
+    assert_eq!(placed.template.kind, Kind::LiftCounterweightThrough);
+    assert_eq!(placed.size_mm, [1950., 1900., 2400.]);
 }

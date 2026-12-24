@@ -411,6 +411,10 @@ impl EquipmentPanel {
             Ok(EquipmentCommand::Place(Box::new(request)))
         }
     }
+    pub(super) fn preset_kind(&self) -> Option<Kind> {
+        self.existing.is_none().then_some(self.kind)
+    }
+
     pub(super) fn title(&self) -> &'static str {
         crate::architecture_navigation::equipment_label(self.kind)
     }
@@ -424,10 +428,101 @@ impl EquipmentPanel {
         self.placed = false;
     }
 
+    // Changing the definition invalidates the cached geometry request but keeps
+    // the user's pick, rotation, floor, custom dimensions and optional label.
+    fn change_variant(&mut self, kind: Kind) -> bool {
+        if self.existing.is_some() || self.kind == kind {
+            return false;
+        }
+        let old = self.kind.preset();
+        let new = kind.preset();
+        if self.name == old.name {
+            self.name = new.name.into();
+        }
+        for (index, dimension) in self.size.iter_mut().enumerate() {
+            if *dimension == old.size_mm[index] {
+                *dimension = new.size_mm[index];
+            }
+        }
+        self.kind = kind;
+        *self.seed.get_mut() = None;
+        self.error = None;
+        true
+    }
+
+    fn variant_controls(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::localization::text;
+        let mut next = self.kind;
+        match self.kind {
+            Kind::Bed => {
+                let initial = self.size[0];
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut self.size[0], 900., text("Single · 900 mm"));
+                    ui.selectable_value(&mut self.size[0], 1800., text("Wide · 1800 mm"));
+                });
+                return self.size[0] != initial;
+            }
+            Kind::DiningTableTwo | Kind::DiningTableFour | Kind::DiningTableSix => {
+                if self.existing.is_none() {
+                    ui.label(text("Seats"));
+                    ui.horizontal(|ui| {
+                        for (kind, seats) in [
+                            (Kind::DiningTableTwo, "2"),
+                            (Kind::DiningTableFour, "4"),
+                            (Kind::DiningTableSix, "6"),
+                        ] {
+                            ui.selectable_value(&mut next, kind, seats);
+                        }
+                    });
+                }
+                ui.small(text("Dimensions include the chairs."));
+            }
+            Kind::ComputerDesk => {
+                ui.small(text("Dimensions include the chair and monitor."));
+            }
+            Kind::LiftHydraulic
+            | Kind::LiftHydraulicThrough
+            | Kind::LiftCounterweight
+            | Kind::LiftCounterweightThrough => {
+                let mut weight = matches!(
+                    self.kind,
+                    Kind::LiftCounterweight | Kind::LiftCounterweightThrough
+                );
+                let mut through = matches!(
+                    self.kind,
+                    Kind::LiftHydraulicThrough | Kind::LiftCounterweightThrough
+                );
+                if self.existing.is_none() {
+                    ui.label(text("Drive"));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(&mut weight, false, text("Hydraulic"));
+                        ui.selectable_value(&mut weight, true, text("Side counterweight"));
+                    });
+                    ui.label(text("Doors"));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(&mut through, false, text("Front only"));
+                        ui.selectable_value(&mut through, true, text("Front and rear"));
+                    });
+                    next = match (weight, through) {
+                        (false, false) => Kind::LiftHydraulic,
+                        (false, true) => Kind::LiftHydraulicThrough,
+                        (true, false) => Kind::LiftCounterweight,
+                        (true, true) => Kind::LiftCounterweightThrough,
+                    };
+                }
+                if weight {
+                    ui.small(text("Width includes the counterweight bay on the right."));
+                }
+            }
+            _ => {}
+        }
+        self.change_variant(next)
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         use crate::localization::text;
 
-        let mut changed = false;
+        let mut changed = self.variant_controls(ui);
         for (label, value) in ["Width", "Depth", "Height"].into_iter().zip(&mut self.size) {
             changed |= number(ui, label, "mm", value, 1. ..=100_000.);
         }

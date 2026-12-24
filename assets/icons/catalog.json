@@ -510,6 +510,51 @@
       "group": "Architecture equipment",
       "id": "equipment-junction-box",
       "label": "Junction box"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-bed",
+      "label": "Bed"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-dining-table-two",
+      "label": "Table for 2"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-dining-table-four",
+      "label": "Table for 4"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-dining-table-six",
+      "label": "Table for 6"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-computer-desk",
+      "label": "Computer desk"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-lift-hydraulic",
+      "label": "Hydraulic lift"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-lift-hydraulic-through",
+      "label": "Hydraulic through lift"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-lift-counterweight",
+      "label": "Counterweight lift"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-lift-counterweight-through",
+      "label": "Counterweight through lift"
     }
   ],
   "retained": [

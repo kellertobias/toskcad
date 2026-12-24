@@ -107,6 +107,15 @@ const EQUIPMENT_SOURCES: &[(&str, &str)] = artwork![
     "equipment-refrigerator",
     "equipment-dishwasher",
     "equipment-junction-box",
+    "equipment-bed",
+    "equipment-dining-table-two",
+    "equipment-dining-table-four",
+    "equipment-dining-table-six",
+    "equipment-computer-desk",
+    "equipment-lift-hydraulic",
+    "equipment-lift-hydraulic-through",
+    "equipment-lift-counterweight",
+    "equipment-lift-counterweight-through",
 ];
 
 /// Catalog asset for a registered tool in a workspace. Shared action meanings

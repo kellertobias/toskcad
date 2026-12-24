@@ -12,14 +12,16 @@ pub enum Category {
     Electrical,
     Heating,
     Furniture,
+    Lifts,
     Landscaping,
 }
 impl Category {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Water,
         Self::Electrical,
         Self::Heating,
         Self::Furniture,
+        Self::Lifts,
         Self::Landscaping,
     ];
     pub fn label(self) -> &'static str {
@@ -28,6 +30,7 @@ impl Category {
             Self::Electrical => "Electrical",
             Self::Heating => "Heating",
             Self::Furniture => "Furniture",
+            Self::Lifts => "Lifts",
             Self::Landscaping => "Landscaping",
         }
     }
@@ -37,6 +40,7 @@ impl Category {
             Self::Electrical => "architecture-electrical",
             Self::Heating => "architecture-heating",
             Self::Furniture => "architecture-furniture",
+            Self::Lifts => "architecture-lifts",
             Self::Landscaping => "architecture-landscaping",
         }
     }
@@ -46,6 +50,7 @@ impl Category {
             Self::Electrical => "Architecture / Electrical",
             Self::Heating => "Architecture / Heating",
             Self::Furniture => "Architecture / Furniture",
+            Self::Lifts => "Architecture / Lifts",
             Self::Landscaping => "Architecture / Landscaping",
         }
     }
@@ -55,6 +60,7 @@ impl Category {
             Self::Electrical => Icon::Electrical,
             Self::Heating => Icon::Heating,
             Self::Furniture => Icon::Furniture,
+            Self::Lifts => Icon::Lift,
             Self::Landscaping => Icon::Plant,
         }
     }
@@ -78,7 +84,11 @@ impl Category {
             }
             Self::Electrical => kind.preset().category == EquipmentCategory::ElectricalLighting,
             Self::Heating => kind.preset().category == EquipmentCategory::Heating,
-            Self::Furniture => kind.preset().category == EquipmentCategory::Appliances,
+            Self::Furniture => matches!(
+                kind.preset().category,
+                EquipmentCategory::Appliances | EquipmentCategory::Furniture
+            ),
+            Self::Lifts => kind.preset().category == EquipmentCategory::Lifts,
             Self::Landscaping => false,
         }
     }
@@ -87,7 +97,8 @@ impl Category {
             EquipmentCategory::ElectricalLighting => Self::Electrical,
             EquipmentCategory::Heating => Self::Heating,
             EquipmentCategory::Sanitary => Self::Water,
-            EquipmentCategory::Appliances => Self::Furniture,
+            EquipmentCategory::Appliances | EquipmentCategory::Furniture => Self::Furniture,
+            EquipmentCategory::Lifts => Self::Lifts,
         }
     }
 }
@@ -186,6 +197,55 @@ presets!(
         "Junction box",
         ["junction-box"]
     ),
+    (Bed, "bed", "Bed", ["bed", "single-bed"]),
+    (
+        DiningTableTwo,
+        "dining-table-two",
+        "Table for 2",
+        ["dining-table-two", "table-2"]
+    ),
+    (
+        DiningTableFour,
+        "dining-table-four",
+        "Table for 4",
+        ["dining-table-four", "table-4", "dining-table"]
+    ),
+    (
+        DiningTableSix,
+        "dining-table-six",
+        "Table for 6",
+        ["dining-table-six", "table-6"]
+    ),
+    (
+        ComputerDesk,
+        "computer-desk",
+        "Computer desk",
+        ["computer-desk", "desk"]
+    ),
+    (
+        LiftHydraulic,
+        "lift-hydraulic",
+        "Hydraulic lift",
+        ["lift", "elevator", "hydraulic-lift"]
+    ),
+    (
+        LiftHydraulicThrough,
+        "lift-hydraulic-through",
+        "Hydraulic through lift",
+        ["through-lift", "hydraulic-through-lift"]
+    ),
+    (
+        LiftCounterweight,
+        "lift-counterweight",
+        "Counterweight lift",
+        ["counterweight-lift"]
+    ),
+    (
+        LiftCounterweightThrough,
+        "lift-counterweight-through",
+        "Counterweight through lift",
+        ["counterweight-through-lift"]
+    ),
 );
 pub(crate) fn equipment_label(kind: Kind) -> &'static str {
     PRESETS
@@ -236,6 +296,7 @@ pub fn tools() -> Vec<Tool> {
             Category::Electrical => &["electrical", "lighting", "light"],
             Category::Heating => &["heating"],
             Category::Furniture => &["furniture"],
+            Category::Lifts => &["lifts", "elevators"],
             Category::Landscaping => &["landscaping"],
         },
     }));
@@ -315,6 +376,7 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
                     "architecture-electrical",
                     "architecture-heating",
                     "architecture-furniture",
+                    "architecture-lifts",
                     "architecture-landscaping",
                 ],
             ),
@@ -367,6 +429,18 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
         Category::Furniture => vec![
             group("Create", &["cabinet", "panel"]),
             group(
+                "Bedroom & office",
+                &["equipment-bed", "equipment-computer-desk"],
+            ),
+            group(
+                "Dining",
+                &[
+                    "equipment-dining-table-two",
+                    "equipment-dining-table-four",
+                    "equipment-dining-table-six",
+                ],
+            ),
+            group(
                 "Appliances",
                 &[
                     "equipment-cooker-oven",
@@ -378,6 +452,19 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
                 ],
             ),
             group("Library", &["library"]),
+        ],
+        Category::Lifts => vec![
+            group(
+                "Front doors",
+                &["equipment-lift-hydraulic", "equipment-lift-counterweight"],
+            ),
+            group(
+                "Front and rear doors",
+                &[
+                    "equipment-lift-hydraulic-through",
+                    "equipment-lift-counterweight-through",
+                ],
+            ),
         ],
         Category::Landscaping => vec![
             group("Create", &["ground", "paved-path", "plant", "fence"]),
@@ -513,6 +600,15 @@ mod tests {
             ("radiator", Kind::Radiator),
             ("sink", Kind::KitchenSink),
             ("fridge", Kind::Refrigerator),
+            ("bed", Kind::Bed),
+            ("dining-table-two", Kind::DiningTableTwo),
+            ("dining-table-four", Kind::DiningTableFour),
+            ("dining-table-six", Kind::DiningTableSix),
+            ("computer-desk", Kind::ComputerDesk),
+            ("lift", Kind::LiftHydraulic),
+            ("through-lift", Kind::LiftHydraulicThrough),
+            ("counterweight-lift", Kind::LiftCounterweight),
+            ("counterweight-through-lift", Kind::LiftCounterweightThrough),
         ] {
             assert_eq!(
                 registry.parse_line(name).unwrap().0,

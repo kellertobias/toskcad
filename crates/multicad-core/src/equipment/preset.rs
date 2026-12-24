@@ -13,6 +13,9 @@ use crate::{
     sketch::Datum,
     symbols::{self, SymbolAuthorRequest, SymbolDefinition, SymbolKind, SymbolPlan},
 };
+mod furniture;
+mod lift;
+
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)
 }
@@ -300,6 +303,15 @@ impl Builder {
     fn geometry(&mut self) -> Result<(), CommandError> {
         let radius = "$width * $depth / ($width + $depth) * 0.45";
         match self.kind {
+            Kind::Bed
+            | Kind::DiningTableTwo
+            | Kind::DiningTableFour
+            | Kind::DiningTableSix
+            | Kind::ComputerDesk => self.furniture_geometry()?,
+            Kind::LiftHydraulic
+            | Kind::LiftHydraulicThrough
+            | Kind::LiftCounterweight
+            | Kind::LiftCounterweightThrough => self.lift_geometry()?,
             Kind::JunctionBox => {
                 self.box_z(
                     "Junction box enclosure",
@@ -633,6 +645,10 @@ impl Builder {
         source.sketch.constraints.last_mut().expect("fix").id = self.fresh();
         if mark {
             self.mark(&mut source, origin)?;
+        } else if self.kind.preset().category == Category::Lifts {
+            self.lift_plan(&mut source, origin)?;
+        } else if self.kind.preset().category == Category::Furniture {
+            self.furniture_plan(&mut source, origin)?;
         } else {
             let front = self.front();
             let back = if front == "-$depth" {

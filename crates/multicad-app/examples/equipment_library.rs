@@ -42,7 +42,37 @@ pub fn build(kind: Kind) -> Result<ProjectFile, Error> {
     }
     let preview =
         plant_library::render_symbol_preview(session.document(), author.definition, |name| {
+            // New furniture cards use the same material swatches as placed
+            // instances. Keep legacy appliances' published preview bytes.
+            if kind.preset().category == equipment::Category::Furniture
+                && let Some(color) = definition.template.entities().find_map(|part| {
+                    let multicad_core::document::EntityData::Part {
+                        material: Some(id), ..
+                    } = &part.data
+                    else {
+                        return None;
+                    };
+                    if part.name != name {
+                        return None;
+                    }
+                    let multicad_core::document::EntityData::Material {
+                        color_rgba: [r, g, b, _],
+                        ..
+                    } = definition.template.get(*id)?.data
+                    else {
+                        return None;
+                    };
+                    Some([r, g, b].map(|v| f32::from(v) / 255.))
+                })
+            {
+                return color;
+            }
             let name = name.to_ascii_lowercase();
+            if kind.preset().category == equipment::Category::Lifts
+                && (name.contains("weight") || name.contains("rail"))
+            {
+                return [0.28, 0.39, 0.46];
+            }
             if name.contains("burner")
                 || name.contains("door")
                 || name.contains("drum")

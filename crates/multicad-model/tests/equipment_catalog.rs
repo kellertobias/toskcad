@@ -116,12 +116,35 @@ fn every_generic_equipment_family_compiles_to_its_declared_native_envelope() {
             let ViewEvaluation::Ready { vectors, .. } = result else {
                 panic!("{kind:?}: plan not ready")
             };
-            assert!(
-                vectors.iter().any(
-                    |v| matches!(v.curve, VectorCurve::Line {a,b} if (a[0]-b[0]).abs() > w - 1e-5)
-                ),
-                "{kind:?}: missing true-size footprint"
-            );
+            if preset.category == equipment::Category::Lifts {
+                // In plan, separate jambs and recessed sliding doors interrupt
+                // the perimeter. The combined footprint must still be exact.
+                let mut min = [f64::INFINITY; 2];
+                let mut max = [f64::NEG_INFINITY; 2];
+                for point in vectors.iter().flat_map(|v| &v.preview_mm) {
+                    for i in 0..2 {
+                        min[i] = min[i].min(point[i]);
+                        max[i] = max[i].max(point[i]);
+                    }
+                }
+                for (actual, expected) in
+                    min.into_iter()
+                        .chain(max)
+                        .zip([-w / 2., -d / 2., w / 2., d / 2.])
+                {
+                    assert!(
+                        (actual - expected).abs() < 1e-5,
+                        "{kind:?}: lift footprint at 1:{denominator}: {actual} vs {expected}"
+                    );
+                }
+            } else {
+                assert!(
+                    vectors.iter().any(
+                        |v| matches!(v.curve, VectorCurve::Line {a,b} if (a[0]-b[0]).abs() > w - 1e-5)
+                    ),
+                    "{kind:?}: missing true-size footprint"
+                );
+            }
             if kind == Kind::PowerOutletTypeF {
                 assert!(vectors.iter().any(|v| matches!(v.curve, VectorCurve::Ellipse {major_mm,..} if (major_mm * 2. / denominator as f64 - 3.5).abs() < 1e-7)), "fixed-paper electrical mark");
             }

@@ -8,13 +8,17 @@ pub enum Category {
     Heating,
     Sanitary,
     Appliances,
+    Furniture,
+    Lifts,
 }
 impl Category {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
         Self::ElectricalLighting,
         Self::Heating,
         Self::Sanitary,
         Self::Appliances,
+        Self::Furniture,
+        Self::Lifts,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -22,6 +26,8 @@ impl Category {
             Self::Heating => "Heating",
             Self::Sanitary => "Sanitary",
             Self::Appliances => "Appliances",
+            Self::Furniture => "Furniture",
+            Self::Lifts => "Lifts",
         }
     }
 }
@@ -50,6 +56,15 @@ pub enum Kind {
     Refrigerator,
     Dishwasher,
     JunctionBox,
+    Bed,
+    DiningTableTwo,
+    DiningTableFour,
+    DiningTableSix,
+    ComputerDesk,
+    LiftHydraulic,
+    LiftHydraulicThrough,
+    LiftCounterweight,
+    LiftCounterweightThrough,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -119,10 +134,25 @@ impl Kind {
             Self::Dryer => "dryer tumble laundry",
             Self::Refrigerator => "fridge refrigerator kitchen",
             Self::Dishwasher => "dishwasher dishes kitchen",
+            Self::Bed => "bed bedroom small single wide double white mattress pillow",
+            Self::DiningTableTwo => "dining table chairs kitchen 2 seats pair",
+            Self::DiningTableFour => "dining table chairs kitchen 4 seats",
+            Self::DiningTableSix => "dining table chairs kitchen 6 seats",
+            Self::ComputerDesk => "office workstation desk computer monitor chair keyboard",
+            Self::LiftHydraulic => "lift elevator hydraulic front single door",
+            Self::LiftHydraulicThrough => {
+                "lift elevator hydraulic through opposite front rear both doors"
+            }
+            Self::LiftCounterweight => {
+                "lift elevator traction side counterweight front single door"
+            }
+            Self::LiftCounterweightThrough => {
+                "lift elevator traction side counterweight through opposite front rear both doors"
+            }
         }
     }
     // Append only: published generic definition and Library identities use these slots.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 31] = [
         Self::PowerOutletTypeF,
         Self::DoublePowerOutletTypeF,
         Self::TriplePowerOutletTypeF,
@@ -145,6 +175,15 @@ impl Kind {
         Self::Refrigerator,
         Self::Dishwasher,
         Self::JunctionBox,
+        Self::Bed,
+        Self::DiningTableTwo,
+        Self::DiningTableFour,
+        Self::DiningTableSix,
+        Self::ComputerDesk,
+        Self::LiftHydraulic,
+        Self::LiftHydraulicThrough,
+        Self::LiftCounterweight,
+        Self::LiftCounterweightThrough,
     ];
     pub fn preset(self) -> Preset {
         use Category::*;
@@ -301,6 +340,63 @@ impl Kind {
                 "Dishwasher, generic",
                 Appliances,
                 [600., 600., 850.],
+                FloorBottom,
+                0.,
+            ),
+            Self::Bed => ("Bed", Furniture, [900., 2000., 900.], FloorBottom, 0.),
+            Self::DiningTableTwo => (
+                "Dining table with two chairs",
+                Furniture,
+                [1300., 1500., 900.],
+                FloorBottom,
+                0.,
+            ),
+            Self::DiningTableFour => (
+                "Dining table with four chairs",
+                Furniture,
+                [1800., 1750., 900.],
+                FloorBottom,
+                0.,
+            ),
+            Self::DiningTableSix => (
+                "Dining table with six chairs",
+                Furniture,
+                [2250., 1850., 900.],
+                FloorBottom,
+                0.,
+            ),
+            Self::ComputerDesk => (
+                "Computer desk with chair",
+                Furniture,
+                [1500., 1500., 1350.],
+                FloorBottom,
+                0.,
+            ),
+            Self::LiftHydraulic => (
+                "Hydraulic lift",
+                Lifts,
+                [1600., 1800., 2400.],
+                FloorBottom,
+                0.,
+            ),
+            Self::LiftHydraulicThrough => (
+                "Hydraulic lift with opposite doors",
+                Lifts,
+                [1600., 1800., 2400.],
+                FloorBottom,
+                0.,
+            ),
+            Self::LiftCounterweight => (
+                "Counterweight lift",
+                Lifts,
+                [1950., 1800., 2400.],
+                FloorBottom,
+                0.,
+            ),
+            Self::LiftCounterweightThrough => (
+                "Counterweight lift with opposite doors",
+                Lifts,
+                [1950., 1800., 2400.],
                 FloorBottom,
                 0.,
             ),

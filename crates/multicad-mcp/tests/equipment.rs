@@ -127,3 +127,55 @@ fn junction_box_uses_the_shared_wall_host_and_applies_in_one_native_transaction(
     run(&h, "redo", json!({"expected_revision":4}));
     assert_eq!(h.document(), after);
 }
+
+#[test]
+fn furniture_and_lifts_place_and_resize_on_the_named_floor() {
+    for family in [
+        "bed",
+        "computer_desk",
+        "dining_table_two",
+        "dining_table_four",
+        "dining_table_six",
+        "lift_hydraulic",
+        "lift_hydraulic_through",
+        "lift_counterweight",
+        "lift_counterweight_through",
+    ] {
+        let (h, floor) = host();
+        let mut args = placement(floor);
+        args["family"] = json!(family);
+        let catalog = run(&h, "equipment_profiles", json!({}));
+        let default_size = &catalog["families"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["family"] == family)
+            .unwrap()["size_mm"];
+        let created = run(&h, "set_equipment", args);
+        let record = &created["record"];
+        let inspect = || run(&h, "inspect_equipment", json!({"record":record}));
+        let item = inspect();
+        assert_eq!(&item["size_mm"], default_size);
+        assert_eq!(item["family"], family);
+        let dimensions = if family.starts_with("lift") {
+            [2200., 2050., 2550.]
+        } else if family == "bed" {
+            [1800., 2100., 920.]
+        } else {
+            [1680., 1550., 1100.]
+        };
+        run(
+            &h,
+            "set_equipment",
+            json!({"expected_revision":1,"record":record,"size":dimensions.map(mm)}),
+        );
+        let resized = inspect();
+        assert_eq!(resized["size_mm"], json!(dimensions));
+        assert_eq!(resized["instance"], created["instance"]);
+        assert_eq!(resized["pin"], item["pin"]);
+        assert_eq!(
+            resized["pose"]["translation_mm"],
+            json!([1000., 2000., 100.])
+        );
+    }
+}

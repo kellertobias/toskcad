@@ -40,7 +40,16 @@ families!(
     Dryer,
     Refrigerator,
     Dishwasher,
-    JunctionBox
+    JunctionBox,
+    Bed,
+    DiningTableTwo,
+    DiningTableFour,
+    DiningTableSix,
+    ComputerDesk,
+    LiftHydraulic,
+    LiftHydraulicThrough,
+    LiftCounterweight,
+    LiftCounterweightThrough,
 );
 #[derive(Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

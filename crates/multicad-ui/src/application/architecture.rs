@@ -23,6 +23,13 @@ impl Default for EquipmentCatalog {
     }
 }
 
+fn category_label(category: EquipmentCategory) -> &'static str {
+    crate::localization::text(match category {
+        EquipmentCategory::Sanitary => "Bath & kitchen",
+        _ => category.label(),
+    })
+}
+
 fn equipment_card(
     ui: &mut egui::Ui,
     thumbnails: &mut PreviewTextures,
@@ -99,16 +106,17 @@ impl Application {
                         .desired_width(ui.available_width())
                         .id(egui::Id::new("equipment-catalog-query")),
                 );
+                let searching = !catalog.search.trim().is_empty();
                 ui.horizontal_wrapped(|ui| {
                     for category in EquipmentCategory::ALL {
                         if ui
-                            .selectable_value(
-                                &mut catalog.category,
-                                category,
-                                crate::localization::text(category.label()),
+                            .selectable_label(
+                                !searching && category == catalog.category,
+                                category_label(category),
                             )
-                            .changed()
+                            .clicked()
                         {
+                            catalog.category = category;
                             catalog.search.clear();
                         }
                     }
@@ -118,15 +126,23 @@ impl Application {
                     .into_iter()
                     .filter_map(|kind| {
                         let preset = kind.preset();
-                        let label = crate::localization::text(
-                            crate::architecture_navigation::equipment_label(kind),
-                        );
+                        let label = crate::localization::text(match preset.category {
+                            EquipmentCategory::Furniture | EquipmentCategory::Lifts => preset.name,
+                            _ => crate::architecture_navigation::equipment_label(kind),
+                        });
                         let included = if query.is_empty() {
                             preset.category == catalog.category
                         } else {
-                            label.to_lowercase().contains(&query)
-                                || preset.name.to_lowercase().contains(&query)
-                                || kind.search_terms().contains(&query)
+                            let terms = format!(
+                                "{label} {} {} {} {} {}",
+                                preset.name,
+                                crate::architecture_navigation::equipment_label(kind),
+                                category_label(preset.category),
+                                crate::localization::text(preset.category.label()),
+                                kind.search_terms(),
+                            )
+                            .to_lowercase();
+                            query.split_whitespace().all(|word| terms.contains(word))
                         };
                         included.then_some((kind, preset.name, label))
                     })

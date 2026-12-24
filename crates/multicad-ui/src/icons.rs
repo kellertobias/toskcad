@@ -87,6 +87,7 @@ pub enum Icon {
     Light,
     Heating,
     Furniture,
+    Lift,
     Plant,
     Back,
     Close,
@@ -1307,6 +1308,12 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
                 line([x, 10.], [x, 18.]);
                 line([x, 2.], [x, 5.]);
             }
+        }
+        Icon::Lift => {
+            rect(4., 8., 16., 13.);
+            line([12., 8.], [12., 21.]);
+            path(&[[5., 5.], [8., 2.], [11., 5.]]);
+            path(&[[13., 2.], [16., 5.], [19., 2.]]);
         }
         Icon::Furniture => {
             rect(4., 10., 16., 7.);

@@ -469,6 +469,12 @@ impl ArchitecturePanel {
         }
         Ok(panel)
     }
+    pub(super) fn equipment_kind(&self) -> Option<multicad_core::equipment::Kind> {
+        match self.kind {
+            ArchitectureKind::Equipment => self.equipment.preset_kind(),
+            _ => None,
+        }
+    }
     pub(super) fn equipment_floor(&self) -> Option<EntityId> {
         match self.kind {
             ArchitectureKind::Equipment => self.equipment.floor(),

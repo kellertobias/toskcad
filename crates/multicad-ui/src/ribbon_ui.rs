@@ -401,7 +401,7 @@ fn implemented(command: Command) -> bool {
 /// open, on every Sketch tab and outside the horizontal scroll.
 pub const SKETCH_SESSION: [&str; 2] = ["finish-sketch", "abort-sketch"];
 const COMPACT_TILE_WIDTH: f32 = 68.;
-const COMPACT_ARCHITECTURE_ROOT_WIDTH: f32 = 61.;
+const COMPACT_ARCHITECTURE_ROOT_WIDTH: f32 = 58.;
 const COMPACT_SEPARATOR: f32 = 9.;
 const SEPARATOR: f32 = 19.;
 const SECTION_LABEL: f32 = 14.;
@@ -859,10 +859,16 @@ pub fn show_selectable_with_category(
     let contents = Contents::new(registry, mode, tab, editing, category);
     let height = contents.height();
     let width = ui.available_width();
-    let normal_width = contents.sections_width(icons::TOOL_TILE.x, SEPARATOR)
-        + contents.pinned_width(icons::TOOL_TILE.x, SEPARATOR);
+    // The four lift presets name both the drive and the entrance layout.
+    let tile = if category == Some(crate::architecture_navigation::Category::Lifts) {
+        124.
+    } else {
+        icons::TOOL_TILE.x
+    };
+    let normal_width =
+        contents.sections_width(tile, SEPARATOR) + contents.pinned_width(tile, SEPARATOR);
     let (tile_width, separator_width) = if normal_width <= width {
-        (icons::TOOL_TILE.x, SEPARATOR)
+        (tile, SEPARATOR)
     } else {
         (compact_tile_width(mode, tab, category), COMPACT_SEPARATOR)
     };
