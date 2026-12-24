@@ -267,6 +267,40 @@ fn oblique_views_use_the_sweep_shell_and_unbounded_corner_errors_are_refused() {
     );
 }
 
+#[test]
+fn large_visible_projection_culls_covered_members_and_keeps_exposed_edges() {
+    // The skewed plate needs the opaque-cover proof for this mixed scene.
+    // The only covering box comes last. Each of the 1,500 disjoint rear
+    // cubes used to scan all 1,500 peers, exceeding two million comparisons.
+    let board = plate(1e-6);
+    let two = Rational::new(2, 1).unwrap();
+    let rear: Vec<_> = (0..1500)
+        .map(|i| {
+            let x = f64::from(i % 50) * 3.;
+            let y = f64::from(i / 50) * 3.;
+            cube(i as u128 + 1, [x, y, -4.], two)
+        })
+        .collect();
+    let cover = cube(1501, [-10., -30., 4.], Rational::new(180, 1).unwrap());
+    // One cube protrudes 1 mm beyond the cover's right edge at x = 170.
+    // The other lies within its footprint but in front of it.
+    let partial = cube(1502, [169., 20., 0.], two);
+    let front = cube(1503, [6., 6., 186.], two);
+    let mut scene = vec![&board];
+    scene.extend(&rear);
+    let first_visible = scene.len();
+    scene.extend([&partial, &front, &cover]);
+    let vectors = project(&scene, DrawingProjection::default());
+    assert!(
+        vectors
+            .iter()
+            .all(|v| v.source_index >= first_visible && v.role == VectorRole::Visible)
+    );
+    assert!((visible_length(&vectors, first_visible) - 4.).abs() < TOL);
+    assert!((visible_length(&vectors, first_visible + 1) - 8.).abs() < TOL);
+    assert!((visible_length(&vectors, first_visible + 2) - 720.).abs() < TOL);
+}
+
 /// 100 x 60 x 10 with one R20 corner, a 15 mm rounded slot of radius 5
 /// along x and an r10 hole: the shared-workflow bracket.
 fn bracket() -> Solid {

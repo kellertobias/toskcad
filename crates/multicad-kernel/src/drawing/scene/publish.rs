@@ -234,6 +234,9 @@ impl Output {
         let length = |[a, b]: &[P2; 2]| (b[0] - a[0]).portable_hypot(b[1] - a[1]);
         lines.sort_by(|x, y| length(&y.2).total_cmp(&length(&x.2)));
         let mut groups: Vec<Group> = Vec::new();
+        // Coincident edges only merge within the same drawing source. Keep
+        // indices in insertion order so ties and final output stay stable.
+        let mut by_source = std::collections::HashMap::<usize, Vec<usize>>::new();
         for (source, role, [a, b]) in lines {
             let station = |group: &Group, p: P2| {
                 let offset = [p[0] - group.origin[0], p[1] - group.origin[1]];
@@ -242,8 +245,11 @@ impl Output {
                     offset[0] * group.direction[1] - offset[1] * group.direction[0],
                 ]
             };
-            let found = groups.iter().position(|group| {
-                group.source == source && [a, b].iter().all(|p| station(group, *p)[1].abs() <= eps)
+            let candidates = by_source.entry(source).or_default();
+            let found = candidates.iter().copied().find(|&index| {
+                [a, b]
+                    .iter()
+                    .all(|p| station(&groups[index], *p)[1].abs() <= eps)
             });
             let index = found.unwrap_or_else(|| {
                 let d = length(&[a, b]);
@@ -253,7 +259,9 @@ impl Output {
                     direction: [(b[0] - a[0]) / d, (b[1] - a[1]) / d],
                     spans: Default::default(),
                 });
-                groups.len() - 1
+                let index = groups.len() - 1;
+                candidates.push(index);
+                index
             });
             let [s, t] = [station(&groups[index], a)[0], station(&groups[index], b)[0]];
             groups[index].spans[role].push([s.min(t), s.max(t)]);

@@ -120,6 +120,7 @@ pub(in crate::drawing) fn unsupported(message: &'static str) -> GeometryError {
 }
 
 mod arrange;
+pub(in crate::drawing) use arrange::Index;
 mod bevel;
 mod bore;
 mod engine;

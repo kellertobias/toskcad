@@ -4,7 +4,10 @@
 use super::*;
 use multicad_precision::PortableMath as _;
 use multicad_rust_kernel::curved_projection::Ellipse;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+
+mod spatial;
+pub(in crate::drawing) use spatial::Index;
 
 /// A clipped range of a candidate path with its certified chords.
 pub(in crate::drawing) struct Strand {
@@ -310,22 +313,41 @@ fn crossing(a: (&Strand, usize), b: (&Strand, usize), start: [f64; 2], eps: f64)
 
 /// Pairs `[i, j]`, `i < j`, of strands on one paper conic.
 pub(in crate::drawing) fn twins(strands: &[Strand], eps: f64) -> Vec<[usize; 2]> {
-    let conics: Vec<Option<Ellipse>> = strands
+    // Index the conic itself, not the bounds of its trim: disjoint arcs
+    // can still be twins. Both radii matter for concentric profiles.
+    let conics: Vec<_> = strands
         .iter()
-        .map(|s| match s.path.paper([s.ts[0], *s.ts.last().unwrap()]) {
-            Some(Curve::Ellipse(ellipse)) => Some(ellipse),
-            _ => None,
-        })
+        .enumerate()
+        .filter_map(
+            |(i, s)| match s.path.paper([s.ts[0], *s.ts.last().unwrap()]) {
+                Some(Curve::Ellipse(ellipse)) => Some((i, ellipse)),
+                _ => None,
+            },
+        )
         .collect();
+    let boxes: Vec<_> = conics
+        .iter()
+        .map(|(_, e)| [[e.center[0], e.center[1], e.major, e.minor]; 2])
+        .collect();
+    let index = Index::new(&boxes);
     let mut output = Vec::new();
-    for i in 0..strands.len() {
-        for j in i + 1..strands.len() {
-            if let (Some(a), Some(b)) = (conics[i], conics[j])
-                && same_conic(a, b, eps)
-            {
-                output.push([i, j]);
-            }
-        }
+    for (n, &(i, a)) in conics.iter().enumerate() {
+        let start = output.len();
+        let key = boxes[n][0];
+        // Subtract before comparing with eps, as in same_conic. Rounding
+        // key +/- eps to a grid can discard pairs exactly at tolerance.
+        index.visit(
+            |[lo, hi]| (0..4).all(|k| lo[k] - key[k] <= eps && key[k] - hi[k] <= eps),
+            |m| {
+                let (j, b) = conics[m];
+                if j > i && same_conic(a, b, eps) {
+                    output.push([i, j]);
+                }
+            },
+        );
+        // share() keeps the first near-coincident stop, so the order of
+        // matching pairs must be the same as a source-order scan.
+        output[start..].sort_unstable();
     }
     output
 }
@@ -333,8 +355,12 @@ pub(in crate::drawing) fn twins(strands: &[Strand], eps: f64) -> Vec<[usize; 2]>
 /// The exact parameter of `strand` whose paper point is within `eps` of
 /// `target`, located on the chord nearest to it.
 fn on_strand(strand: &Strand, target: P2, eps: f64) -> Option<f64> {
-    let reach = |k: usize| segment_distance(target, paper(strand.pts[k]), paper(strand.pts[k + 1]));
-    let chord = (0..strand.pts.len() - 1).min_by(|&x, &y| reach(x).total_cmp(&reach(y)))?;
+    let (chord, _) = strand
+        .pts
+        .windows(2)
+        .enumerate()
+        .map(|(k, pair)| (k, segment_distance(target, paper(pair[0]), paper(pair[1]))))
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
     let t = locate(strand, chord, target, eps);
     (distance(paper(strand.path.point(t)), target) <= eps).then_some(t)
 }
@@ -343,14 +369,66 @@ fn on_strand(strand: &Strand, target: P2, eps: f64) -> Option<f64> {
 /// Coincident arcs then split at the same paper points, wherever an event
 /// came from: a crossing, a junction, or a passage through another member
 /// that only one of them makes. Each list stays ascending with its ends.
-pub(in crate::drawing) fn share(strands: &[Strand], stops: &mut [Vec<(f64, P3)>], eps: f64) {
-    let mut extra: Vec<Vec<f64>> = vec![Vec::new(); strands.len()];
-    for [i, j] in twins(strands, eps) {
-        for [on, other] in [[i, j], [j, i]] {
+pub(in crate::drawing) fn share(
+    strands: &[Strand],
+    stops: &mut [Vec<(f64, P3)>],
+    pairs: &[[usize; 2]],
+    flat: f64,
+    eps: f64,
+) {
+    if pairs.is_empty() {
+        return;
+    }
+    let mut neighbours = vec![Vec::new(); strands.len()];
+    for &[i, j] in pairs {
+        neighbours[i].push(j);
+        neighbours[j].push(i);
+    }
+    let mut extra = vec![Vec::new(); strands.len()];
+    for (on, others) in neighbours.into_iter().enumerate() {
+        if others.is_empty() {
+            continue;
+        }
+        let strand = &strands[on];
+        // A stop on the exact conic has a chord within the certified
+        // flattening error. Index each arc once, even when many rims
+        // coincide. Keep the first chord in case of equal distances.
+        let reach = flat + 2. * eps;
+        let boxes: Vec<_> = strand
+            .pts
+            .windows(2)
+            .map(|p| {
+                [
+                    [0, 1].map(|d| p[0][d].min(p[1][d]) - reach),
+                    [0, 1].map(|d| p[0][d].max(p[1][d]) + reach),
+                ]
+            })
+            .collect();
+        let index = Index::new(&boxes);
+        for other in others {
             for &(_, point) in &stops[other] {
-                if let Some(t) = on_strand(&strands[on], paper(point), eps)
-                    && t > strands[on].ts[0]
-                    && t < *strands[on].ts.last().unwrap()
+                let target = paper(point);
+                let mut best = (f64::INFINITY, usize::MAX);
+                index.visit(
+                    |[lo, hi]| (0..2).all(|d| lo[d] <= target[d] && hi[d] >= target[d]),
+                    |k| {
+                        let d = segment_distance(
+                            target,
+                            paper(strand.pts[k]),
+                            paper(strand.pts[k + 1]),
+                        );
+                        if (d, k) < best {
+                            best = (d, k);
+                        }
+                    },
+                );
+                if best.1 == usize::MAX {
+                    continue;
+                }
+                let t = locate(strand, best.1, target, eps);
+                if t > strand.ts[0]
+                    && t < *strand.ts.last().unwrap()
+                    && distance(paper(strand.path.point(t)), target) <= eps
                 {
                     extra[on].push(t);
                 }
@@ -372,24 +450,56 @@ pub(in crate::drawing) fn share(strands: &[Strand], stops: &mut [Vec<(f64, P3)>]
     }
 }
 
+/// An edge-on arc can need thousands of chords in depth while projecting
+/// to just one line. Its interior samples are not paper intersections.
+/// Retain the exact path for parameter refinement and restore the samples
+/// before checking penetration in 3D.
+pub(super) fn paper_lines(strands: &mut [Strand], eps: f64) -> Vec<(usize, Strand)> {
+    let mut originals = Vec::new();
+    for (index, s) in strands.iter_mut().enumerate() {
+        if s.pts.len() <= 2 {
+            continue;
+        }
+        let last = s.pts.len() - 1;
+        let range = [s.ts[0], s.ts[last]];
+        if !matches!(s.path.paper(range), Some(Curve::Line(_))) {
+            continue;
+        }
+        let [a, b] = [paper(s.pts[0]), paper(s.pts[last])];
+        let d = sub(b, a);
+        let length = dot(d, d).sqrt();
+        let mut previous = 0.;
+        if length <= eps
+            || !s.pts.iter().all(|&point| {
+                let p = sub(paper(point), a);
+                let along = dot(p, d);
+                let ordered = along >= previous;
+                previous = along;
+                ordered && cross(d, p).abs() <= eps * length
+            })
+        {
+            continue;
+        }
+        let line = Strand {
+            member: s.member,
+            path: s.path.clone(),
+            ts: range.to_vec(),
+            pts: vec![s.pts[0], s.pts[last]],
+            plane: s.plane,
+        };
+        originals.push((index, std::mem::replace(s, line)));
+    }
+    originals
+}
+
 /// Parameters at which every strand must be split so that two pieces either
 /// coincide in the paper or meet only at their ends. Each list is ascending
 /// and includes both strand ends, with the exact point of every stop.
-pub(in crate::drawing) fn arrange(strands: &[Strand], eps: f64) -> Vec<Vec<(f64, P3)>> {
-    let mut chords: Vec<(usize, usize)> = Vec::new();
-    let mut lo = [f64::INFINITY; 2];
-    let mut hi = [f64::NEG_INFINITY; 2];
-    for (s, strand) in strands.iter().enumerate() {
-        for i in 0..strand.pts.len() - 1 {
-            chords.push((s, i));
-        }
-        for p in &strand.pts {
-            for k in 0..2 {
-                lo[k] = lo[k].min(p[k]);
-                hi[k] = hi[k].max(p[k]);
-            }
-        }
-    }
+pub(in crate::drawing) fn arrange(
+    strands: &[Strand],
+    pairs: &[[usize; 2]],
+    eps: f64,
+) -> Vec<Vec<(f64, P3)>> {
     let mut splits: Vec<Vec<f64>> = strands
         .iter()
         .map(|s| vec![s.ts[0], *s.ts.last().unwrap()])
@@ -397,8 +507,7 @@ pub(in crate::drawing) fn arrange(strands: &[Strand], eps: f64) -> Vec<Vec<(f64,
     // Strands on one paper conic coincide along whole arcs, whatever their
     // parametrisations. Their chords would cross at spurious points, so they
     // are split at each other's ends instead and compared as arcs.
-    let twins: HashSet<[usize; 2]> = twins(strands, eps).into_iter().collect();
-    for &[i, j] in &twins {
+    for &[i, j] in pairs {
         for [on, other] in [[i, j], [j, i]] {
             for end in [strands[other].pts[0], *strands[other].pts.last().unwrap()] {
                 if let Some(t) = on_strand(&strands[on], paper(end), eps) {
@@ -407,49 +516,7 @@ pub(in crate::drawing) fn arrange(strands: &[Strand], eps: f64) -> Vec<Vec<(f64,
             }
         }
     }
-    if !chords.is_empty() {
-        let side = ((chords.len() as f64).sqrt().ceil() as usize).clamp(1, 512);
-        let size = [0, 1].map(|k| ((hi[k] - lo[k]) / side as f64).max(eps));
-        let cell = |p: P2| [0, 1].map(|k| (((p[k] - lo[k]) / size[k]) as usize).min(side - 1));
-        let ends =
-            |&(s, i): &(usize, usize)| [paper(strands[s].pts[i]), paper(strands[s].pts[i + 1])];
-        let mut grid: HashMap<[usize; 2], Vec<usize>> = HashMap::new();
-        let boxes: Vec<[[usize; 2]; 2]> = chords
-            .iter()
-            .map(|chord| {
-                let [a, b] = ends(chord);
-                let low =
-                    cell([a[0].min(b[0]) - eps, a[1].min(b[1]) - eps].map(|v| v.max(f64::MIN)));
-                let high = cell([a[0].max(b[0]) + eps, a[1].max(b[1]) + eps]);
-                [[low[0].min(high[0]), low[1].min(high[1])], high]
-            })
-            .collect();
-        for (index, [low, high]) in boxes.iter().enumerate() {
-            for x in low[0]..=high[0] {
-                for y in low[1]..=high[1] {
-                    grid.entry([x, y]).or_default().push(index);
-                }
-            }
-        }
-        let mut cells: Vec<_> = grid.into_iter().collect();
-        cells.sort_by_key(|(key, _)| *key);
-        for (key, members) in cells {
-            for (n, &first) in members.iter().enumerate() {
-                for &second in &members[n + 1..] {
-                    let (ca, cb) = (chords[first], chords[second]);
-                    if ca.0 == cb.0 || twins.contains(&[ca.0.min(cb.0), ca.0.max(cb.0)]) {
-                        continue;
-                    }
-                    // Test each pair once, in the first cell both cover.
-                    let shared = [0, 1].map(|k| boxes[first][0][k].max(boxes[second][0][k]));
-                    if shared != key {
-                        continue;
-                    }
-                    meet(strands, ca, cb, eps, &mut splits);
-                }
-            }
-        }
-    }
+    split_chords(strands, pairs, eps, &mut splits);
     strands
         .iter()
         .zip(splits)
@@ -476,6 +543,43 @@ pub(in crate::drawing) fn arrange(strands: &[Strand], eps: f64) -> Vec<Vec<(f64,
         .collect()
 }
 
+/// Release the chord index before allocating final stop lists.
+fn split_chords(strands: &[Strand], pairs: &[[usize; 2]], eps: f64, splits: &mut [Vec<f64>]) {
+    let twins: HashSet<_> = pairs.iter().copied().collect();
+    let count = strands.iter().map(|s| s.pts.len() - 1).sum();
+    let mut chords = Vec::with_capacity(count);
+    let mut boxes = Vec::with_capacity(count);
+    for (s, strand) in strands.iter().enumerate() {
+        for (i, pair) in strand.pts.windows(2).enumerate() {
+            chords.push((s, i));
+            boxes.push([
+                [0, 1].map(|k| pair[0][k].min(pair[1][k])),
+                [0, 1].map(|k| pair[0][k].max(pair[1][k])),
+            ]);
+        }
+    }
+    // One entry per chord, even for long diagonals and dense clusters.
+    // Use meet's exact inclusive separation test. Keep its argument order;
+    // split parameters are sorted below, so traversal order cannot affect them.
+    let index = Index::new(&boxes);
+    for (first, &[lo, hi]) in boxes.iter().enumerate() {
+        index.visit(
+            |[other_lo, other_hi]| {
+                (0..2).all(|k| hi[k] + eps >= other_lo[k] && other_hi[k] + eps >= lo[k])
+            },
+            |second| {
+                if second <= first {
+                    return;
+                }
+                let (ca, cb) = (chords[first], chords[second]);
+                if ca.0 != cb.0 && !twins.contains(&[ca.0, cb.0]) {
+                    meet(strands, ca, cb, eps, splits);
+                }
+            },
+        );
+    }
+}
+
 /// Extra stops where an end of one strand lies on the exact path of another
 /// strand, though off its chords by up to `reach`: a contour ending on an
 /// edge is tangent to it on paper, so neither a chord crossing nor an end
@@ -483,53 +587,45 @@ pub(in crate::drawing) fn arrange(strands: &[Strand], eps: f64) -> Vec<Vec<(f64,
 /// Each stop is the exact parameter whose paper point is within `eps` of the
 /// end; interior stops only.
 pub(in crate::drawing) fn junctions(strands: &[Strand], reach: f64, eps: f64) -> Vec<Vec<f64>> {
-    let boxes: Vec<[P2; 2]> = strands
+    // Index just the two endpoints per path. Querying the chords avoids
+    // scanning every sample of a large arc for every point inside its box.
+    let endpoints: Vec<_> = strands
         .iter()
-        .map(|strand| {
-            strand.pts.iter().fold(
-                [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]],
-                |[lo, hi], p| {
-                    [
-                        [lo[0].min(p[0] - reach), lo[1].min(p[1] - reach)],
-                        [hi[0].max(p[0] + reach), hi[1].max(p[1] + reach)],
-                    ]
-                },
-            )
-        })
+        .flat_map(|strand| [strand.pts[0], *strand.pts.last().unwrap()].map(|p| [paper(p); 2]))
         .collect();
-    let mut output = vec![Vec::new(); strands.len()];
+    let index = Index::new(&endpoints);
+    let mut output = Vec::with_capacity(strands.len());
+    let mut hits = Vec::new();
     for (i, strand) in strands.iter().enumerate() {
-        for end in [strand.pts[0], *strand.pts.last().unwrap()] {
-            let target = paper(end);
-            for (j, other) in strands.iter().enumerate() {
-                let [lo, hi] = boxes[j];
-                if j == i
-                    || target[0] < lo[0]
-                    || target[0] > hi[0]
-                    || target[1] < lo[1]
-                    || target[1] > hi[1]
-                {
-                    continue;
-                }
-                let [first, last] = [other.ts[0], *other.ts.last().unwrap()];
-                for k in 0..other.pts.len() - 1 {
-                    let [a, b] = [paper(other.pts[k]), paper(other.pts[k + 1])];
-                    if segment_distance(target, a, b) > reach {
-                        continue;
+        let [first, last] = [strand.ts[0], *strand.ts.last().unwrap()];
+        for (k, pair) in strand.pts.windows(2).enumerate() {
+            let [a, b] = [paper(pair[0]), paper(pair[1])];
+            index.visit(
+                |[lo, hi]| {
+                    (0..2)
+                        .all(|d| hi[d] >= a[d].min(b[d]) - reach && lo[d] <= a[d].max(b[d]) + reach)
+                },
+                |end| {
+                    let target = endpoints[end][0];
+                    if end / 2 == i || segment_distance(target, a, b) > reach {
+                        return;
                     }
-                    let t = locate(other, k, target, eps);
-                    let at = paper(other.path.point(t));
+                    let t = locate(strand, k, target, eps);
+                    let at = paper(strand.path.point(t));
                     if distance(at, target) <= eps
-                        && distance(at, paper(other.pts[0])) > eps
-                        && distance(at, paper(*other.pts.last().unwrap())) > eps
+                        && distance(at, paper(strand.pts[0])) > eps
+                        && distance(at, paper(*strand.pts.last().unwrap())) > eps
                         && t > first
                         && t < last
                     {
-                        output[j].push(t);
+                        hits.push((end, t));
                     }
-                }
-            }
+                },
+            );
         }
+        // Keep endpoint order, with chord order breaking ties.
+        hits.sort_by_key(|&(end, _)| end);
+        output.push(hits.drain(..).map(|(_, t)| t).collect());
     }
     output
 }
@@ -543,13 +639,6 @@ fn meet(
 ) {
     let ends = |(s, i): (usize, usize)| [paper(strands[s].pts[i]), paper(strands[s].pts[i + 1])];
     let [p, q] = [ends(ca), ends(cb)];
-    for k in 0..2 {
-        if p[0][k].max(p[1][k]) + eps < q[0][k].min(q[1][k])
-            || q[0][k].max(q[1][k]) + eps < p[0][k].min(p[1][k])
-        {
-            return;
-        }
-    }
     let [dp, dq] = [sub(p[1], p[0]), sub(q[1], q[0])];
     let [lp, lq] = [dp[0].portable_hypot(dp[1]), dq[0].portable_hypot(dq[1])];
     if lp <= eps || lq <= eps {
@@ -591,3 +680,6 @@ fn meet(
         splits[cb.0].push(tb);
     }
 }
+
+#[cfg(test)]
+mod tests;

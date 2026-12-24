@@ -15,6 +15,7 @@ pub(in crate::drawing) struct SceneMember {
 
 struct Scene<'a> {
     members: &'a [SceneMember],
+    index: arrange::Index<'a, 3>,
     /// Retained depth range.
     depth: [f64; 2],
     crop: Option<DetailCrop>,
@@ -43,8 +44,25 @@ impl Scene<'_> {
             .collect())
     }
 
-    fn hidden(&self, point: P3) -> Result<bool, GeometryError> {
-        for member in 0..self.members.len() {
+    fn candidates(&self, overlaps: impl Fn(&[P3; 2]) -> bool, out: &mut Vec<usize>) {
+        out.clear();
+        self.index.visit(overlaps, |member| out.push(member));
+        // Keep the original member order for coincident events and errors.
+        out.sort_unstable();
+    }
+
+    fn hidden(&self, point: P3, candidates: &mut Vec<usize>) -> Result<bool, GeometryError> {
+        // Only material between the point and the front limit can occlude
+        // it. Keep grazing boxes for the exact sight test, including self.
+        self.candidates(
+            |[lo, hi]| {
+                hi[2] + self.eps >= point[2].max(self.depth[0])
+                    && lo[2] - self.eps <= self.depth[1]
+                    && (0..2).all(|k| point[k] >= lo[k] - self.eps && point[k] <= hi[k] + self.eps)
+            },
+            candidates,
+        );
+        for &member in candidates.iter() {
             if self
                 .retained(member, [point[0], point[1]])?
                 .into_iter()
@@ -117,6 +135,7 @@ pub(in crate::drawing) fn project(
     let scene = Scene {
         crop: crop.map(|v| v.0),
         members,
+        index: arrange::Index::new(&bounds),
         depth: [
             far.unwrap_or(f64::NEG_INFINITY),
             top.unwrap_or(f64::INFINITY),
@@ -337,6 +356,8 @@ pub(in crate::drawing) fn project(
     // Stretches of each border between the events of every boundary on it.
     let mut section_extra: Vec<Vec<Stretch>> = vec![Vec::new(); members.len()];
     let mut laterals: Vec<(usize, Arc<dyn Path>, bool)> = Vec::new();
+    let mut candidates = Vec::new();
+    let mut border_members = Vec::new();
     for (border, straight) in &borders {
         let mut stops = vec![border.ts[0], *border.ts.last().unwrap()];
         for strand in strands.iter().chain(sections.iter().flatten()) {
@@ -367,7 +388,19 @@ pub(in crate::drawing) fn project(
             };
         for pair in stops.windows(2) {
             let mid = border.path.point(0.5 * (pair[0] + pair[1]));
-            for (member, entry) in members.iter().enumerate() {
+            scene.candidates(
+                |[lo, hi]| (0..2).all(|k| mid[k] >= lo[k] - eps && mid[k] <= hi[k] + eps),
+                &mut border_members,
+            );
+            // On leaving a box, flush its final stretch before starting
+            // another. Preserve the same order as the full member scan.
+            if !runs.is_empty() {
+                border_members.extend(runs.keys().map(|&(member, _)| member));
+                border_members.sort_unstable();
+                border_members.dedup();
+            }
+            for &member in &border_members {
+                let entry = &members[member];
                 let mut found: Vec<u8> = Vec::new();
                 let spans = scene.retained(member, paper(mid))?;
                 // Where the member's own cut-face boundary runs along the
@@ -406,7 +439,7 @@ pub(in crate::drawing) fn project(
                     && !options.section_only
                     && let Some(last) = spans.last()
                 {
-                    let hidden = scene.hidden([mid[0], mid[1], last[1]])?;
+                    let hidden = scene.hidden([mid[0], mid[1], last[1]], &mut candidates)?;
                     found.push(u8::from(hidden));
                 }
                 for class in 0..3 {
@@ -429,9 +462,14 @@ pub(in crate::drawing) fn project(
     }
 
     if !options.section_only {
-        let mut stops = arrange(&strands, eps);
+        let twins = arrange::twins(&strands, eps);
+        let originals = arrange::paper_lines(&mut strands, eps);
+        let mut stops = arrange(&strands, &twins, eps);
         // Ends of strands on other strands' exact paths, off their chords.
         let junctions = arrange::junctions(&strands, flat, eps);
+        for (index, original) in originals {
+            strands[index] = original;
+        }
         for ((strand, stops), extra) in strands.iter().zip(&mut stops).zip(&junctions) {
             if extra.is_empty() {
                 continue;
@@ -447,24 +485,31 @@ pub(in crate::drawing) fn project(
         for (strand, stops) in strands.iter().zip(&mut stops) {
             let mut extra = Vec::new();
             for pair in stops.windows(2) {
-                for (other, limits) in bounds.iter().enumerate() {
-                    // A source cut can end inside an occluding face without a
-                    // projected edge crossing. Probe the clipped sight spans
-                    // even when the blocker is well in front of this strand.
-                    if scene.crop.is_some()
-                        && other != strand.member
-                        && (0..2).all(|k| {
-                            pair[0].1[k].min(pair[1].1[k]) <= limits[1][k] + flat
-                                && pair[0].1[k].max(pair[1].1[k]) >= limits[0][k] - flat
-                        })
-                    {
+                let lo: P3 = std::array::from_fn(|k| pair[0].1[k].min(pair[1].1[k]));
+                let hi: P3 = std::array::from_fn(|k| pair[0].1[k].max(pair[1].1[k]));
+                // A source cut can end inside an occluding face without a
+                // projected edge crossing. Probe the clipped sight spans
+                // even when the blocker is well in front of this strand.
+                let cropped = |limits: &[P3; 2]| {
+                    scene.crop.is_some()
+                        && (0..2)
+                            .all(|k| lo[k] <= limits[1][k] + flat && hi[k] >= limits[0][k] - flat)
+                };
+                scene.candidates(
+                    |limits| {
+                        cropped(limits)
+                            || (0..3)
+                                .all(|k| lo[k] <= limits[1][k] + eps && hi[k] >= limits[0][k] - eps)
+                    },
+                    &mut candidates,
+                );
+                for &other in &candidates {
+                    if other == strand.member {
+                        continue;
+                    }
+                    if cropped(&bounds[other]) {
                         probe(&scene, strand, other, [pair[0].0, pair[1].0], &mut extra)?;
-                    } else if other != strand.member
-                        && (0..3).all(|k| {
-                            pair[0].1[k].min(pair[1].1[k]) <= limits[1][k] + eps
-                                && pair[0].1[k].max(pair[1].1[k]) >= limits[0][k] - eps
-                        })
-                    {
+                    } else {
                         pierce(&scene, strand, other, [pair[0].0, pair[1].0], &mut extra)?;
                     }
                 }
@@ -477,7 +522,7 @@ pub(in crate::drawing) fn project(
                 });
             }
         }
-        arrange::share(&strands, &mut stops, eps);
+        arrange::share(&strands, &mut stops, &twins, flat, eps);
         let mut pieces: Vec<Piece> = Vec::new();
         for (index, (strand, stops)) in strands.iter().zip(&stops).enumerate() {
             for pair in stops.windows(2) {
@@ -486,7 +531,7 @@ pub(in crate::drawing) fn project(
                 if distance(ends[0], ends[1]).max(distance(ends[0], paper(mid))) <= eps {
                     continue;
                 }
-                let hidden = scene.hidden(mid)?;
+                let hidden = scene.hidden(mid, &mut candidates)?;
                 if hidden && !options.hidden_lines {
                     continue;
                 }
@@ -503,7 +548,7 @@ pub(in crate::drawing) fn project(
         let mut order: Vec<usize> = (0..pieces.len()).collect();
         order.sort_by_key(|&i| pieces[i].hidden);
         let mut kept = vec![false; pieces.len()];
-        let mut index: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+        let mut index: HashMap<(usize, [i64; 2]), Vec<usize>> = HashMap::new();
         let key = |p: P2| p.map(|v| (v / (16. * eps)).floor() as i64);
         // Pieces are found by their lexicographically first end among the
         // cells of both ends of every kept piece.
@@ -523,16 +568,14 @@ pub(in crate::drawing) fn project(
             let duplicate = (-1..=1)
                 .flat_map(|dx| (-1..=1).map(move |dy| [x + dx, y + dy]))
                 .any(|cell| {
-                    index.get(&cell).is_some_and(|others| {
+                    index.get(&(source, cell)).is_some_and(|others| {
                         others.iter().any(|&j| {
                             let other: &Piece = &pieces[j];
                             let ends = (distance(other.ends[0], piece.ends[0]) <= 2. * eps
                                 && distance(other.ends[1], piece.ends[1]) <= 2. * eps)
                                 || (distance(other.ends[0], piece.ends[1]) <= 2. * eps
                                     && distance(other.ends[1], piece.ends[0]) <= 2. * eps);
-                            members[strands[other.strand].member].source == source
-                                && ends
-                                && (distance(other.mid, piece.mid) <= 2. * eps
+                            ends && (distance(other.mid, piece.mid) <= 2. * eps
                                     // The same arc of one conic under another
                                     // parametrisation: its middle lies on the
                                     // same side of the common chord.
@@ -551,7 +594,7 @@ pub(in crate::drawing) fn project(
                 let cells = piece.ends.map(key);
                 for (n, cell) in cells.into_iter().enumerate() {
                     if n == 0 || cell != cells[0] {
-                        index.entry(cell).or_default().push(i);
+                        index.entry((source, cell)).or_default().push(i);
                     }
                 }
             }
@@ -917,3 +960,6 @@ fn on_boundary(
         _ => (left != right, false),
     })
 }
+
+#[cfg(test)]
+mod spatial_tests;

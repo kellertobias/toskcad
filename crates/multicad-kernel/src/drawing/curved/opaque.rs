@@ -12,6 +12,7 @@ pub(super) fn visible_members<'a>(
     view: PlaneFrame,
 ) -> Result<Vec<(usize, &'a Solid)>, GeometryError> {
     let mut covers = Vec::new();
+    let mut owners = Vec::new();
     let screen = planar::view_axes(view);
     for (index, &(_, solid)) in members.iter().enumerate() {
         let detached = solid.stock_for_visible_projection(screen[2]);
@@ -40,19 +41,20 @@ pub(super) fn visible_members<'a>(
             return Err(limit());
         }
         let origin = offset(frame.origin, view.origin, screen);
-        covers.extend(
-            cells
-                .iter()
-                .map(|&cell| (index, projected_bounds(cell, axes, origin))),
-        );
+        for &cell in cells.iter() {
+            let b = projected_bounds(cell, axes, origin);
+            covers.push([b.min, b.max]);
+            owners.push(index);
+        }
     }
     let identity = PlaneFrame::default();
     let axes = [identity.u, identity.v, identity.normal()]
         .map(|axis| screen.map(|direction| dot(axis, direction)));
     let origin = offset(identity.origin, view.origin, screen);
-    let mut remaining = WORK_LIMIT;
+    let tree = crate::drawing::scene::Index::new(&covers);
+    let mut remaining = Some(WORK_LIMIT);
     let mut visible = Vec::with_capacity(members.len());
-    'member: for (index, &(source, solid)) in members.iter().enumerate() {
+    for (index, &(source, solid)) in members.iter().enumerate() {
         let bounds = solid.bounds()?;
         let target = projected_bounds(
             Box3 {
@@ -63,16 +65,21 @@ pub(super) fn visible_members<'a>(
             origin,
         );
         let tolerance = solid.geometry_policy().linear_tolerance_mm;
-        for &(owner, cover) in &covers {
-            remaining = remaining.checked_sub(1).ok_or_else(limit)?;
-            if owner != index
-                && cover.max[2] > target.max[2] + tolerance
-                && (0..2).all(|i| cover.min[i] <= target.min[i] && cover.max[i] >= target.max[i])
-            {
-                continue 'member;
-            }
+        // A whole branch can be rejected by depth or footprint. Only a
+        // single cell belonging to another solid can prove full coverage.
+        let covered = tree.any(
+            |[min, max]| {
+                remaining = remaining.and_then(|n| n.checked_sub(1));
+                remaining.is_some()
+                    && max[2] > target.max[2] + tolerance
+                    && (0..2).all(|i| min[i] <= target.min[i] && max[i] >= target.max[i])
+            },
+            |cell| owners[cell] != index,
+        );
+        remaining.ok_or_else(limit)?;
+        if !covered {
+            visible.push((source, solid));
         }
-        visible.push((source, solid));
     }
     Ok(visible)
 }
