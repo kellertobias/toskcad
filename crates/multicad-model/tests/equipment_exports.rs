@@ -43,9 +43,9 @@ fn bounds(points: impl Iterator<Item = [f64; 2]>) -> [f64; 4] {
         },
     )
 }
-fn check_mark(points: &[[f64; 2]], denominator: f64) {
+fn check_mark(points: &[[f64; 2]], denominator: f64, origin_x: f64) {
     let center = [
-        200. + (1000. - 6000.) / denominator,
+        200. + (1000. - origin_x) / denominator,
         167. + (145. - 4000.) / denominator + 2.25,
     ];
     let b = bounds(
@@ -112,7 +112,7 @@ fn all_families_export_scaled_footprints_fixed_paper_marks_and_category_visibili
             &evaluation,
         )
         .unwrap();
-        check_mark(&pdf_points(&pdf), denominator);
+        check_mark(&pdf_points(&pdf), denominator, view.frame.origin_mm[0]);
         let text = drawings::dxf::render_dxf(&render, 1., 4);
         let drawing = dxf::Drawing::load(&mut std::io::Cursor::new(text.as_bytes())).unwrap();
         let mut points = vec![];
@@ -128,7 +128,7 @@ fn all_families_export_scaled_footprints_fixed_paper_marks_and_category_visibili
                 lines.push((a, b));
             }
         }
-        check_mark(&points, denominator);
+        check_mark(&points, denominator, view.frame.origin_mm[0]);
         if index != 2 {
             // Independent DXF measurements at the known bathtub footprint.
             let y = 167. + (6500. - 4000. - 375.) / denominator;
