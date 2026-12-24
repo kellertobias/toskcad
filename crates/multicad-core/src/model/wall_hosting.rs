@@ -6,7 +6,7 @@
 use super::{
     CreatedBody, ModelPrepared,
     common::{error, revision},
-    wall::{Opening, read_opening_type, read_wall, resolve_wall, walls},
+    wall::{NewType, NewTypeKind, Opening, read_opening_type, read_wall, resolve_wall, walls},
 };
 use crate::{
     commands::{Actor, CommandError, Request, Session},
@@ -120,6 +120,21 @@ pub fn prepare_rehost_opening(
     to: EntityId,
     opening: &Opening,
 ) -> Result<ModelPrepared, CommandError> {
+    prepare_rehost_opening_with_types(session, expected_revision, actor, from, to, &[], opening)
+}
+
+/// Rehost an opening and optionally create its new type in the same edit.
+/// Only the type used by this opening may be created. Both walls are
+/// validated against the resulting document before any change is committed.
+pub fn prepare_rehost_opening_with_types(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    from: EntityId,
+    to: EntityId,
+    new_types: &[NewType],
+    opening: &Opening,
+) -> Result<ModelPrepared, CommandError> {
     revision(session, expected_revision)?;
     let document = session.document();
     if from == to {
@@ -147,7 +162,16 @@ pub fn prepare_rehost_opening(
         ));
     }
     target.openings.push(opening.clone());
-    let mut edits = vec![];
+    let mut edits = match new_types {
+        [] => Vec::new(),
+        [ty] if ty.id == opening.opening_type && matches!(ty.kind, NewTypeKind::Opening(_)) => {
+            if document.get(ty.id).is_some() {
+                return Err(error("New type identities must be new"));
+            }
+            vec![Mutation::Insert(ty.entity()?)]
+        }
+        _ => return Err(error("Only the moved opening's new type can be created")),
+    };
     for (feature, wall) in [(from, &source), (to, &target)] {
         wall.validate()?;
         let mut entity = document
@@ -170,7 +194,7 @@ pub fn prepare_rehost_opening(
         let resolved = resolve_wall(&candidate, &parameters, wall)?;
         resolved.check_openings(&resolved.plan()?)?;
     }
-    let noun = match kind_of(document, opening) {
+    let noun = match kind_of(&candidate, opening) {
         HostedKind::Window => "window",
         _ => "door",
     };
@@ -251,8 +275,8 @@ pub fn opening_footprint(
 #[cfg(test)]
 mod tests {
     use super::super::{
-        BodyOutput, Hinge, Justification, NewType, NewTypeKind, OpeningKind, OpeningTypeDefinition,
-        Swing, VerticalCutout, WallChange, WallDefinition, WallFace, WallOpeningChange,
+        BodyOutput, Hinge, Justification, OpeningKind, OpeningTypeDefinition, Swing,
+        TrackDoorStyle, VerticalCutout, WallChange, WallDefinition, WallFace, WallOpeningChange,
         WallRequest, WallTypeDefinition, WindowPanel, WindowPanelMotion, length,
         prepare_opening_type, prepare_opening_type_edit, prepare_wall_change, prepare_wall_opening,
     };
@@ -408,6 +432,63 @@ mod tests {
             .into_iter()
             .find(|opening| opening.id == id)
             .unwrap()
+    }
+
+    #[test]
+    fn rehost_and_change_door_mechanism_validate_and_undo_together() {
+        let mut f = fixture();
+        let [north, south] = f.walls;
+        let mut moved = opening(f.door, 1200.);
+        add(&mut f, north, WallOpeningChange::AddOpening(moved.clone()));
+        let before = f.session.document().clone();
+        let revision = f.session.revision();
+        let kind = OpeningKind::TrackDoor {
+            style: TrackDoorStyle::Bypass,
+        };
+        let ty = NewType::new(
+            "Sliding",
+            NewTypeKind::Opening(OpeningTypeDefinition {
+                kind: kind.clone(),
+                width: length(1800.),
+                height: length(2100.),
+                sill: length(0.),
+            }),
+        );
+        let prepare = |door: &Opening| {
+            prepare_rehost_opening_with_types(
+                &f.session,
+                revision,
+                actor(),
+                north,
+                south,
+                std::slice::from_ref(&ty),
+                door,
+            )
+        };
+        assert!(prepare(&moved).is_err(), "reject an unrelated type");
+        moved.opening_type = ty.id;
+        moved.offset = length(5000.);
+        assert!(
+            prepare(&moved).is_err(),
+            "reject an overrun on the new host"
+        );
+        moved.offset = length(1000.);
+        let prepared = prepare(&moved).unwrap();
+        assert_eq!(f.session.document(), &before);
+        f.session.commit(prepared.prepared).unwrap();
+        assert_eq!(f.session.revision(), revision + 1);
+        assert_eq!(resolved_opening(&f.session, south, moved.id).kind, kind);
+        assert!(
+            wall_openings(f.session.document(), north)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            opening_host(f.session.document(), moved.id).unwrap().wall,
+            south
+        );
+        f.session.undo(f.session.revision(), actor()).unwrap();
+        assert_eq!(f.session.document(), &before);
     }
 
     #[test]

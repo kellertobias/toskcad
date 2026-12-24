@@ -8,9 +8,8 @@ use super::{
     common::error,
     source::invalid,
     wall::{
-        NewType, NewTypeKind, Opening, OpeningKind, ResolvedWall, VerticalCutout, WallChange,
-        WallDefinition, WallPlan, prepare_wall_change_labeled, read_opening_type, read_wall,
-        resolve_wall,
+        NewType, NewTypeKind, Opening, ResolvedWall, VerticalCutout, WallChange, WallDefinition,
+        WallPlan, prepare_wall_change_labeled, read_opening_type, read_wall, resolve_wall,
     },
 };
 use crate::{
@@ -106,7 +105,7 @@ impl WallOpeningChange {
                         .ok()
                         .map(|t| t.kind)
                 });
-            matches!(kind, Some(OpeningKind::Door { .. }))
+            kind.is_some_and(|kind| !kind.is_window())
         };
         match self {
             Self::AddOpening(o) if door(o) => "Place door",
@@ -227,8 +226,8 @@ pub fn locate_on_wall(plan: &WallPlan, point: [f64; 2], tolerance_mm: f64) -> Op
 #[cfg(test)]
 mod tests {
     use super::super::{
-        BodyOutput, Hinge, Justification, NewType, NewTypeKind, OpeningTypeDefinition, Swing,
-        WallFace, WallRequest, WallTypeDefinition, length, prepare_wall_change, walls,
+        BodyOutput, Hinge, Justification, NewType, NewTypeKind, OpeningKind, OpeningTypeDefinition,
+        Swing, WallFace, WallRequest, WallTypeDefinition, length, prepare_wall_change, walls,
     };
     use super::*;
     use crate::commands::Channel;

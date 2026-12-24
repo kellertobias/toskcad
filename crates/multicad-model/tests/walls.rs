@@ -786,3 +786,64 @@ fn default_room_plan_hatches_cut_walls_with_real_door_and_window_voids() {
     );
     assert!(vectors.iter().any(|v| v.role == VectorRole::Hatch));
 }
+
+#[test]
+fn track_doors_cut_one_wall_and_rebuild_from_saved_types() {
+    use model::TrackDoorStyle::*;
+    let mut f = fixture();
+    let mut wall = WallDefinition {
+        path: vec![point(0., 0.), point(28000., 0.)],
+        openings: vec![],
+        ..l_wall(&f)
+    };
+    for (i, style) in [
+        SlideStart,
+        SlideEnd,
+        BiParting,
+        Bypass,
+        RollerInside,
+        RollerOutside,
+        Sectional,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (ty, change) = model::prepare_opening_type(
+            &f.s,
+            f.s.revision(),
+            actor(),
+            &format!("Door {i}"),
+            &OpeningTypeDefinition {
+                kind: OpeningKind::TrackDoor { style },
+                width: length(2400.),
+                height: length(2200.),
+                sill: length(0.),
+            },
+        )
+        .unwrap();
+        f.s.commit(change).unwrap();
+        wall.openings.push(opening(ty, 0, 800. + i as f64 * 4000.));
+    }
+    let (id, _) = create(&mut f, "Showroom", wall);
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(f.s.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(&reopened.document, f.s.document());
+    let rebuilt = Compiler::default().compile(&reopened.document, 0).unwrap();
+    near(
+        volume(&rebuilt, id),
+        (28000. * 2500. - 7. * 2400. * 2200.) * 200.,
+        1e-3,
+    );
+}

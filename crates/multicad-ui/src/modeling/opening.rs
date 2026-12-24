@@ -26,12 +26,13 @@ use multicad_core::{
     model::{
         self, CutoutChange, CutoutPlacement, DoorOrientation, Hinge, ModelPrepared, NewType,
         NewTypeKind, Opening, OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing,
-        VerticalCutout, WallFace, WallOpeningChange, length,
+        TrackDoorStyle, VerticalCutout, WallFace, WallOpeningChange, length,
     },
     parameters::{EvaluatedParameters, Unit},
 };
 use multicad_precision::PortableMath as _;
 
+pub(super) mod door;
 mod window;
 use window::WindowTypeDraft;
 
@@ -59,7 +60,7 @@ impl RoomOpening {
     }
     fn matches(self, kind: &OpeningKind) -> bool {
         match self {
-            Self::Door => matches!(kind, OpeningKind::Door { .. }),
+            Self::Door => !kind.is_window(),
             Self::Window => kind.is_window(),
             Self::Cutout => false,
         }
@@ -95,12 +96,13 @@ impl OpeningCommand {
         if let (Some(from), WallOpeningChange::AddOpening(opening)) =
             (self.rehost_from, &self.change)
         {
-            let mut prepared = model::prepare_rehost_opening(
+            let mut prepared = model::prepare_rehost_opening_with_types(
                 session,
                 session.revision(),
                 actor,
                 from,
                 self.anchor,
+                &self.new_types,
                 opening,
             )
             .map_err(|e| e.to_string())?;
@@ -145,6 +147,28 @@ fn text(d: &Dimension) -> String {
         Dimension::Literal { value, .. } => format!("{value}"),
         Dimension::Expression { expression } => expression.text.clone(),
     }
+}
+
+fn show_plan_symbols(ui: &mut egui::Ui, symbols: model::PlanSymbols, total: f64) {
+    let point = |p: [f64; 2]| p.map(|x| (x / total) as f32);
+    let mut art = Diagram::new();
+    for pair in symbols.lines {
+        let [a, b] = pair.map(point);
+        art = art.line(a, b, Line::Outline);
+    }
+    for pair in symbols.overhead {
+        let [a, b] = pair.map(point);
+        art = art.line(a, b, Line::Hidden);
+    }
+    for arc in symbols.arcs {
+        let points: Vec<_> = window::arc_points(arc).map(point).collect();
+        art = art.path(&points, false, Line::Outline);
+    }
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(controls::inspector_width(ui), 84.),
+        egui::Sense::hover(),
+    );
+    diagram::thumbnail(ui, rect, &art);
 }
 
 fn door_swing_arc(symbol: &model::DoorPlanSymbol, width: f64) -> impl Iterator<Item = [f64; 2]> {
@@ -231,6 +255,7 @@ pub(super) struct OpeningPanel {
     new_type: EntityId,
     window_type: WindowTypeDraft,
     door_orientation: Option<DoorOrientation>,
+    track: Option<TrackDoorStyle>,
     sized: bool,
     width: DimensionField,
     height: DimensionField,
@@ -295,7 +320,7 @@ impl OpeningPanel {
             .and_then(|w| model::read_wall(document, w).ok())
             .and_then(|w| w.level)
             .or_else(|| model::levels(document).next().map(|e| e.id));
-        Ok(Self {
+        let mut panel = Self {
             stamp: FormStamp::new(),
             kind,
             wall,
@@ -309,6 +334,7 @@ impl OpeningPanel {
             new_type: EntityId::new(),
             window_type: WindowTypeDraft::new(),
             door_orientation: None,
+            track: None,
             sized: false,
             width: DimensionField::from_dimension(&length(w), "mm")?,
             height: DimensionField::from_dimension(&length(h), "mm")?,
@@ -331,7 +357,11 @@ impl OpeningPanel {
             slab_hover: None,
             diagnostic: None,
             error: None,
-        })
+        };
+        if kind == RoomOpening::Door {
+            panel.sync_door_type(document);
+        }
+        Ok(panel)
     }
     /// Reopen an existing door, window or cutout of `wall` for editing.
     pub fn existing(document: &Document, wall: EntityId, id: EntityId) -> Result<Self, String> {
@@ -407,6 +437,7 @@ impl OpeningPanel {
         self.offset = DimensionField::from_dimension(&o.offset, "mm")?;
         self.opening_type = Some(o.opening_type);
         self.door_orientation = o.door_orientation;
+        self.track = door::track_style(&t.kind);
         self.sized = o.width.is_some() || o.height.is_some() || o.sill.is_some();
         self.width = DimensionField::from_dimension(o.width.as_ref().unwrap_or(&t.width), "mm")?;
         self.height = DimensionField::from_dimension(o.height.as_ref().unwrap_or(&t.height), "mm")?;
@@ -698,9 +729,12 @@ impl OpeningPanel {
                         } else {
                             let width = self.width.resolve(document)?;
                             (
-                                format!("{} {}", self.kind.title(), text(&width)),
+                                door::type_name(self.track, &text(&width)),
                                 OpeningTypeDefinition {
-                                    kind: self.door_orientation(document).into(),
+                                    kind: match self.track {
+                                        Some(style) => OpeningKind::TrackDoor { style },
+                                        None => self.door_orientation(document).into(),
+                                    },
                                     width,
                                     height: self.height.resolve(document)?,
                                     sill: self.sill.resolve(document)?,
@@ -723,6 +757,7 @@ impl OpeningPanel {
                     id,
                     opening_type,
                     door_orientation: if self.kind == RoomOpening::Door
+                        && self.track.is_none()
                         && self.opening_type.is_some()
                     {
                         self.door_orientation
@@ -741,9 +776,6 @@ impl OpeningPanel {
                     .rehost
                     .filter(|to| self.editing.is_some() && *to != wall)
                 {
-                    if self.kind == RoomOpening::Window && self.opening_type.is_none() {
-                        return Err("Save the window type before moving it to another wall".into());
-                    }
                     return Ok(OpeningCommand {
                         anchor: to,
                         new_types,
@@ -911,7 +943,8 @@ impl OpeningPanel {
         planar: bool,
     ) -> bool {
         let keep_picked = self.editing.is_none()
-            && (self.kind == RoomOpening::Window || planar && self.kind == RoomOpening::Door);
+            && (self.kind == RoomOpening::Window
+                || (planar || self.track.is_some()) && self.kind == RoomOpening::Door);
         if !(self.picking() || keep_picked && self.hover.is_some()) {
             return false;
         }
@@ -1044,7 +1077,7 @@ impl OpeningPanel {
         };
         let width = self.width_mm(document, &parameters);
         let stroke = egui::Stroke::new(2., egui::Color32::from_rgb(255, 176, 64));
-        if planar && self.kind == RoomOpening::Door {
+        if planar && self.kind == RoomOpening::Door && self.track.is_none() {
             let Some(width) = width else {
                 return;
             };
@@ -1069,7 +1102,7 @@ impl OpeningPanel {
             view.painter.circle_filled(leaf[0], 3., stroke.color);
             return;
         }
-        if self.kind == RoomOpening::Window && width.is_none() {
+        if self.kind != RoomOpening::Cutout && width.is_none() {
             return;
         }
         let width = width.unwrap_or(0.).max(10.);
@@ -1085,7 +1118,7 @@ impl OpeningPanel {
         let selected = self.selected_type(document);
         let (z0, z1) = match self.kind {
             RoomOpening::Cutout => (base, base + resolved.height_mm),
-            RoomOpening::Window => {
+            RoomOpening::Window | RoomOpening::Door => {
                 let dimensions = |field: &DimensionField, saved: Option<&Dimension>| {
                     if let Some(saved) = saved.filter(|_| !self.sized) {
                         saved.value_in(Unit::Millimeter, Some(&parameters)).ok()
@@ -1106,19 +1139,16 @@ impl OpeningPanel {
                 };
                 (base + sill, base + sill + height)
             }
-            RoomOpening::Door => {
-                let sill = selected
-                    .as_ref()
-                    .and_then(|t| literal(&t.sill))
-                    .unwrap_or(0.);
-                let height = selected
-                    .as_ref()
-                    .and_then(|t| literal(&t.height))
-                    .unwrap_or(2000.);
-                (base + sill, base + sill + height)
-            }
         };
-        if self.kind == RoomOpening::Window {
+        let thickness = plan.left_mm - plan.right_mm;
+        let symbols = if let Some(style) = self.track {
+            Some(model::track_door_plan_at_height(
+                style,
+                width,
+                z1 - z0,
+                thickness,
+            ))
+        } else if self.kind == RoomOpening::Window {
             let draft;
             let panels = if let Some(selected) = &selected {
                 selected.kind.window_panels()
@@ -1126,27 +1156,45 @@ impl OpeningPanel {
                 draft = self.window_type.panels().collect::<Vec<_>>();
                 Some(&draft[..])
             };
-            if let Some(panels) = panels {
-                let across = (plan.right_mm + plan.left_mm) * 0.5;
-                let symbols =
-                    model::window_panel_plan_symbols(panels, plan.left_mm - plan.right_mm);
-                let project = |[x, y]: [f64; 2]| {
-                    let [x, y, _] = view.camera.project(at(a + x, across + y, z0), view.rect);
+            panels.map(|panels| model::window_panel_plan_symbols(panels, thickness))
+        } else {
+            None
+        };
+        if let Some(symbols) = symbols {
+            let across = (plan.right_mm + plan.left_mm) * 0.5;
+            let project = |z| {
+                move |[x, y]: [f64; 2]| {
+                    let [x, y, _] = view.camera.project(at(a + x, across + y, z), view.rect);
                     egui::pos2(x, y)
-                };
-                for line in symbols.lines {
-                    view.painter.line_segment(line.map(project), stroke);
                 }
-                for arc in symbols.arcs {
-                    let points = window::arc_points(arc).map(project).collect();
-                    view.painter.add(egui::Shape::line(points, stroke));
-                }
-                if planar {
-                    return;
-                }
+            };
+            for line in symbols.lines {
+                view.painter.line_segment(line.map(project(z0)), stroke);
+            }
+            for arc in symbols.arcs {
+                let points = window::arc_points(arc).map(project(z0)).collect();
+                view.painter.add(egui::Shape::line(points, stroke));
+            }
+            for line in symbols.overhead {
+                let [start, end] = line.map(project(if planar { z0 } else { z1 }));
+                // Bound the dash count at very high zoom.
+                let dash = (start.distance(end) / 256.).max(5.);
+                view.painter.extend(egui::Shape::dashed_line(
+                    &[start, end],
+                    stroke,
+                    dash,
+                    dash * 0.6,
+                ));
+            }
+            if planar {
+                return;
             }
         }
-        let face = plan.left_mm;
+        let face = if self.track == Some(TrackDoorStyle::RollerOutside) {
+            plan.right_mm
+        } else {
+            plan.left_mm
+        };
         let corners = [
             at(a, face, z0),
             at(b, face, z0),
@@ -1210,7 +1258,17 @@ impl OpeningPanel {
                 ui.separator();
             }
             RoomOpening::Door => {
-                ui.small("Place an opening of a reusable type in one wall segment. Click a wall in the viewport or enter the segment and offset.");
+                changed |= ui
+                    .add_enabled_ui(!self.remove, |ui| {
+                        let mut style = self.track;
+                        if door::picker(ui, &mut style) {
+                            self.change_mechanism(document, style);
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .inner;
             }
             RoomOpening::Cutout => {
                 changed |= ui
@@ -1699,8 +1757,11 @@ impl OpeningPanel {
             });
         if self.opening_type != previous_type {
             self.door_orientation = None;
+            if kind == RoomOpening::Door {
+                self.sync_door_type(document);
+            }
         }
-        if kind == RoomOpening::Door {
+        if kind == RoomOpening::Door && self.track.is_none() {
             let mut orientation = self.door_orientation(document);
             if choose_door_orientation(ui, &mut orientation) {
                 self.door_orientation = Some(orientation);
@@ -1735,7 +1796,7 @@ impl OpeningPanel {
                     text(&t.sill)
                 ));
             }
-            changed |= ui
+            let override_changed = ui
                 .checkbox(
                     &mut self.sized,
                     crate::localization::text(if panels.is_some() {
@@ -1745,6 +1806,10 @@ impl OpeningPanel {
                     }),
                 )
                 .changed();
+            if override_changed && !self.sized && kind == RoomOpening::Door {
+                self.sync_door_type(document);
+            }
+            changed |= override_changed;
         }
         if self.opening_type.is_none() || self.sized {
             if !drafting_window && panels.is_none() {
@@ -1855,6 +1920,114 @@ mod tests {
             .snapshot()
             .shapes[&feature]
             .volume_mm3
+    }
+
+    #[test]
+    fn track_doors_preview_place_and_reopen_without_swing_overrides() {
+        use TrackDoorStyle::*;
+        let camera = crate::camera::Camera {
+            pitch: std::f32::consts::FRAC_PI_2,
+            yaw: 0.,
+            roll: 0.,
+            scale: 0.1,
+            target: [3000., 0., 0.],
+            perspective: false,
+        };
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000., 800.));
+        let ctx = egui::Context::default();
+        for (style, width, height) in [
+            (SlideStart, 1000., 2100.),
+            (SlideEnd, 1000., 2100.),
+            (BiParting, 1800., 2100.),
+            (Bypass, 1800., 2100.),
+            (RollerInside, 2400., 2200.),
+            (RollerOutside, 2400., 2200.),
+            (Sectional, 2500., 2250.),
+        ] {
+            let (mut session, wall, body) = wall_session();
+            let document = session.document();
+            let mut panel = OpeningPanel::new(document, RoomOpening::Door, None).unwrap();
+            panel.door_orientation = Some(DoorOrientation::default());
+            panel.change_mechanism(document, Some(style));
+            assert_eq!(panel.door_orientation, None);
+            assert!(panel.pick(document, body, [3000., 100., 1000.]));
+            let hover = panel.entered_location(document).unwrap();
+            assert_eq!(hover.offset_mm, 3000. - width / 2.);
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                panel.paint_hover(
+                    document,
+                    hover,
+                    &TerminationViewport {
+                        scene: None,
+                        report: None,
+                        camera,
+                        rect,
+                        pointer: None,
+                        clicked: false,
+                        painter: ui.painter(),
+                        section: None,
+                    },
+                    true,
+                );
+            });
+            output.textures_delta.clear();
+            let symbols = model::track_door_plan_at_height(style, width, height, 200.);
+            assert!(!symbols.lines.is_empty());
+            for line in symbols.lines {
+                let expected = line.map(|[x, y]| {
+                    let [x, y, _] =
+                        camera.project([(hover.offset_mm + x) as f32, y as f32, 0.], rect);
+                    egui::pos2(x, y)
+                });
+                assert!(
+                    output.shapes.iter().any(|shape| matches!(
+                        &shape.shape, egui::Shape::LineSegment {points,..} if *points==expected
+                    )),
+                    "Missing {style:?} plan segment {expected:?}"
+                );
+            }
+            let command = panel.request(document, true).unwrap();
+            let prepared = command
+                .prepare(&session, Actor::local(Channel::Ui))
+                .unwrap();
+            session.commit(prepared.prepared).unwrap();
+            let document = session.document();
+            let source = model::read_wall(document, wall).unwrap();
+            let opening = &source.openings[0];
+            assert_eq!(opening.door_orientation, None);
+            let saved = model::read_opening_type(document, opening.opening_type).unwrap();
+            assert_eq!(saved.kind, OpeningKind::TrackDoor { style });
+            assert_eq!(saved.width, length(width));
+            assert_eq!(saved.height, length(height));
+            let mut reopened = OpeningPanel::existing(document, wall, opening.id).unwrap();
+            assert_eq!(reopened.kind, RoomOpening::Door);
+            assert_eq!(reopened.track, Some(style));
+            assert!(
+                reopened
+                    .request(document, true)
+                    .unwrap()
+                    .new_types
+                    .is_empty()
+            );
+            let reuse = OpeningPanel::new(document, RoomOpening::Door, None).unwrap();
+            assert_eq!(reuse.opening_type, Some(opening.opening_type));
+            assert_eq!(reuse.track, Some(style));
+            assert_eq!(reuse.width.resolve(document).unwrap(), saved.width);
+            assert_eq!(reuse.height.resolve(document).unwrap(), saved.height);
+            reopened.change_mechanism(document, None);
+            let replace = reopened.request(document, true).unwrap();
+            let NewTypeKind::Opening(new) = &replace.new_types[0].kind else {
+                panic!()
+            };
+            assert!(new.kind.door_orientation().is_some());
+            assert_eq!(new.width, saved.width);
+            assert_eq!(new.height, saved.height);
+            assert_eq!(replace.change.target(), opening.id);
+            assert_eq!(
+                model::read_opening_type(document, opening.opening_type).unwrap(),
+                saved
+            );
+        }
     }
 
     #[test]

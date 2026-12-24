@@ -80,8 +80,23 @@ pub enum Swing {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OpeningKind {
     Door { hinge: Hinge, swing: Swing },
+    TrackDoor { style: TrackDoorStyle },
     Window,
     PanelWindow { panels: Vec<WindowPanel> },
+}
+
+/// Sliding travel follows the wall path. Inside is its positive (left)
+/// face, outside the negative face. The sectional door returns overhead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackDoorStyle {
+    SlideStart,
+    SlideEnd,
+    BiParting,
+    Bypass,
+    RollerInside,
+    RollerOutside,
+    Sectional,
 }
 
 /// A panel's position in the list runs from the start to the end of the wall opening.
@@ -148,7 +163,7 @@ impl OpeningKind {
     pub fn door_orientation(&self) -> Option<DoorOrientation> {
         match *self {
             Self::Door { hinge, swing } => Some(DoorOrientation { hinge, swing }),
-            Self::Window | Self::PanelWindow { .. } => None,
+            Self::TrackDoor { .. } | Self::Window | Self::PanelWindow { .. } => None,
         }
     }
 
@@ -794,6 +809,11 @@ pub(super) fn resolve_wall_at_depth(
             mm(o.width.as_ref().unwrap_or(&t.width))?
         };
         let kind = match (t.kind, o.door_orientation) {
+            (OpeningKind::TrackDoor { .. }, Some(_)) => {
+                return Err(invalid(
+                    "Sliding and garage doors do not use a hinge or swing",
+                ));
+            }
             (kind, Some(_)) if kind.is_window() => {
                 return Err(invalid("Only doors have a hinge and swing direction"));
             }
@@ -1437,6 +1457,20 @@ impl ResolvedWall {
                     let [start, end] = symbol.swing_angles;
                     out.lines.push(symbol.leaf);
                     out.arcs.push((symbol.leaf[0], o.width_mm, start, end));
+                }
+                OpeningKind::TrackDoor { style } => {
+                    let mid = (plan.left_mm + plan.right_mm) / 2.;
+                    let symbols = super::opening_elements::track_door_plan_at_height(
+                        *style,
+                        o.width_mm,
+                        o.height_mm,
+                        plan.left_mm - plan.right_mm,
+                    );
+                    let place = |[x, y]: [f64; 2]| at(a + x, mid + y);
+                    out.lines
+                        .extend(symbols.lines.into_iter().map(|line| line.map(place)));
+                    out.overhead
+                        .extend(symbols.overhead.into_iter().map(|line| line.map(place)));
                 }
                 OpeningKind::PanelWindow { panels } => {
                     let mid = (plan.left_mm + plan.right_mm) / 2.;

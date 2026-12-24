@@ -5179,7 +5179,6 @@ Save window type	Fenstertyp speichern
 Override height and sill for this opening	Höhe und Brüstung für diese Öffnung überschreiben
 Enter a window type name of 1–256 bytes	Gib einen Fenstertypnamen mit 1–256 Bytes ein
 Enter a numeric width for each window panel	Gib für jeden Fensterflügel eine numerische Breite ein
-Save the window type before moving it to another wall	Speichere den Fenstertyp, bevor du das Fenster in eine andere Wand verschiebst
 Wall route	Wandverlauf
 Straight path	Gerader Verlauf
 Draw curved path	Gekrümmten Verlauf zeichnen
@@ -6209,3 +6208,18 @@ Turn right	Rechtsläufig
 Add a lift in Architecture before linking a stair.	Zuerst in Architektur einen Aufzug platzieren, dann die Treppe damit verknüpfen.
 Choose an existing lift.	Einen vorhandenen Aufzug wählen.
 The flights follow the sides of the lift. The landing runs behind it.	Die Treppenläufe verlaufen seitlich am Aufzug, das Podest dahinter.
+Door mechanism	Türmechanik
+Hinged door	Drehtür
+Sliding · toward wall start	Schiebetür · zum Wandanfang
+Sliding · toward wall end	Schiebetür · zum Wandende
+Sliding · center opening	Schiebetür · mittig öffnend
+Sliding · bypass	Schiebetür · zweiläufig
+Roller shutter · inside	Rolltor · innen
+Roller shutter · outside	Rolltor · außen
+Sectional garage door	Garage · Sektionaltor
+The arrow follows the direction of travel along the wall.	Der Pfeil zeigt die Schieberichtung entlang der Wand.
+The leaves slide apart from the center.	Die Flügel öffnen sich von der Mitte aus zu beiden Seiten.
+The leaves slide past each other on separate tracks.	Die Flügel gleiten auf getrennten Schienen aneinander vorbei.
+The roll is on the left looking from wall start to end.	Vom Wandanfang zum Wandende gesehen liegt die Rolle links.
+The roll is on the right looking from wall start to end.	Vom Wandanfang zum Wandende gesehen liegt die Rolle rechts.
+The panels rise and travel overhead on the inside.	Die Sektionen fahren an der Innenseite nach oben und unter die Decke.

@@ -8,8 +8,6 @@ use multicad_core::{
 };
 use multicad_precision::PortableMath as _;
 
-use super::{Diagram, Line, diagram};
-
 struct DraftPanel {
     id: EntityId,
     panel: WindowPanel,
@@ -212,21 +210,7 @@ pub(super) fn show_layout(ui: &mut egui::Ui, panels: &[WindowPanel]) {
         total
     ));
     let symbols = model::window_panel_plan_symbols(panels, 0.14 * total);
-    let point = |p: [f64; 2]| p.map(|x| (x / total) as f32);
-    let mut art = Diagram::new();
-    for pair in symbols.lines {
-        let [a, b] = pair.map(point);
-        art = art.line(a, b, Line::Outline);
-    }
-    for arc in symbols.arcs {
-        let points: Vec<_> = arc_points(arc).map(point).collect();
-        art = art.path(&points, false, Line::Outline);
-    }
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(controls::inspector_width(ui), 84.),
-        egui::Sense::hover(),
-    );
-    diagram::thumbnail(ui, rect, &art);
+    super::show_plan_symbols(ui, symbols, total);
 }
 
 pub(super) fn show_saved_layout(ui: &mut egui::Ui, panels: &[WindowPanel]) {

@@ -13,6 +13,9 @@ use crate::document::EntityId;
 use multicad_precision::PortableMath as _;
 use std::f64::consts::{FRAC_PI_2, PI};
 
+mod track;
+pub use track::{track_door_plan_at_height, track_door_plan_symbols};
+
 /// The largest frame member width and the door leaf thickness, in mm.
 pub const OPENING_FRAME_MM: f64 = 50.;
 pub const DOOR_LEAF_MM: f64 = 40.;
@@ -176,6 +179,29 @@ fn oriented_piece(
     }
 }
 
+/// A travel arrow stroke in the local elevation (x, z).
+fn motion_piece(
+    [[x, z], [end_x, end_z]]: [[f64; 2]; 2],
+    depth: [f64; 2],
+    half_width: f64,
+) -> OpeningPiece {
+    let (dx, dz) = (end_x - x, end_z - z);
+    let len = dx.portable_hypot(dz);
+    let (ux, uz) = (dx / len, dz / len);
+    OpeningPiece {
+        role: OpeningPieceRole::Motion,
+        corners: std::array::from_fn(|i| {
+            let d = [0., len][i & 1];
+            let stroke = [-half_width, half_width][(i >> 2) & 1];
+            [
+                x + ux * d - uz * stroke,
+                depth[(i >> 1) & 1],
+                z + uz * d + ux * stroke,
+            ]
+        }),
+    }
+}
+
 fn window_sashes(
     panels: &[WindowPanel],
     opening_half_depth: f64,
@@ -233,22 +259,11 @@ fn window_sashes(
             let z = (top - bottom).mul_add(0.65, bottom);
             let half_stroke = 4_f64.min(span.width / 32.).min((top - bottom) / 32.);
             for [from, to] in span.travel_arrow(direction, opening_half_depth) {
-                let [dx, dy] = [to[0] - from[0], to[1] - from[1]];
-                let length = dx.portable_hypot(dy);
-                let [ux, uz] = [dx / length, dy / length];
-                pieces.push(OpeningPiece {
-                    role: OpeningPieceRole::Motion,
-                    corners: std::array::from_fn(|i| {
-                        let along = [0., length][i & 1];
-                        let across = [-half_stroke, half_stroke][(i >> 1) & 1];
-                        let stroke = [-half_stroke, half_stroke][(i >> 2) & 1];
-                        [
-                            from[0] + ux * along - uz * stroke,
-                            from[1] + across,
-                            z + uz * along + ux * stroke,
-                        ]
-                    }),
-                });
+                pieces.push(motion_piece(
+                    [[from[0], z], [to[0], z + to[1] - from[1]]],
+                    [from[1] - half_stroke, from[1] + half_stroke],
+                    half_stroke,
+                ));
             }
         }
     }
@@ -311,6 +326,13 @@ impl ResolvedWall {
                     Swing::Right => [right - o.width_mm, right],
                 };
                 pieces.push(piece(OpeningPieceRole::Leaf, along, across, [s, h - f]));
+            }
+            OpeningKind::TrackDoor { style } => {
+                let mid = left.midpoint(right);
+                pieces = track::track_door_pieces(*style, o.width_mm, o.height_mm, left - right);
+                for part in &mut pieces {
+                    part.corners = part.corners.map(|[x, y, z]| world([a + x, mid + y, s + z]));
+                }
             }
             OpeningKind::Window | OpeningKind::PanelWindow { .. } => {
                 // The frame sits between the two plan pane lines.
@@ -402,6 +424,126 @@ mod tests {
     }
     fn close(a: [f64; 2], b: [f64; 2]) -> bool {
         (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9
+    }
+
+    #[test]
+    fn track_door_plans_and_display_share_tracks_on_a_rotated_wall() {
+        use super::super::wall::TrackDoorStyle::*;
+        let mut plans = vec![];
+        for style in [
+            SlideStart,
+            SlideEnd,
+            BiParting,
+            Bypass,
+            RollerInside,
+            RollerOutside,
+            Sectional,
+        ] {
+            let opening = ResolvedOpening {
+                id: EntityId::new(),
+                kind: OpeningKind::TrackDoor { style },
+                segment: 0,
+                offset_mm: 3000.,
+                width_mm: 2500.,
+                height_mm: 2100.,
+                sill_mm: 0.,
+            };
+            let mut w = wall(&[[200., 0.], [200., 9000.]], vec![opening]);
+            w.justification = Justification::Left;
+            let plan = w.plan().unwrap();
+            let cut = w.plan_symbols_at(&plan, Some(1000.));
+            assert!(cut.arcs.is_empty());
+            assert!(!plans.contains(&cut), "indistinct symbol for {style:?}");
+            let elements = w.opening_elements(&plan);
+            let pieces = &elements[0].pieces;
+            assert!(pieces.iter().any(|p| p.role == OpeningPieceRole::Motion));
+            for p in pieces {
+                let (lo, hi) = bounds(p);
+                assert!(
+                    (0..3).all(|axis| lo[axis] < hi[axis]),
+                    "degenerate {style:?} {p:?}"
+                );
+            }
+            // Each dashed overhead footprint is an actual rail or housing.
+            for [start, end] in &cut.overhead {
+                assert!(pieces.iter().any(|piece| {
+                    let has = |p| piece.corners.iter().any(|[x, y, _]| close([*x, *y], p));
+                    piece.role == OpeningPieceRole::Frame && has(*start) && has(*end)
+                }));
+            }
+            let leaves: Vec<_> = pieces
+                .iter()
+                .filter(|p| p.role == OpeningPieceRole::Leaf)
+                .map(bounds)
+                .collect();
+            let glazing = pieces.iter().any(|p| p.role == OpeningPieceRole::Glazing);
+            assert_eq!(glazing, style == Sectional);
+            match style {
+                SlideStart | SlideEnd => assert_eq!(leaves.len(), 1),
+                BiParting => assert_eq!(leaves[0].1[1], leaves[1].0[1]),
+                Bypass => {
+                    assert!(leaves[0].1[1] > leaves[1].0[1]);
+                    assert!(leaves[0].1[0] < leaves[1].0[0]);
+                }
+                RollerInside | RollerOutside => {
+                    assert!(leaves.len() > 20);
+                    let wall_face = if style == RollerInside {
+                        plan.left_mm
+                    } else {
+                        plan.right_mm
+                    };
+                    assert!(leaves.iter().all(|(lo, hi)| if style == RollerInside {
+                        hi[0] < 200. - wall_face
+                    } else {
+                        lo[0] > 200. - wall_face
+                    }));
+                }
+                Sectional => {
+                    assert_eq!(cut.overhead.len(), 8);
+                    let reach = cut
+                        .overhead
+                        .iter()
+                        .flatten()
+                        .map(|p| 200. - p[0] - plan.left_mm)
+                        .fold(0., f64::max);
+                    assert_eq!(reach, 2100.);
+                }
+            }
+            plans.push(cut);
+            let above = w.plan_symbols_at(&plan, Some(2200.));
+            assert!(above.lines.is_empty());
+            assert_eq!(above.overhead.len(), 4);
+        }
+    }
+
+    #[test]
+    fn track_door_picker_travel_and_invalid_drafts() {
+        use super::super::wall::TrackDoorStyle::*;
+        for (style, expected) in [
+            (SlideStart, vec![-1.]),
+            (SlideEnd, vec![1.]),
+            (BiParting, vec![-1., 1.]),
+            (Bypass, vec![1., -1.]),
+        ] {
+            let plan = track_door_plan_symbols(style, 1800., 200.);
+            let directions: Vec<_> = plan.lines[8..]
+                .as_chunks::<7>()
+                .0
+                .iter()
+                .map(|leaf| (leaf[4][1][0] - leaf[4][0][0]).signum())
+                .collect();
+            assert_eq!(directions, expected);
+        }
+        for invalid in [0., -1., f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                track_door_plan_symbols(Bypass, invalid, 100.),
+                PlanSymbols::default()
+            );
+            assert_eq!(
+                track_door_plan_symbols(Sectional, 900., invalid),
+                PlanSymbols::default()
+            );
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@ use super::{
     FormStamp, PreviewState, TerminationViewport,
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
+    opening::door,
     outline::{OutlineEditor, OutlineKey, OutlineKind, WallSnapTargets, plan_targets},
 };
 use crate::{controls, egui};
@@ -70,6 +71,7 @@ struct OpeningRow {
     existing: Option<EntityId>,
     door_orientation: Option<model::DoorOrientation>,
     window: bool,
+    track: Option<model::TrackDoorStyle>,
     hinge: Hinge,
     swing: Swing,
     /// One-based segment number shown to the user.
@@ -93,6 +95,7 @@ impl OpeningRow {
             existing: None,
             door_orientation: None,
             window,
+            track: None,
             hinge: Hinge::Start,
             swing: Swing::Left,
             segment: 1,
@@ -372,6 +375,7 @@ impl WallPanel {
             row.id = o.id;
             row.existing = Some(o.opening_type);
             row.door_orientation = o.door_orientation;
+            row.track = door::track_style(&t.kind);
             row.segment = o.segment + 1;
             row.offset = DimensionField::from_dimension(&o.offset, "mm")?;
             row.sized = o.width.is_some() || o.height.is_some() || o.sill.is_some();
@@ -733,23 +737,26 @@ impl WallPanel {
             let opening_type = match row.existing {
                 Some(id) => id,
                 None => {
+                    let width = row.width.resolve(document)?;
                     new_types.push(NewType {
                         id: row.new_type,
-                        name: format!(
-                            "{} {}",
-                            if row.window { "Window" } else { "Door" },
-                            literal(&row.width.resolve(document)?)
-                        ),
+                        name: if row.window {
+                            format!("Window {}", literal(&width))
+                        } else {
+                            door::type_name(row.track, &literal(&width))
+                        },
                         kind: NewTypeKind::Opening(OpeningTypeDefinition {
                             kind: if row.window {
                                 OpeningKind::Window
+                            } else if let Some(style) = row.track {
+                                OpeningKind::TrackDoor { style }
                             } else {
                                 OpeningKind::Door {
                                     hinge: row.hinge,
                                     swing: row.swing,
                                 }
                             },
-                            width: row.width.resolve(document)?,
+                            width,
                             height: row.height.resolve(document)?,
                             sill: row.sill.resolve(document)?,
                         }),
@@ -1337,6 +1344,7 @@ impl WallPanel {
                             .and_then(|id| model::read_opening_type(document, id).ok())
                         {
                             row.window = ty.kind.is_window();
+                            row.track = door::track_style(&ty.kind);
                         }
                     }
                     if ui
@@ -1356,6 +1364,9 @@ impl WallPanel {
                             .changed();
                     });
                     if !row.window {
+                        changed |= door::picker(ui, &mut row.track);
+                    }
+                    if !row.window && row.track.is_none() {
                         ui.horizontal(|ui| {
                             changed |= ui
                                 .radio_value(
