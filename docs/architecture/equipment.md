@@ -1,9 +1,19 @@
 <!-- Kind: reference; Audience: native architecture and drawing maintainers; Purpose: define equipment source, host and drawing contracts; Non-goals: installation certification, circuits, routing or manufacturer catalog certification. -->
 # Apartment equipment
 
-Equipment is reached through the Water, Electrical, Heating and Furniture categories in [Model → Architecture](architecture-navigation.md) and uses the existing pinned symbol and included Library infrastructure. The catalog contains 22 owned generic families in Electrical and Lighting, Heating, Sanitary and Appliances. Width, depth and height are editable planning dimensions. Power outlets identify Type F; lamp holders identify an E27 planning envelope and remain distinct from luminaires. A cooktop is a separate family from a full cooker with oven. Junction boxes have a distinct enclosure, cover and JB plan mark; they are not socket aliases. Built-in and standalone options follow the selected type's declared support.
+Equipment is reached through the Water, Electrical, Heating, Furniture and Lifts categories in [Model → Architecture](architecture-navigation.md) and uses the existing pinned symbol and included Library infrastructure. The catalog contains 31 owned generic families in Electrical and Lighting, Heating, Sanitary, Appliances, Furniture and Lifts. Width, depth and height are editable planning dimensions. Power outlets identify Type F; lamp holders identify an E27 planning envelope and remain distinct from luminaires. A cooktop is a separate family from a full cooker with oven. Junction boxes have a distinct enclosure, cover and JB plan mark; they are not socket aliases. Built-in and standalone options follow the selected type's declared support.
 
 These definitions contain original simple native geometry and original monochrome symbols. They claim no manufacturer dimensions, connector fit, IEC/DIN symbol compliance, electrical approval or plumbing connections. VDE's [consumer guidance](https://www.vde.com/topics-en/consumer-protection/power-supply-and-security-when-traveling) supplies the Type F/Schuko terminology; no source artwork was copied. Switzerland and other connector conventions are not silently represented as Type F.
+
+## Furnishing a floor
+
+Select a level and open **Model → Architecture**. Choose a family, set the dimensions in the inspector and place it on the floor.
+
+- **Lifts** offers a hydraulic cab or a cab with a right-hand counterweight bay. Choose **Front only** or **Front and rear** for opposite entrances. Width includes the bay. At the default 1950 mm width, the bay occupies 350 mm. Resizing scales both together. The open top shows the cab and the side mechanism. This planning object leaves floor openings, travel and installation design to the project author.
+- **Furniture** includes a white bed with 900 and 1800 mm width shortcuts, dining sets for two, four or six, and a desk with a computer and chair. Dimensions cover the entire set, including the chairs.
+- **Water** includes the shower, bathtub and kitchen sink.
+
+Choose the drive, entrances or seat count before Apply. A placed object keeps its family so you can edit its dimensions without changing its Library reference. Place another family to change configuration.
 
 ## Canonical source
 

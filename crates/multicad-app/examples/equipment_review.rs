@@ -60,7 +60,7 @@ pub fn build() -> Result<Apartment, Error> {
                 body: EntityId::new(),
             },
             wall_type: wall_type.id,
-            path: [[0., 0.], [12000., 0.], [12000., 8000.], [0., 8000.]]
+            path: [[0., 0.], [16500., 0.], [16500., 8000.], [0., 8000.]]
                 .map(|p| p.map(length))
                 .to_vec(),
             closed: true,
@@ -139,19 +139,28 @@ pub fn build() -> Result<Apartment, Error> {
             Kind::JunctionBox => ([0., 0.], 8000.),
             Kind::WallLuminaire => ([0., 0.], 7000.),
             Kind::Radiator => ([0., 0.], 10000.),
-            Kind::CeilingLuminaire => ([3000., 2000.], 0.),
-            Kind::LampHolderE27 => ([8000., 2000.], 0.),
-            Kind::KitchenSink => ([9500., 6500.], 0.),
+            Kind::CeilingLuminaire => ([7900., 3170.], 0.),
+            Kind::LampHolderE27 => ([12900., 3240.], 0.),
+            Kind::KitchenSink => ([11600., 6500.], 0.),
             Kind::Washbasin => ([1000., 6500.], 0.),
             Kind::Toilet => ([2200., 6500.], 0.),
             Kind::Bathtub => ([3800., 6500.], 0.),
             Kind::Shower => ([5300., 5600.], 0.),
-            Kind::CookerOven => ([7000., 6500.], 0.),
-            Kind::Cooktop => ([8200., 6500.], 0.),
+            Kind::CookerOven => ([7400., 6500.], 0.),
+            Kind::Cooktop => ([9400., 6500.], 0.),
             Kind::WashingMachine => ([1000., 4500.], 0.),
             Kind::Dryer => ([2300., 4500.], 0.),
             Kind::Refrigerator => ([3600., 4500.], 0.),
             Kind::Dishwasher => ([4800., 4500.], 0.),
+            Kind::Bed => ([14800., 1850.], 0.),
+            Kind::DiningTableTwo => ([8100., 4350.], 0.),
+            Kind::DiningTableFour => ([10900., 4350.], 0.),
+            Kind::DiningTableSix => ([6350., 1850.], 0.),
+            Kind::ComputerDesk => ([14400., 4300.], 0.),
+            Kind::LiftHydraulic => ([1200., 1850.], 0.),
+            Kind::LiftHydraulicThrough => ([3550., 1850.], 0.),
+            Kind::LiftCounterweight => ([9450., 1850.], 0.),
+            Kind::LiftCounterweightThrough => ([12300., 1850.], 0.),
         };
         let host = match preset.mount {
             MountClass::WallCenter | MountClass::WallBottom => HostPlacement::Wall {
@@ -209,6 +218,15 @@ pub fn build() -> Result<Apartment, Error> {
                 Kind::Dryer => "DR",
                 Kind::Refrigerator => "FR",
                 Kind::Dishwasher => "DW",
+                Kind::Bed => "BED",
+                Kind::DiningTableTwo => "T2",
+                Kind::DiningTableFour => "T4",
+                Kind::DiningTableSix => "T6",
+                Kind::ComputerDesk => "PC",
+                Kind::LiftHydraulic => "H1",
+                Kind::LiftHydraulicThrough => "H2",
+                Kind::LiftCounterweight => "CW1",
+                Kind::LiftCounterweightThrough => "CW2",
             }
             .into(),
         );
@@ -248,7 +266,7 @@ pub fn build() -> Result<Apartment, Error> {
                 entities: sources.clone(),
             },
             frame: ReferenceFrame {
-                origin_mm: [6000., 4000., 1200.],
+                origin_mm: [8250., 4000., 1200.],
                 u: [1., 0., 0.],
                 v: [0., 1., 0.],
             },

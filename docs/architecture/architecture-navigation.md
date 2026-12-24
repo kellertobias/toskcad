@@ -5,7 +5,7 @@ Create group offers Wall, Door, Window, Cutout, Levels and Stairs. Cutout retain
 the existing wall/slab cutter; there is no separate Shaft tile. Stairs opens the
 existing stair form directly and requires an explicit level before validation.
 
-Entering Water, Electrical, Heating, Furniture or Landscaping moves the actual
+Entering Water, Electrical, Heating, Furniture, Lifts or Landscaping moves the actual
 parent controls into a 24-point compact cue. A single full tool row below it
 starts with Back. Close in the compact cue also returns to the parent. This
 preserves the chosen parent-row treatment; it does not replace the parent with
@@ -16,7 +16,8 @@ only a breadcrumb or add a permanent second full tool row.
 | Water | Sanitary fixtures; washing machine and dishwasher as appliances; shared Library |
 | Electrical | Switch, Socket and Junction box first, then other outlets under Connections; luminaires and lamp holder under Lighting |
 | Heating | Radiator and shared Library |
-| Furniture | Cabinet, Panel, all appliance families and shared Library |
+| Furniture | Bed, dining sets, computer desk, Cabinet, Panel, appliances and shared Library |
+| Lifts | Hydraulic or side counterweight, front doors or front and rear doors |
 | Landscaping | Planting, Fence and shared Library |
 
 The shared [catalog](../../crates/multicad-core/src/equipment/catalog.rs) remains

@@ -626,6 +626,8 @@ of a physical Part.
 
 `equipment_profiles`, `inspect_equipment` and `set_equipment` share the native equipment source API. Creation requires an explicit named floor identity and floor/wall/ceiling placement intent. Lengths carry units. Edits retain omitted fields and the original pinned family; a supplied replacement host repairs unresolved host intent. Inspection reports source and host errors separately. Service and door access boxes remain separate from physical geometry, and display visibility does not disable explicit clearance checks. Native preflight, cancellation and stale-revision guards apply before a single attributable commit. [Equipment source and drawing policy](equipment.md) defines mounting datums and output behavior. The generated tools list owns the exact schemas.
 
+For a floor-mounted lift, use `lift_hydraulic` or `lift_counterweight`. Append `_through` for front and rear doors. The first entry in `size` is the overall width including any counterweight bay. Furniture selectors are `bed`, `computer_desk`, `dining_table_two`, `dining_table_four` and `dining_table_six`. Use `equipment_profiles` for default dimensions and pass the placement record to `set_equipment` to resize it later.
+
 ## Planting control
 
 `set_plant` and `inspect_plant` share the Architecture planting transactions.
