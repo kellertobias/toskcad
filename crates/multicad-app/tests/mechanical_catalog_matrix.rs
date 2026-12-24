@@ -662,7 +662,7 @@ fn checked_projects_reproduce_all_148_curated_default_recipes() {
         );
     }
     assert!(rows.is_empty());
-    assert_eq!(unrelated, 34);
+    assert_eq!(unrelated, 3 + multicad_core::equipment::Kind::ALL.len());
     // The package includes retained project archives as requirements. Only
     // active entries participate in the card and curated recipe checks above.
     file_names.extend(
