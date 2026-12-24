@@ -277,3 +277,45 @@ fn mcp_builds_levels_stairs_and_envelopes_and_reports_clearances() {
         1000. * 200. * 1800.,
     );
 }
+
+#[test]
+fn stairs_follow_a_rotated_through_lift_and_require_its_record() {
+    let h = Headless::with_geometry_backend(
+        Workspace::new(Document::new("Lift stair").unwrap()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name: &str, args: Value| dispatch(&h, &call(), name, args);
+    let level = |n: i32, z: f64, name: &str| {
+        run("set_level",json!({"expected_revision":n,"name":name,"elevation":mm(z),"height":mm(3000.),"slab_thickness":mm(200.)})).unwrap()["level"].clone()
+    };
+    let ground = level(0, 0., "Lobby");
+    let top = level(1, 3000., "Upper");
+    let lift=run("set_equipment",json!({"expected_revision":2,"name":"East lift","floor":ground,"end_level":top,"family":"lift_counterweight_through","host":{"kind":"floor","xy":[mm(1000.),mm(2100.)],"height":mm(0.),"rotation_deg":90.}})).unwrap();
+    let mut args = json!({"expected_revision":3,"name":"Lift stair","level":ground,"to_level":top,"form":"around_lift_left","width":mm(950.),"going":mm(280.),"risers":17});
+    assert!(run("set_stair", args.clone()).is_err());
+    args["lift"] = ground.clone();
+    assert!(run("set_stair", args.clone()).is_err());
+    args["lift"] = lift["record"].clone();
+    let placed = run("set_stair", args.clone()).unwrap();
+    assert_eq!(placed["revision"], 4);
+    assert_eq!(placed["solid_count"], 1);
+    assert!(
+        placed["geometric_check"]["notes"]
+            .to_string()
+            .contains("Rear clearance 1000 mm")
+    );
+    args["expected_revision"] = json!(4);
+    args["stair"] = placed["stair"].clone();
+    args["form"] = json!("around_lift_right");
+    args["lift"] = lift["instance"].clone();
+    let edited = run("set_stair", args).unwrap();
+    assert_eq!(edited["revision"], 5);
+    assert_eq!(edited["stair"], placed["stair"]);
+    assert_eq!(edited["part"], placed["part"]);
+    near(
+        placed["volume_mm3"].as_f64().unwrap(),
+        edited["volume_mm3"].as_f64().unwrap(),
+    );
+}

@@ -25,6 +25,7 @@ clearance checks and plan graphics).
   - straight;
   - quarter turn, left or right, with a square landing at the turn;
   - half turn, left or right, with a landing spanning both flights.
+  - **Around lift** follows a selected lift. The two flights run on opposite sides and meet at a rear landing. Choose the turning direction and destination for each storey. Changing the lift's footprint, position or rotation also changes the stair. The first riser aligns with the front of the lift. The layout leaves 50 mm beside the lift and at least 50 mm behind a closed back. For rear doors the landing starts at least one stair width or 1000 mm behind the lift, whichever is greater. These are geometric defaults. Check access and headroom for the project. The automatic stairwell cuts the stair footprint only. Provide the shaft opening separately.
 - **Service envelope.** An `architecture.envelope` extension entity. It names
   a placed Part or Instance and holds front, back, left, right and top
   clearances plus a label. Front is the target's local −Y side and left its
@@ -111,7 +112,7 @@ the clearances. It moves and rotates with the target's placement.
   - Applied slabs and stairs reopen from the model tree as feature edits
     that keep their Part.
   - The stair form shows its geometric check live.
-  - **Stair placement.** A new Stairs tool starts **Place in view**: click the
+  - **Stair placement.** For **Around lift**, select the named lift in the inspector. The lift supplies the position and direction. For free placement a new Stairs tool starts **Place in view**: click the
     first riser on the base-level plane, then click the walking direction.
     Placement optionally snaps to 10 mm. Clicking the first point twice does
     not finish the direction. Plan cues use the canonical stair resolver's

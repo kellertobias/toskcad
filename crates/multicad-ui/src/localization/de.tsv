@@ -6197,3 +6197,15 @@ Shaft access	Schachtzugang
 Wall doors	Wandtüren
 Floor hatches	Bodenklappen
 Use the ladder to reach each selected floor hatch.	Über die Leiter sind alle ausgewählten Bodenklappen erreichbar.
+Snap to lifts, shafts and stairs	An Aufzügen, Schächten und Treppen einrasten
+Align parallel faces without blocking doors. A highlighted edge shows the contact. Hold Shift to place freely.	Parallele Flächen ausrichten, ohne Türen zu blockieren. Die Kontaktkante wird hervorgehoben. Zum freien Platzieren die Umschalttaste halten.
+Stair side	Treppenseite
+Lift face	Aufzugsfläche
+Shaft face	Schachtfläche
+Around lift	Um Aufzug
+Lift	Aufzug
+Turn left	Linksläufig
+Turn right	Rechtsläufig
+Add a lift in Architecture before linking a stair.	Zuerst in Architektur einen Aufzug platzieren, dann die Treppe damit verknüpfen.
+Choose an existing lift.	Einen vorhandenen Aufzug wählen.
+The flights follow the sides of the lift. The landing runs behind it.	Die Treppenläufe verlaufen seitlich am Aufzug, das Podest dahinter.

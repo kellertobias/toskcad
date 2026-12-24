@@ -70,3 +70,25 @@ pub fn resolve(
         attachment,
     }))
 }
+
+/// Stair links store the symbol record ID so changing the occurrence's size
+/// or placement updates the stair without breaking its association.
+pub fn lifts(document: &Document) -> Vec<(EntityId, String)> {
+    let mut list = Vec::new();
+    for entity in document.entities() {
+        let EntityData::Extension { definition, .. } = &entity.data else {
+            continue;
+        };
+        if definition.type_id == symbols::INSTANCE_TYPE
+            && let Ok(symbol) = symbols::read_instance(document, entity.id)
+            && let Ok(source) = symbols::read_definition(document, symbol.definition)
+            && let Ok(Some(template)) = template_for(&source.template, source.root)
+            && template.kind.is_lift()
+            && let Some(instance) = document.get(symbol.instance)
+        {
+            list.push((entity.id, instance.name.clone()));
+        }
+    }
+    list.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+    list
+}

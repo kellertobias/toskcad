@@ -111,6 +111,9 @@ pub struct Preset {
     pub door_front_mm: f64,
 }
 impl Kind {
+    pub fn is_lift(self) -> bool {
+        self.preset().category == Category::Lifts && self != Self::ServiceShaft
+    }
     pub fn search_terms(self) -> &'static str {
         match self {
             Self::PowerOutletTypeF

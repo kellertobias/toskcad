@@ -307,3 +307,118 @@ fn slab_thickness_override_is_collapsed_retained_and_revealed_by_validation() {
     assert_eq!(p.link.invalid, Some(visual::SLAB_THICKNESS));
     assert!(painted.has("Thickness"), "validation reveals the field");
 }
+
+fn click_stair_control(
+    ctx: &egui::Context,
+    panel: &mut ArchitecturePanel,
+    document: &Document,
+    width: f32,
+    label: &str,
+) {
+    let mut draw = show(panel, document);
+    let at = harness::settle(ctx, width, &mut draw)
+        .find(label)
+        .unwrap_or_else(|| panic!("missing {label}"));
+    harness::frame(ctx, width, harness::click(at.center()), &mut draw);
+}
+
+#[test]
+fn around_lift_requires_a_lift_and_releases_manual_placement() {
+    let session = leveled();
+    let document = session.document();
+    for width in WIDTHS {
+        let ctx = egui::Context::default();
+        let mut p = ArchitecturePanel::stairs(document, "Stair".into()).unwrap();
+        p.stair_start_pick = Some([200., 400.]);
+        p.stair_corner_picked = true;
+        click_stair_control(&ctx, &mut p, document, width, "Around lift");
+        let painted = harness::settle(&ctx, width, &mut show(&mut p, document));
+        assert!(painted.has_prefix("Add a lift in Architecture"));
+        assert!(!painted.has("Place in view"));
+        assert!(!p.stair_placing && !p.stair_corner_picked && p.stair_start_pick.is_none());
+        assert!(p.request(document, true).is_err());
+        click_stair_control(&ctx, &mut p, document, width, "Straight");
+        assert!(p.stair_placing);
+        assert_eq!(p.form, StairForm::Straight);
+    }
+}
+
+#[test]
+fn around_lift_selects_a_named_car_and_reopens_the_linked_stair() {
+    use multicad_core::equipment::{self, Kind};
+    let mut session = leveled();
+    let actor = Actor::local(Channel::Ui);
+    let ground = model::levels(session.document()).next().unwrap().id;
+    let [east, west] = [("East lift", 500.), ("West lift", 8500.)].map(|(name, x)| {
+        let kind = Kind::LiftHydraulic;
+        let request = equipment::EquipmentPlaceRequest::new(
+            &session,
+            equipment::generic_definition(kind).unwrap(),
+            name.into(),
+            kind.preset().size_mm,
+            ground,
+            equipment::HostPlacement::Floor {
+                xy: [length(x), length(750.)],
+                height: length(0.),
+                rotation: model::angle(90.),
+            },
+        )
+        .unwrap();
+        session
+            .commit(
+                equipment::prepare_place(&session, session.revision(), actor.clone(), &request)
+                    .unwrap(),
+            )
+            .unwrap();
+        request.placement.record
+    });
+    let document = session.document();
+    let ctx = egui::Context::default();
+    let mut p = ArchitecturePanel::stairs(document, "Lift stair".into()).unwrap();
+    click_stair_control(&ctx, &mut p, document, 360., "Around lift");
+    assert_eq!(
+        p.form,
+        StairForm::AroundLift {
+            turn: Turn::Left,
+            lift: east
+        }
+    );
+    let left = visual::stair(p.form, &p.stair_values(document));
+    assert!(
+        !left
+            .keys()
+            .iter()
+            .any(|key| visual::STAIR_POSITION.contains(key))
+    );
+    click_stair_control(&ctx, &mut p, document, 360., "East lift");
+    click_stair_control(&ctx, &mut p, document, 360., "West lift");
+    click_stair_control(&ctx, &mut p, document, 360., "Turn right");
+    assert_eq!(
+        p.form,
+        StairForm::AroundLift {
+            turn: Turn::Right,
+            lift: west
+        }
+    );
+    let values = p.stair_values(document);
+    assert_eq!(
+        values.lift_plan.unwrap().width,
+        Kind::LiftHydraulic.preset().size_mm[0]
+    );
+    assert_ne!(left, visual::stair(p.form, &values));
+    let prepared = p
+        .request(document, true)
+        .unwrap()
+        .prepare(&session, actor)
+        .unwrap();
+    let feature = prepared.outputs[0].feature;
+    session.commit(prepared.prepared).unwrap();
+    let document = session.document();
+    let mut edit = ArchitecturePanel::existing(document, feature, "Lift stair".into()).unwrap();
+    let painted = harness::settle(&ctx, 360., &mut show(&mut edit, document));
+    assert_eq!(edit.form, p.form);
+    assert!(painted.has("West lift"));
+    assert!(!painted.has_prefix("Position ·") && !painted.has("Place in view"));
+    assert!(!edit.stair_placing);
+    assert!(edit.request(document, true).is_ok());
+}

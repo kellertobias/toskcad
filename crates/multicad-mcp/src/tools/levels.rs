@@ -83,6 +83,8 @@ pub enum StairFormArg {
     QuarterRight,
     HalfLeft,
     HalfRight,
+    AroundLiftLeft,
+    AroundLiftRight,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -104,8 +106,10 @@ pub struct StairArgs {
     /// the area it occupies. Supply either to_level or to_pedestal.
     pub to_pedestal: Option<String>,
     pub form: StairFormArg,
-    /// Centerline start of the first riser, world X/Y mm.
-    pub start_mm: [f64; 2],
+    /// Equipment record or instance returned by set_equipment, required for around_lift_left or around_lift_right.
+    pub lift: Option<String>,
+    /// Centerline start in world X/Y mm. Omit for a lift-linked stair.
+    pub start_mm: Option<[f64; 2]>,
     /// Walking direction of the first flight in degrees from +X.
     #[serde(default)]
     pub direction_deg: f64,
@@ -299,6 +303,46 @@ pub(super) fn set_stair(host: &dyn Host, call: &Request, args: StairArgs) -> Too
     let body = previous
         .as_ref()
         .map_or_else(EntityId::new, |stair| stair.output.body);
+    let linked = matches!(
+        args.form,
+        StairFormArg::AroundLiftLeft | StairFormArg::AroundLiftRight
+    );
+    let lift = if let Some(raw) = &args.lift {
+        let target = id(raw)?;
+        // The inspector stores record IDs. Normalize instance picks so an
+        // edited stair always reopens with the same lift selected.
+        let record = multicad_core::equipment::lifts(&document)
+            .into_iter()
+            .find(|(record, _)| {
+                *record == target
+                    || multicad_core::symbols::read_instance(&document, *record)
+                        .is_ok_and(|s| s.instance == target)
+            })
+            .ok_or_else(|| ToolError::invalid("Choose a placed lift"))?
+            .0;
+        Some(record)
+    } else {
+        None
+    };
+    if linked != lift.is_some() {
+        return Err(ToolError::invalid(
+            "Supply a lift record only for an around-lift stair",
+        ));
+    }
+    let start = match (linked, args.start_mm) {
+        (true, None) if args.direction_deg == 0. => [0., 0.],
+        (true, _) => {
+            return Err(ToolError::invalid(
+                "The lift sets stair position and direction. Omit start_mm and direction_deg.",
+            ));
+        }
+        (false, Some(xy)) => xy,
+        _ => {
+            return Err(ToolError::invalid(
+                "Supply the start of the first riser in start_mm",
+            ));
+        }
+    };
     let stair = StairDefinition {
         output: BodyOutput { body },
         level: id(&args.level)?,
@@ -317,8 +361,16 @@ pub(super) fn set_stair(host: &dyn Host, call: &Request, args: StairArgs) -> Too
             StairFormArg::QuarterRight => StairForm::QuarterTurn { turn: Turn::Right },
             StairFormArg::HalfLeft => StairForm::HalfTurn { turn: Turn::Left },
             StairFormArg::HalfRight => StairForm::HalfTurn { turn: Turn::Right },
+            StairFormArg::AroundLiftLeft | StairFormArg::AroundLiftRight => StairForm::AroundLift {
+                lift: lift.expect("verified lift record"),
+                turn: if matches!(args.form, StairFormArg::AroundLiftLeft) {
+                    Turn::Left
+                } else {
+                    Turn::Right
+                },
+            },
         },
-        start: [length(args.start_mm[0]), length(args.start_mm[1])],
+        start: start.map(length),
         direction_deg: args.direction_deg,
         width: q(&args.width)?,
         risers: args.risers,

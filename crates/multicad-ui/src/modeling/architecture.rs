@@ -725,7 +725,7 @@ impl ArchitecturePanel {
         let keep = if self.stair_base_draft() {
             self.level = model::levels(document).next().map(|level| level.id);
             self.stair_base_mode = StairBaseMode::Created;
-            self.stair_placing = true;
+            self.stair_placing = !self.around_lift();
             self.level.is_some()
         } else {
             self.kind == ArchitectureKind::Equipment && self.equipment.repeat_after_apply(document)
@@ -1044,7 +1044,20 @@ impl ArchitecturePanel {
         }
         changed
     }
+    fn around_lift(&self) -> bool {
+        matches!(self.form, StairForm::AroundLift { .. })
+    }
     fn stair(&self, document: &Document) -> Result<StairDefinition, String> {
+        if let StairForm::AroundLift { lift, .. } = self.form
+            && document.get(lift).is_none()
+        {
+            return Err(if multicad_core::equipment::lifts(document).is_empty() {
+                "Add a lift in Architecture before linking a stair."
+            } else {
+                "Choose an existing lift."
+            }
+            .into());
+        }
         Ok(StairDefinition {
             output: BodyOutput { body: self.body },
             level: self.level.ok_or("Choose the stair's base level")?,

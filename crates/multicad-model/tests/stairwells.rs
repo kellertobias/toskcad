@@ -593,3 +593,177 @@ fn circular_pedestal_preserves_an_exact_arc_beside_its_stair_notch() {
         + 500_f64.powi(2) * 0.4_f64.portable_asin();
     close_volume(&after, platform.body, stock - removed_area * 450.);
 }
+
+#[test]
+fn stairwell_around_a_lift_preserves_the_center_and_tracks_lift_edits() {
+    use multicad_core::equipment::{self, HostPlacement, Kind};
+    use multicad_kernel::{GeometryPolicy, PlaneFrame, Solid, rust_kernel::Rational};
+
+    let mut session = Session::new(Document::new("Stairs around lift").unwrap()).unwrap();
+    let ground = level(&mut session, "Ground", 0.);
+    let upper = level(&mut session, "Upper", 3300.);
+    let floor = slab_at(&mut session, upper, [0., 0.], SlabKind::Slab, vec![]);
+    let placement = |x| HostPlacement::Floor {
+        xy: [length(x), length(2500.)],
+        height: length(0.),
+        rotation: model::angle(0.),
+    };
+    let kind = Kind::LiftHydraulic;
+    let request = equipment::EquipmentPlaceRequest::new(
+        &session,
+        equipment::generic_definition(kind).unwrap(),
+        "Lift".into(),
+        kind.preset().size_mm,
+        ground,
+        placement(4000.),
+    )
+    .unwrap();
+    session
+        .commit(equipment::prepare_place(&session, session.revision(), actor(), &request).unwrap())
+        .unwrap();
+    let source = StairDefinition {
+        form: StairForm::AroundLift {
+            turn: Turn::Left,
+            lift: request.placement.record,
+        },
+        going: length(300.),
+        slab_thickness: Some(length(180.)),
+        ..stair_source(ground, upper)
+    };
+    let stair = place_stair(&mut session, &source);
+    let compiler = Compiler::default();
+    let mut cache = EvaluationCache::default();
+    let mut check = |session: &Session, x: f64, size: [i32; 2]| {
+        let [lift_width, lift_depth] = size.map(f64::from);
+        let doc = session.document();
+        let geometry = compiler
+            .compile_cached(&mut cache, doc, session.revision(), None)
+            .unwrap();
+        let resolved = model::resolve_stair(doc, session.parameters(), &source).unwrap();
+        let [first, landing, last] = resolved.pieces.as_slice() else {
+            panic!("expected two flights and a connecting landing")
+        };
+        assert_eq!([first.width_mm, last.width_mm], [900., 900.]);
+        assert!((first.origin[1] - (2500. - lift_depth / 2.)).abs() < 1e-6);
+        let gap = lift_width + 100.;
+        assert!((landing.width_mm - 900. - gap).abs() < 1e-6);
+        // Seven goings before the turn, eight on the return, extended
+        // when needed to clear the lift. The rear spans both flights.
+        let outgoing = (7. * 300_f64).max(lift_depth + 50.);
+        let returning = (8. * 300_f64).max(outgoing);
+        let opening = (outgoing + returning + 2. * 900. + gap) * 900.;
+        let expected = (8000. * 5000. - opening) * 200.;
+        close_volume(&geometry, floor.body, expected);
+
+        // The entire cab footprint must remain intact in the upper slab.
+        let probe = Solid::rust_box(
+            EntityId::new().uuid_bits(),
+            [size[0], size[1], 100].map(|n| Rational::new(i64::from(n), 1).unwrap()),
+            PlaneFrame {
+                origin: [x - lift_width / 2., 2500. - lift_depth / 2., 3150.],
+                ..Default::default()
+            },
+            GeometryPolicy::default(),
+        )
+        .unwrap();
+        let kept = geometry
+            .solid(floor.body)
+            .unwrap()
+            .rust_planar_intersection_volume(&probe, GeometryPolicy::default())
+            .unwrap();
+        assert!((kept - lift_width * lift_depth * 100.).abs() < 0.01);
+        let flights = geometry.solid(stair.body).unwrap();
+        assert_eq!(flights.solid_count().unwrap(), 1);
+        let bounds = flights.bounds().unwrap();
+        let half_span = gap / 2. + 900.;
+        assert!((bounds.min[0] - x + half_span).abs() < 1e-5);
+        assert!((bounds.max[0] - x - half_span).abs() < 1e-5);
+        assert!((bounds.max[2] - 3300.).abs() < 1e-5);
+        check_lift_stair_elevation(session, &geometry, stair.body, x, half_span);
+
+        let scoped = compiler
+            .compile_sources_with_backend(
+                doc,
+                session.revision(),
+                &[floor.body],
+                GeometryBackend::Rust,
+                None,
+            )
+            .unwrap();
+        close_volume(&scoped, floor.body, expected);
+    };
+    check(&session, 4000., [1600, 1800]);
+
+    let mut attachment = request.attachment;
+    attachment.placement = placement(4700.);
+    let edit = equipment::EquipmentEditRequest {
+        record: request.placement.record,
+        name: "Wider, deeper lift".into(),
+        size_mm: [2100., 2600., 2400.],
+        attachment,
+        settings: request.settings,
+        envelopes: request.envelopes,
+    };
+    session
+        .commit(equipment::prepare_edit(&session, session.revision(), actor(), &edit).unwrap())
+        .unwrap();
+    check(&session, 4700., [2100, 2600]);
+}
+
+fn check_lift_stair_elevation(
+    session: &Session,
+    model: &Model,
+    body: EntityId,
+    x: f64,
+    half_span: f64,
+) {
+    use multicad_core::{drawings::*, references::ReferenceFrame};
+    let elevation = DrawingView {
+        id: EntityId::new(),
+        name: "Stair elevation".into(),
+        source: ViewSource::Model {
+            entities: vec![body],
+        },
+        frame: ReferenceFrame {
+            origin_mm: [x, 0., 0.],
+            u: [1., 0., 0.],
+            v: [0., 0., 1.],
+        },
+        kind: ViewKind::Projection,
+        position_mm: [100., 100.],
+        scale: Scale {
+            numerator: 1,
+            denominator: 50,
+        },
+        hidden_lines: false,
+        tangent_edges: false,
+        paper_chord_tolerance_mm: 0.01,
+        guide: None,
+        equipment_categories: None,
+    };
+    let ViewEvaluation::Ready { vectors, .. } = model
+        .drawing_view(
+            session.document(),
+            session.revision(),
+            &elevation,
+            &multicad_model::DrawingProviders::default(),
+        )
+        .unwrap()
+    else {
+        panic!("stair elevation must resolve")
+    };
+    let points = vectors.iter().flat_map(|vector| &vector.preview_mm);
+    for edge in [-half_span, half_span] {
+        assert!(points.clone().any(|point| (point[0] - edge).abs() < 1e-5));
+    }
+    assert!(points.clone().any(|point| (point[1] - 3300.).abs() < 1e-5));
+    assert!(
+        vectors.iter().any(|vector| {
+            let VectorCurve::Line { a, b } = vector.curve else {
+                return false;
+            };
+            (a[1] - 1650.).abs() < 1e-5 && (b[1] - 1650.).abs() < 1e-5 && a[0] * b[0] <= 0.
+        }),
+        "landing must bridge the gap at half height"
+    );
+}

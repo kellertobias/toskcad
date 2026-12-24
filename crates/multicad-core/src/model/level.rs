@@ -130,8 +130,17 @@ pub enum Turn {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StairForm {
     Straight,
-    QuarterTurn { turn: Turn },
-    HalfTurn { turn: Turn },
+    QuarterTurn {
+        turn: Turn,
+    },
+    HalfTurn {
+        turn: Turn,
+    },
+    /// Follow the linked lift record, independent of free-placement coordinates.
+    AroundLift {
+        turn: Turn,
+        lift: EntityId,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -371,10 +380,17 @@ impl StairDefinition {
         }
         if matches!(
             self.form,
-            StairForm::QuarterTurn { .. } | StairForm::HalfTurn { .. }
+            StairForm::QuarterTurn { .. }
+                | StairForm::HalfTurn { .. }
+                | StairForm::AroundLift { .. }
         ) && self.risers < 4
         {
             return Err(invalid("A turning stair needs at least 4 risers"));
+        }
+        if let StairForm::AroundLift { lift, .. } = self.form
+            && lift.is_nil()
+        {
+            return Err(invalid("Choose an existing lift"));
         }
         if !self.direction_deg.is_finite() {
             return Err(invalid("Stair direction must be finite"));
@@ -403,6 +419,9 @@ impl StairDefinition {
         links.push(Link::new(self.level, "level"));
         links.extend(self.to_level.map(|l| Link::new(l, "to_level")));
         links.extend(self.to_pedestal.map(|id| Link::new(id, "to_pedestal")));
+        if let StairForm::AroundLift { lift, .. } = self.form {
+            links.push(Link::new(lift, "lift"));
+        }
         links
     }
 }
@@ -988,10 +1007,21 @@ pub struct StairCheck {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedStair {
+    pub lift_plan: Option<LiftStairPlan>,
     pub pieces: Vec<StairPiece>,
     pub check: StairCheck,
     /// The walking line on plan, start to end, for plan arrows.
     pub walking_line: Vec<[f64; 2]>,
+}
+/// Local dimensions shared by the swept stair and its inspector plan, in mm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiftStairPlan {
+    pub width: f64,
+    pub depth: f64,
+    pub gap: f64,
+    pub rear: f64,
+    pub span: f64,
+    pub last_run: f64,
 }
 /// A flight's side profile: `risers` risers lifting from `lift` above the
 /// base, a tread between each, and a top platform `top` deep. The mass runs
@@ -1062,6 +1092,7 @@ pub fn resolve_stair(
     };
     let mut pieces = vec![];
     let mut notes = vec![];
+    let mut lift_plan = None;
     let (walking, run) = match stair.form {
         StairForm::Straight => {
             let n = stair.risers;
@@ -1073,6 +1104,90 @@ pub fn resolve_stair(
             ));
             let end = at(start, d1, n as f64 * going);
             (vec![start, end], n as f64 * going)
+        }
+        StairForm::AroundLift { turn, lift } => {
+            use crate::equipment::{self, Kind};
+            let car = equipment::resolve(document, parameters, lift)?
+                .filter(|item| item.template.kind.is_lift())
+                .ok_or_else(|| invalid("Choose a lift to position the stair"))?;
+            let pose = super::resolve_instance_pose(document, car.instance, parameters)?;
+            if pose.vector([0., 0., 1.])[2] < 1. - 1e-8 {
+                return Err(invalid("A stair needs an upright lift"));
+            }
+            let [w, d, _] = car.size_mm;
+            let through = matches!(
+                car.template.kind,
+                Kind::LiftHydraulicThrough | Kind::LiftCounterweightThrough
+            );
+            // The flights run on opposite sides in lift-local coordinates.
+            // Their shared mid-landing lies beyond the rear entrance.
+            let gap = 50.;
+            let min_rear = if through { width.max(1000.) } else { gap };
+            let inner = w / 2. + gap;
+            let x = if turn == Turn::Left {
+                inner + width / 2.
+            } else {
+                -inner - width / 2.
+            };
+            let n1 = stair.risers / 2;
+            let n2 = stair.risers - n1;
+            let first_run = (n1 - 1) as f64 * going;
+            // Keep the first riser at the lobby edge. A long flight must
+            // extend behind the cab instead of cutting into the lobby above.
+            let span = first_run.max(d + min_rear);
+            let rear = span - d;
+            let back = span - d / 2.;
+            let z = n1 as f64 * riser;
+            let world = |x, y| {
+                let [x, y, _] = pose.point([x, y, 0.]);
+                [x, y]
+            };
+            let [dx, dy, _] = pose.vector([0., 1., 0.]);
+            let (forward, reverse) = ([dx, dy], [-dx, -dy]);
+            let entry = world(x, back - span);
+            let leave = world(-x, back);
+            pieces.push(piece(
+                entry,
+                forward,
+                flight_profile(n1, riser, going, 0., width + span - first_run),
+                "stair.flight.0",
+            ));
+            // The first flight already carries the first landing corner.
+            // Span the well and the return flight with a single adjoining slab.
+            let mut landing = piece(
+                world(-x, back),
+                forward,
+                vec![[0., 0.], [0., z], [width, z], [width, 0.]],
+                "stair.landing",
+            );
+            landing.width_mm = 2. * inner + width;
+            landing.origin = world(if x > 0. { inner } else { inner + width }, back);
+            pieces.push(landing);
+            let last_run = (n2 as f64 * going).max(span);
+            lift_plan = Some(LiftStairPlan {
+                width: w,
+                depth: d,
+                gap,
+                rear,
+                span,
+                last_run,
+            });
+            pieces.push(piece(
+                leave,
+                reverse,
+                flight_profile(n2, riser, going, z, last_run - (n2 - 1) as f64 * going),
+                "stair.flight.1",
+            ));
+            notes.push(format!("Landing behind lift at {z:.0} mm above the base level. Rear clearance {rear:.0} mm."));
+            (
+                vec![
+                    entry,
+                    world(x, back + width / 2.),
+                    world(-x, back + width / 2.),
+                    world(-x, back - last_run),
+                ],
+                span + last_run + width + 2. * x.abs(),
+            )
         }
         StairForm::QuarterTurn { turn } | StairForm::HalfTurn { turn } => {
             let (n1, half) = (
@@ -1148,6 +1263,7 @@ pub fn resolve_stair(
     }
     Ok(ResolvedStair {
         pieces,
+        lift_plan,
         check: StairCheck {
             rise_mm: rise,
             riser_mm: riser,

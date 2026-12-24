@@ -69,16 +69,16 @@ impl ArchitecturePanel {
                 .as_ref()
                 .and_then(|p| diagram::value_of(f, document, p))
         };
-        let riser = self.stair(document).ok().and_then(|stair| {
-            model::resolve_stair(document, evaluated.as_ref()?, &stair)
-                .ok()
-                .map(|r| r.check.riser_mm)
-        });
+        let resolved = self
+            .stair(document)
+            .ok()
+            .and_then(|stair| model::resolve_stair(document, evaluated.as_ref()?, &stair).ok());
         visual::StairValues {
             width: value(&self.width),
             going: value(&self.going),
             risers: self.risers,
-            riser,
+            riser: resolved.as_ref().map(|r| r.check.riser_mm),
+            lift_plan: resolved.and_then(|r| r.lift_plan),
         }
     }
     /// The staged text a callout shows.
@@ -217,6 +217,81 @@ impl ArchitecturePanel {
         );
         changed
     }
+    fn show_stair_form(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        use crate::localization::text;
+        use model::{StairForm, Turn};
+
+        ui.label(text("Form"));
+        let was_linked = self.around_lift();
+        let around = if was_linked {
+            self.form
+        } else {
+            StairForm::AroundLift {
+                turn: Turn::Left,
+                lift: EntityId::nil(),
+            }
+        };
+        let choices: Vec<_> = visual::FORMS
+            .into_iter()
+            .chain([around])
+            .map(|form| Choice {
+                value: form,
+                label: text(visual::form_label(form)),
+                hint: text(if form == around {
+                    "The flights follow the sides of the lift. The landing runs behind it."
+                } else {
+                    "Plan of the flights and landing; risers split evenly between flights"
+                }),
+                art: visual::form_art(form),
+            })
+            .collect();
+        let mut changed = diagram::choice_grid(ui, "stair-form", &mut self.form, &choices, true);
+        if was_linked != self.around_lift() {
+            self.stair_placing = !self.around_lift() && self.feature.is_none();
+            self.stair_start_pick = None;
+            self.stair_corner_picked = false;
+            self.stair_enter = None;
+            self.stair_walls = None;
+        }
+        if let StairForm::AroundLift { lift, turn } = &mut self.form {
+            let lifts = multicad_core::equipment::lifts(document);
+            let Some((first, _)) = lifts.first() else {
+                return changed;
+            };
+            // Only choose a default when switching forms. A missing link in
+            // an edited stair must be repaired explicitly.
+            if !was_linked {
+                *lift = *first;
+            }
+            let caption = ui.label(text("Lift"));
+            let selected = lifts.iter().find(|(id, _)| id == lift).map_or_else(
+                || text("Choose an existing lift."),
+                |(_, name)| name.as_str(),
+            );
+            crate::controls::inspector_combo(ui, "stair-lift")
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    for (id, name) in &lifts {
+                        changed |= ui.selectable_value(lift, *id, name).changed();
+                    }
+                })
+                .response
+                .labelled_by(caption.id);
+            ui.horizontal_wrapped(|ui| {
+                changed |= ui
+                    .selectable_value(turn, Turn::Left, text("Turn left"))
+                    .changed();
+                changed |= ui
+                    .selectable_value(turn, Turn::Right, text("Turn right"))
+                    .changed();
+            });
+            ui.small(text(
+                "The flights follow the sides of the lift. The landing runs behind it.",
+            ));
+        }
+        changed
+    }
+
     pub(super) fn show_stair(
         &mut self,
         ui: &mut egui::Ui,
@@ -342,6 +417,12 @@ impl ArchitecturePanel {
             response.labelled_by(caption.id);
             changed |= edited;
         }
+        changed |= self.show_stair_form(ui, document);
+        if let model::StairForm::AroundLift { lift, .. } = self.form
+            && document.get(lift).is_none()
+        {
+            return changed;
+        }
         let stair = self.stair(document).ok();
         if let Some(parameters) = &evaluated {
             let source = stair.as_ref().and_then(|stair| {
@@ -392,41 +473,30 @@ impl ArchitecturePanel {
                 "Apply creates the destination level and saves the opening for a future slab."
             }));
         }
-        if ui
-            .selectable_label(
-                self.stair_placing,
-                crate::localization::text("Place in view"),
-            )
-            .clicked()
-        {
-            self.stair_placing = !self.stair_placing;
-            self.stair_start_pick = None;
-            self.stair_corner_picked = false;
-            self.stair_enter = None;
-            changed = true;
-        }
-        ui.strong(crate::localization::text(self.stair_step()));
-        if self.stair_placing {
-            ui.small(crate::localization::text(if self.stair_start_pick.is_some() {
+        if !self.around_lift() {
+            if ui
+                .selectable_label(
+                    self.stair_placing,
+                    crate::localization::text("Place in view"),
+                )
+                .clicked()
+            {
+                self.stair_placing = !self.stair_placing;
+                self.stair_start_pick = None;
+                self.stair_corner_picked = false;
+                self.stair_enter = None;
+                changed = true;
+            }
+            ui.strong(crate::localization::text(self.stair_step()));
+            if self.stair_placing {
+                ui.small(crate::localization::text(if self.stair_start_pick.is_some() {
                 "Enter applies the direction shown. Hold Shift for free placement and direction."
             } else {
                 "Hold Shift for free placement and direction"
             }));
+            }
         }
         self.paint_diagram(ui, document);
-        ui.label(crate::localization::text("Form"));
-        let choices: Vec<Choice<'_, model::StairForm>> = visual::FORMS
-            .iter()
-            .map(|form| Choice {
-                value: *form,
-                label: crate::localization::text(visual::form_label(*form)),
-                hint: crate::localization::text(
-                    "Plan of the flights and landing; risers split evenly between flights",
-                ),
-                art: visual::form_art(*form),
-            })
-            .collect();
-        changed |= diagram::choice_grid(ui, "stair-form", &mut self.form, &choices, true);
         let mut link = std::mem::take(&mut self.link);
         changed |= link.field(
             ui,
@@ -464,40 +534,42 @@ impl ArchitecturePanel {
                 crate::localization::text("Vertical thickness below the tread roots"),
             );
         }
-        let title = format!(
-            "Position · {}, {} mm · {}°",
-            self.start[0], self.start[1], self.direction_deg
-        );
-        let reveal = link.reveals(&visual::STAIR_POSITION);
-        diagram::section(ui, "stair-position-section", &title, reveal, |ui| {
-            for (axis, (label, v)) in ["First riser start X", "First riser start Y"]
-                .into_iter()
-                .zip(self.start.iter_mut())
-                .enumerate()
-            {
-                let response = crate::numeric_field::NumericField::new(label, "mm")
-                    .id(ui.make_persistent_id(("stair-start", axis)))
-                    .value(ui, v, f64::NEG_INFINITY..=f64::INFINITY)
-                    .input;
-                if axis == 0 {
-                    link.track(visual::STAIR_START, &response);
-                }
-                changed |= response.changed();
-            }
-            let response = crate::numeric_field::NumericField::new(
-                crate::localization::text("Direction"),
-                "deg",
-            )
-            .id(ui.make_persistent_id("stair-direction"))
-            .value(ui, &mut self.direction_deg, -360.0..=360.0)
-            .input;
-            link.track(visual::STAIR_DIRECTION, &response);
-            changed |= response.changed();
-            ui.checkbox(
-                &mut self.stair_snap,
-                crate::localization::text("Snap placement to 10 mm"),
+        if !self.around_lift() {
+            let title = format!(
+                "Position · {}, {} mm · {}°",
+                self.start[0], self.start[1], self.direction_deg
             );
-        });
+            let reveal = link.reveals(&visual::STAIR_POSITION);
+            diagram::section(ui, "stair-position-section", &title, reveal, |ui| {
+                for (axis, (label, v)) in ["First riser start X", "First riser start Y"]
+                    .into_iter()
+                    .zip(self.start.iter_mut())
+                    .enumerate()
+                {
+                    let response = crate::numeric_field::NumericField::new(label, "mm")
+                        .id(ui.make_persistent_id(("stair-start", axis)))
+                        .value(ui, v, f64::NEG_INFINITY..=f64::INFINITY)
+                        .input;
+                    if axis == 0 {
+                        link.track(visual::STAIR_START, &response);
+                    }
+                    changed |= response.changed();
+                }
+                let response = crate::numeric_field::NumericField::new(
+                    crate::localization::text("Direction"),
+                    "deg",
+                )
+                .id(ui.make_persistent_id("stair-direction"))
+                .value(ui, &mut self.direction_deg, -360.0..=360.0)
+                .input;
+                link.track(visual::STAIR_DIRECTION, &response);
+                changed |= response.changed();
+                ui.checkbox(
+                    &mut self.stair_snap,
+                    crate::localization::text("Snap placement to 10 mm"),
+                );
+            });
+        }
         self.link = link;
         if let Some(resolved) = resolved {
             let c = resolved.check;

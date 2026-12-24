@@ -14,7 +14,7 @@ pub use prepare::{
     EnvelopeSource, EquipmentEditRequest, EquipmentPlaceRequest, check_mount, prepare_edit,
     prepare_place,
 };
-pub use resolve::{ResolvedEquipment, resolve};
+pub use resolve::{ResolvedEquipment, lifts, resolve};
 mod attachment;
 pub(crate) use attachment::attachment_base;
 pub use attachment::{

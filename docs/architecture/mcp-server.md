@@ -217,7 +217,7 @@ schema is generated from the Rust argument types with schemars and returned by
 | `import_sketch_artwork` | yes | DXF or SVG text into an existing or new sketch, with provenance (see [sketch import](sketch-import.md)) |
 | `set_level` | yes | Create or edit a building level; hosted slabs, stairs and walls rebuild (see [levels and stairs](levels.md)) |
 | `create_slab` | yes | Slab or pedestal from a closed outline on a level |
-| `set_stair` | yes | Straight, quarter-turn or half-turn stair between levels, with geometric riser/going notes |
+| `set_stair` | yes | Straight, turning or lift-linked stair between levels, with geometric riser/going notes |
 | `create_envelope` | yes | Service envelope around a placed Part or Instance |
 | `check_clearances` | no | Overlap of every service envelope with final model solids |
 | `set_material_drawing_style` | yes | Set independent cut and surface patterns and colors on a material |
@@ -629,6 +629,8 @@ of a physical Part.
 For a floor-mounted lift, use `lift_hydraulic` or `lift_counterweight`. Append `_through` for front and rear doors. The first entry in `size` is the overall width including any counterweight bay. Furniture selectors are `bed`, `computer_desk`, `dining_table_two`, `dining_table_four` and `dining_table_six`. Use `equipment_profiles` for default dimensions and pass the placement record to `set_equipment` to resize it later.
 
 For a multi-storey lift or `service_shaft`, supply `floor` for the start level, `end_level` for the last, and `skipped_levels` for intermediate level IDs without doors or hatches. For a service shaft, set `shaft_access` to `wall_doors` or `floor_hatches`. Either endpoint can also be listed in `skipped_levels` for a service shaft. Setting `skipped_levels` to an empty list restores every stop. Lift-only options `pit_depth` and `machine_room_height` accept lengths, with zero disabling the extension. Omitted values remain unchanged during edits. `inspect_equipment` reports the stored options under `settings.vertical` and the relative elevation in mm and access flag for each landing in `stops`.
+
+For a stair around an elevator, use `set_stair` with `form` set to `around_lift_left` or `around_lift_right`. Supply the lift's `record` or `instance` from `set_equipment` as `lift`. Omit `start_mm` and `direction_deg` because both follow the selected lift. Specify the level, destination, width, going and riser count as for any other stair. Use one linked stair per floor transition.
 
 ## Planting control
 
