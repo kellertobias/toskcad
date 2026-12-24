@@ -252,11 +252,21 @@ impl Output {
                     .all(|p| station(&groups[index], *p)[1].abs() <= eps)
             });
             let index = found.unwrap_or_else(|| {
-                let d = length(&[a, b]);
+                // A hidden rim can split a visible outline at different
+                // stations. Measure axial spans directly in paper coordinates
+                // so a change of anchor cannot perturb an unchanged endpoint.
+                let (origin, direction) = if a[1] == b[1] {
+                    ([0., a[1]], [1., 0.])
+                } else if a[0] == b[0] {
+                    ([a[0], 0.], [0., 1.])
+                } else {
+                    let d = length(&[a, b]);
+                    (a, [(b[0] - a[0]) / d, (b[1] - a[1]) / d])
+                };
                 groups.push(Group {
                     source,
-                    origin: a,
-                    direction: [(b[0] - a[0]) / d, (b[1] - a[1]) / d],
+                    origin,
+                    direction,
                     spans: Default::default(),
                 });
                 let index = groups.len() - 1;
@@ -277,6 +287,7 @@ impl Output {
             }
             merged
         };
+        let start = rest.len();
         for group in groups {
             let [visible, hidden, section] = group.spans.map(join);
             let mut uncovered = Vec::new();
@@ -312,6 +323,17 @@ impl Output {
                 }
             }
         }
+        // Order the final lines by geometry, independent of which
+        // fragment was longest before the merge.
+        rest[start..].sort_by(|a, b| {
+            a.preview_mm
+                .iter()
+                .flatten()
+                .zip(b.preview_mm.iter().flatten())
+                .map(|(x, y)| x.total_cmp(y))
+                .find(|order| !order.is_eq())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         self.vectors = rest;
     }
 
@@ -331,4 +353,28 @@ impl Output {
         });
         self.vectors
     }
+}
+
+#[test]
+fn edge_on_outlines_are_independent_of_hidden_splits() {
+    let outline = |split: f64| {
+        let mut output = Output::new(DrawingProjection::default());
+        let end = 26.799748729707737;
+        for (x, y, z) in [(end, split, 4.), (split, -end, 4.), (-20., 20., -4.)] {
+            let (a, b) = ([x, z], [y, z]);
+            output
+                .push(
+                    0,
+                    VectorRole::Visible,
+                    VectorCurve::Line { a, b },
+                    vec![a, b],
+                )
+                .unwrap();
+        }
+        output.finish(1e-7)
+    };
+    let original = outline(-16.);
+    assert_eq!(original.len(), 2);
+    assert_eq!(original, outline(4.));
+    assert_eq!(original, outline(18.));
 }
