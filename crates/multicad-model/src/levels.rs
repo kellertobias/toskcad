@@ -181,9 +181,26 @@ fn slab_geometry(
     } else {
         model::stairs_for_pedestal(document, id).map_err(e)?
     };
+    let mut footprints = stairwell::footprints(document, parameters, id, stairs)?;
+    if floor {
+        // Resolve hatches in world XY every evaluation, including a moved
+        // shaft, newly served level or a floor drawn after the shaft.
+        let hatches =
+            multicad_core::equipment::floor_hatch_openings(document, parameters, source.level)
+                .map_err(e)?;
+        footprints.extend(
+            hatches
+                .into_iter()
+                .map(|(shaft, corners)| stairwell::Footprint {
+                    id: shaft,
+                    role: "floor_hatch".into(),
+                    corners,
+                    base_mm: slab.bottom_mm,
+                }),
+        );
+    }
     let mut pending_clearances = Vec::new();
-    if !stairs.is_empty() {
-        let footprints = stairwell::footprints(document, parameters, id, stairs)?;
+    if !footprints.is_empty() {
         let (through, partial): (Vec<_>, Vec<_>) = footprints.into_iter().partition(|footprint| {
             floor || footprint.base_mm <= slab.bottom_mm + policy.linear_tolerance_mm
         });

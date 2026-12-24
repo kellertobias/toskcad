@@ -316,6 +316,7 @@ fn vertical_equipment_rebuilds_after_level_and_stop_edits() {
         let instance = request.placement.instance;
         let lift = kind != Kind::ServiceShaft;
         let run = equipment::VerticalRun {
+            access: (!lift).then_some(equipment::ShaftAccess::WallDoors),
             end_level: top,
             skipped_levels: vec![mid],
             pit_depth_mm: lift.then_some(1200.),

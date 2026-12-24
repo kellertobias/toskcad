@@ -77,6 +77,13 @@ pub enum HostArgs {
     },
 }
 #[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    WallDoors,
+    FloorHatches,
+}
+
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EquipmentArgs {
     pub expected_revision: u64,
@@ -89,7 +96,9 @@ pub struct EquipmentArgs {
     pub floor: Option<String>,
     /// Upper level for a lift or service shaft. The floor is its first stop.
     pub end_level: Option<String>,
-    /// Intermediate level IDs without landing doors or hatches. Empty restores all.
+    /// Service shaft only. Choose vertical wall doors or horizontal floor hatches.
+    pub shaft_access: Option<Access>,
+    /// Levels without access. Lifts keep both endpoints. Empty restores all.
     pub skipped_levels: Option<Vec<String>>,
     /// Optional lift pit below the first landing. Zero removes it.
     pub pit_depth: Option<Quantity>,
@@ -270,17 +279,33 @@ pub(super) fn set_equipment(host: &dyn Host, call: &Request, args: EquipmentArgs
     let mut vertical = previous
         .as_ref()
         .and_then(|item| item.settings.vertical.clone());
-    if args.end_level.is_some()
+    if args.shaft_access.is_some()
+        || args.end_level.is_some()
         || args.skipped_levels.is_some()
         || args.pit_depth.is_some()
         || args.machine_room_height.is_some()
     {
         let mut run = vertical.unwrap_or(equipment::VerticalRun {
+            access: None,
             end_level: floor,
             skipped_levels: vec![],
             pit_depth_mm: None,
             machine_room_height_mm: None,
         });
+        if let Some(access) = args.shaft_access {
+            if kind != Kind::ServiceShaft {
+                return Err(ToolError::invalid(
+                    "Choose a service shaft to set shaft access",
+                ));
+            }
+            run.access = Some(match access {
+                Access::WallDoors => equipment::ShaftAccess::WallDoors,
+                Access::FloorHatches => equipment::ShaftAccess::FloorHatches,
+            });
+        }
+        if kind == Kind::ServiceShaft {
+            run.access.get_or_insert(equipment::ShaftAccess::WallDoors);
+        }
         if let Some(end) = args.end_level {
             run.end_level = id(&end)?;
         }
@@ -300,7 +325,8 @@ pub(super) fn set_equipment(host: &dyn Host, call: &Request, args: EquipmentArgs
         }
         run.stops(&doc, &parameters, floor, size[2])
             .map_err(|error| ToolError::invalid(error.to_string()))?;
-        vertical = (run.end_level != floor
+        vertical = (run.access.is_some()
+            || run.end_level != floor
             || run.pit_depth_mm.is_some()
             || run.machine_room_height_mm.is_some())
         .then_some(run);

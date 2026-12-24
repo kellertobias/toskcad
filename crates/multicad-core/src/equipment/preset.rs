@@ -15,7 +15,7 @@ use crate::{
 };
 mod furniture;
 mod lift;
-pub use lift::vertical_blocks;
+pub use lift::{shaft_aperture, shaft_blocks, shaft_plan_blocks, vertical_blocks};
 
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)

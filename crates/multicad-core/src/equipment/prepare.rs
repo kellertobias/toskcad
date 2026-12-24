@@ -282,6 +282,9 @@ pub fn prepare_place(
     {
         *placement_source = Some(request.attachment_id);
     }
+    let settings = request
+        .settings
+        .for_host(template.kind, request.attachment.floor);
     let mut edits = envelope_edits(
         placed.prepared.document(),
         &request.settings,
@@ -291,10 +294,10 @@ pub fn prepare_place(
     edits.extend([
         Mutation::Insert(request.attachment.entity(request.attachment_id)?),
         Mutation::Replace(entity),
-        Mutation::Insert(request.settings.entity(request.settings_id)?),
+        Mutation::Insert(settings.entity(request.settings_id)?),
     ]);
     let doc = placed.prepared.document().edited(&edits)?;
-    if let Some(run) = &request.settings.vertical {
+    if let Some(run) = &settings.vertical {
         let placed = Session::new(doc.clone())?;
         let item = resolve(&doc, placed.parameters(), request.placement.record)?
             .ok_or_else(|| invalid("Missing vertical equipment instance"))?;
@@ -341,7 +344,10 @@ pub fn prepare_edit(
     request
         .attachment
         .resolve(session.document(), session.parameters())?;
-    if let Some(run) = &request.settings.vertical {
+    let settings = request
+        .settings
+        .for_host(template.kind, request.attachment.floor);
+    if let Some(run) = &settings.vertical {
         run.stops(
             session.document(),
             session.parameters(),
@@ -386,7 +392,7 @@ pub fn prepare_edit(
         }
         _ => None,
     });
-    let settings = request.settings.entity(settings_id.unwrap_or_default())?;
+    let settings = settings.entity(settings_id.unwrap_or_default())?;
     let mut edits = envelope_edits(
         edited.prepared.document(),
         &request.settings,

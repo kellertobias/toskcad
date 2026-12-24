@@ -3,6 +3,8 @@
 use super::{Builder, CommandError, DocumentError, EntityId, Kind, Source};
 
 type Span = [i32; 2];
+const OPENING_X: Span = [-460, 460];
+const OPENING_Y: Span = [-530, 530];
 const RUNG_X: Span = [-220, 220];
 const RUNG_Y: Span = [410, 450];
 
@@ -11,6 +13,12 @@ struct Block {
     x: Span,
     y: Span,
     z: Span,
+}
+
+impl Block {
+    fn at_cut(&self) -> bool {
+        (self.z[0]..self.z[1]).contains(&1200)
+    }
 }
 
 // X is measured from the cab or service shaft center, Y from mid-depth (front is negative),
@@ -25,13 +33,14 @@ struct Lift {
 
 impl Lift {
     fn new(kind: Kind) -> Self {
-        Self::landing(kind, true, true)
+        if kind == Kind::ServiceShaft {
+            Self::shaft_frame(true)
+        } else {
+            Self::landing(kind, true, true)
+        }
     }
 
     fn landing(kind: Kind, base: bool, served: bool) -> Self {
-        if kind == Kind::ServiceShaft {
-            return Self::service_shaft(base, served);
-        }
         let weighted = matches!(
             kind,
             Kind::LiftCounterweight | Kind::LiftCounterweightThrough
@@ -91,36 +100,37 @@ impl Lift {
         lift
     }
 
-    fn service_shaft(base: bool, served: bool) -> Self {
-        let mut shaft = Self {
+    fn shaft() -> Self {
+        Self {
             width: 1200,
             depth: 1200,
             center: 0,
             blocks: vec![],
-        };
-        // An open riser, with no slab across the ladder at upper levels.
-        let z = [0, 2400];
-        shaft.add("Left shaft wall", [-600, -530], [-600, 600], z);
-        shaft.add("Right shaft wall", [530, 600], [-600, 600], z);
-        shaft.add("Rear shaft wall", [-530, 530], [530, 600], z);
-        if served {
-            shaft.add("Left hatch jamb", [-530, -400], [-600, -530], z);
-            shaft.add("Right hatch jamb", [400, 530], [-600, -530], z);
-            shaft.add("Hatch sill", [-400, 400], [-600, -530], [0, 200]);
-            shaft.add("Access hatch", [-400, 400], [-578, -548], [200, 1900]);
-            shaft.add("Hatch latch", [300, 345], [-600, -578], [950, 1300]);
-            shaft.add("Hatch lintel", [-400, 400], [-600, -530], [1900, 2400]);
-        } else {
-            shaft.add("Front shaft wall", [-530, 530], [-600, -530], z);
         }
-        for (side, x) in [("Left", [-255, -220]), ("Right", [220, 255])] {
-            shaft.add(&format!("{side} ladder rail"), x, [400, 475], z);
-            // Continuous rail backing fixed to the rear wall.
-            shaft.add(&format!("{side} ladder bracket"), x, [475, 530], z);
+    }
+
+    // Only the shared open frame and ladder are pinned. The first member
+    // stays in the equipment frame so the owner can append local solids.
+    fn shaft_frame(base: bool) -> Self {
+        let mut frame = Self::shaft();
+        for (side, post, rail) in [
+            ("Left", [-600, -530], [-255, -220]),
+            ("Right", [530, 600], [220, 255]),
+        ] {
+            frame.add(&format!("{side} front post"), post, [-600, -530], [0, 2400]);
+            frame.add(&format!("{side} rear post"), post, [490, 600], [0, 2400]);
+            frame.add(&format!("{side} ladder rail"), rail, [400, 475], [0, 2400]);
+            frame.add(
+                &format!("{side} ladder bracket"),
+                rail,
+                [475, 530],
+                [0, 2400],
+            );
         }
         if base {
+            frame.blocks.extend(Self::shaft_ties().blocks);
             for i in 0..8 {
-                shaft.add(
+                frame.add(
                     &format!("Ladder rung {}", i + 1),
                     RUNG_X,
                     RUNG_Y,
@@ -128,7 +138,74 @@ impl Lift {
                 );
             }
         }
-        shaft
+        frame
+    }
+
+    fn shaft_ties() -> Self {
+        let mut ties = Self::shaft();
+        ties.add("Left ladder tie", [-530, -255], [490, 530], [2350, 2400]);
+        ties.add("Right ladder tie", [255, 530], [490, 530], [2350, 2400]);
+        ties
+    }
+
+    fn shaft_walls() -> Self {
+        let mut walls = Self::shaft();
+        walls.add("Left shaft wall", [-600, -530], [-530, 490], [0, 2400]);
+        walls.add("Right shaft wall", [530, 600], [-530, 490], [0, 2400]);
+        walls.add("Rear shaft wall", [-530, 530], [530, 600], [0, 2400]);
+        walls
+    }
+
+    fn shaft_front(served: bool) -> Self {
+        let mut front = Self::shaft();
+        if served {
+            front.add("Left hatch jamb", [-530, -400], [-600, -530], [0, 2400]);
+            front.add("Right hatch jamb", [400, 530], [-600, -530], [0, 2400]);
+            front.add("Hatch sill", [-400, 400], [-600, -530], [0, 200]);
+            front.add("Access hatch", [-400, 400], [-578, -548], [200, 1900]);
+            front.add("Hatch latch", [300, 345], [-600, -578], [950, 1300]);
+            front.add("Hatch lintel", [-400, 400], [-600, -530], [1900, 2400]);
+        } else {
+            front.add("Front shaft wall", [-530, 530], [-600, -530], [0, 2400]);
+        }
+        front
+    }
+
+    fn floor_hatch() -> Self {
+        let mut hatch = Self::shaft();
+        let [left, right] = OPENING_X;
+        let [front, rear] = OPENING_Y;
+        hatch.add("Front hatch frame", [-530, 530], [-600, front], [0, 65]);
+        hatch.add("Rear hatch frame", [-530, 530], [rear, 600], [0, 65]);
+        hatch.add("Left hatch frame", [-530, left], OPENING_Y, [0, 65]);
+        hatch.add("Right hatch frame", [right, 530], OPENING_Y, [0, 65]);
+        // Leave the rear of the aperture open around the ladder.
+        hatch.add("Floor hatch lid", OPENING_X, [front, 390], [0, 50]);
+        hatch.add("Floor hatch latch", [-65, 65], [-465, -410], [50, 64]);
+        hatch.add("Left hatch hinge", [-380, -245], [346, 390], [50, 64]);
+        hatch.add("Right hatch hinge", [245, 380], [346, 390], [50, 64]);
+        hatch
+    }
+
+    fn shaft_plan(served: bool, floor_hatches: bool) -> Self {
+        let mut plan = Self::shaft_frame(false);
+        plan.blocks.extend(Self::shaft_ties().blocks);
+        // All rungs project to the same rectangle.
+        plan.add("Ladder rung", RUNG_X, RUNG_Y, [130, 170]);
+        if floor_hatches {
+            if served {
+                plan.blocks.extend(Self::floor_hatch().blocks);
+            }
+        } else {
+            plan.blocks.extend(Self::shaft_walls().blocks);
+            plan.blocks.extend(
+                Self::shaft_front(served)
+                    .blocks
+                    .into_iter()
+                    .filter(Block::at_cut),
+            );
+        }
+        plan
     }
 
     fn add(&mut self, name: &str, x: Span, y: Span, z: Span) {
@@ -197,34 +274,23 @@ impl Builder {
         source: &mut Source,
         origin: EntityId,
     ) -> Result<(), DocumentError> {
-        let lift = Lift::new(self.kind);
-        // Cut halfway up the cab so the deck, sill and lintel never close
-        // the door openings in plan. The side bay stays outside the cabin.
-        for block in &lift.blocks {
-            if (block.z[0]..block.z[1]).contains(&1200) {
-                self.rectangle(
-                    source,
-                    origin,
-                    [
-                        &lift.x(block.x[0]),
-                        &lift.depth(block.y[0]),
-                        &lift.x(block.x[1]),
-                        &lift.depth(block.y[1]),
-                    ],
-                )?;
-            }
-        }
-        // Project a single rung between the stiles. The section plane
-        // itself lies between rungs, so a literal cut would hide the ladder.
-        if self.kind == Kind::ServiceShaft {
+        let plan = if self.kind == Kind::ServiceShaft {
+            Lift::shaft_plan(true, false)
+        } else {
+            // Exclude the deck and lintel from the plan cut.
+            let mut lifts = Lift::new(self.kind);
+            lifts.blocks.retain(Block::at_cut);
+            lifts
+        };
+        for block in &plan.blocks {
             self.rectangle(
                 source,
                 origin,
                 [
-                    &lift.x(RUNG_X[0]),
-                    &lift.depth(RUNG_Y[0]),
-                    &lift.x(RUNG_X[1]),
-                    &lift.depth(RUNG_Y[1]),
+                    &plan.x(block.x[0]),
+                    &plan.depth(block.y[0]),
+                    &plan.x(block.x[1]),
+                    &plan.depth(block.y[1]),
                 ],
             )?;
         }
@@ -287,6 +353,90 @@ fn ladder_rungs(output: &mut Vec<VerticalBlock>, [w, d, h]: [f64; 3], bottom: f6
     }
 }
 
+/// Clear local XY slab opening at an enabled horizontal hatch. The lid
+/// leaves room within this rectangle for both ladder rails and the rungs.
+pub fn shaft_aperture([width, depth, _]: [f64; 3]) -> [[f64; 2]; 2] {
+    [0, 1].map(|i| {
+        [
+            width * f64::from(OPENING_X[i]) / 1200.,
+            depth * f64::from(OPENING_Y[i]) / 1200.,
+        ]
+    })
+}
+
+/// Full plan for one storey, including the shared ladder and corner posts.
+/// Horizontal hatch furniture is projected from the floor. Vertical doors
+/// and walls are cut halfway up their storey.
+pub fn shaft_plan_blocks(
+    size_mm: [f64; 3],
+    served: bool,
+    floor_hatches: bool,
+) -> Vec<VerticalBlock> {
+    let mut output = vec![];
+    Lift::shaft_plan(served, floor_hatches).append(&mut output, "Plan", size_mm, 0., size_mm[2]);
+    output
+}
+
+/// Add access details at all enabled levels, including the host. The open
+/// frame and ladder up to the first storey's height are already pinned.
+pub fn shaft_blocks(
+    size_mm: [f64; 3],
+    stops: &[(f64, bool)],
+    floor_hatches: bool,
+) -> Vec<VerticalBlock> {
+    let Some(&(last, _)) = stops.last() else {
+        return vec![];
+    };
+    let height = size_mm[2];
+    let top = last + height;
+    let mut output = vec![];
+    if last > 0. {
+        Lift::shaft_frame(false).append(&mut output, "Upper", size_mm, height, top);
+        Lift::shaft_ties().append(&mut output, "Upper", size_mm, last, top);
+        ladder_rungs(&mut output, size_mm, height, top);
+    }
+    let access = if floor_hatches {
+        Lift::floor_hatch()
+    } else {
+        Lift::shaft_front(true)
+    };
+    let mut plain = Lift::shaft();
+    if !floor_hatches {
+        Lift::shaft_walls().append(&mut output, "Enclosure", size_mm, 0., top);
+        plain = Lift::shaft_front(false);
+    }
+    fill_landings(&mut output, size_mm, stops, 0, top, &plain, &access);
+    output
+}
+
+// One uninterrupted wall through each group of disabled levels. An empty
+// wall profile leaves these levels open in floor-hatch mode.
+fn fill_landings(
+    output: &mut Vec<VerticalBlock>,
+    size_mm: [f64; 3],
+    stops: &[(f64, bool)],
+    start: usize,
+    top: f64,
+    wall: &Lift,
+    landing: &Lift,
+) {
+    let mut cursor = if start == 0 { 0. } else { size_mm[2] };
+    for (i, &(elevation, served)) in stops.iter().enumerate().skip(start) {
+        if served {
+            wall.append(output, &format!("Shaft {i}"), size_mm, cursor, elevation);
+            cursor = elevation + size_mm[2];
+            landing.append(
+                output,
+                &format!("Landing {}", i + 1),
+                size_mm,
+                elevation,
+                cursor,
+            );
+        }
+    }
+    wall.append(output, "Upper shaft", size_mm, cursor, top);
+}
+
 /// Additional geometry for a validated floor run. The catalog component owns
 /// the first landing at zero. Stops are ascending offsets and service flags.
 /// Only served levels interrupt the plain wall with a door or hatch.
@@ -306,41 +456,20 @@ pub fn vertical_blocks(
     }
     let [width, depth, height] = size_mm;
     let (x, y) = (width / 2., depth / 2.);
-    let ladder = kind == Kind::ServiceShaft;
+    if kind == Kind::ServiceShaft {
+        return shaft_blocks(size_mm, stops, false);
+    }
     let wall = Lift::landing(kind, false, false);
     let landing = Lift::landing(kind, false, true);
     let mut output = vec![];
-    if let Some(pit) = pit_depth_mm.filter(|_| !ladder) {
+    if let Some(pit) = pit_depth_mm {
         let floor = -pit * 0.92;
         output.push(("Pit floor".into(), [-x, -y, -pit], [x, y, floor]));
         wall.append(&mut output, "Pit", size_mm, floor, 0.);
     }
-    let mut cursor = height;
     let top = last + height;
-    for (i, &(elevation, served)) in stops.iter().enumerate().skip(1) {
-        if served {
-            wall.append(
-                &mut output,
-                &format!("Shaft {i}"),
-                size_mm,
-                cursor,
-                elevation,
-            );
-            cursor = elevation + height;
-            landing.append(
-                &mut output,
-                &format!("Landing {}", i + 1),
-                size_mm,
-                elevation,
-                cursor,
-            );
-        }
-    }
-    wall.append(&mut output, "Upper shaft", size_mm, cursor, top);
-    if ladder {
-        ladder_rungs(&mut output, size_mm, height, top);
-    }
-    if let Some(h) = machine_room_height_mm.filter(|_| !ladder) {
+    fill_landings(&mut output, size_mm, stops, 1, top, &wall, &landing);
+    if let Some(h) = machine_room_height_mm {
         // A separate plant room spans the whole head of the shaft, including
         // the counterweight bay. Leave it open on top to reveal the drive.
         let deck = top + h * 0.08;
@@ -416,7 +545,9 @@ fn served_landings_share_one_continuous_shaft_across_skipped_levels() {
         Kind::ServiceShaft,
     ] {
         let size = kind.preset().size_mm;
-        assert!(vertical_blocks(kind, size, &stops[..1], None, None).is_empty());
+        if kind != Kind::ServiceShaft {
+            assert!(vertical_blocks(kind, size, &stops[..1], None, None).is_empty());
+        }
         let shaft = kind == Kind::ServiceShaft;
         let blocks = vertical_blocks(
             kind,
@@ -445,7 +576,7 @@ fn served_landings_share_one_continuous_shaft_across_skipped_levels() {
             kind,
             Kind::LiftHydraulicThrough | Kind::LiftCounterweightThrough
         );
-        assert_eq!(count("Access hatch"), if shaft { 2 } else { 0 });
+        assert_eq!(count("Access hatch"), if shaft { 3 } else { 0 });
         assert_eq!(count("Front left door panel"), if shaft { 0 } else { 2 });
         assert_eq!(count("Rear left door panel"), if through { 2 } else { 0 });
         if shaft {
@@ -474,49 +605,92 @@ fn served_landings_share_one_continuous_shaft_across_skipped_levels() {
         let mut all = vec![];
         Lift::new(kind).append(&mut all, "Base", size, 0., size[2]);
         all.extend(blocks);
-        for (i, (name, min, max)) in all.iter().enumerate() {
-            assert!((0..3).all(|axis| min[axis] < max[axis]), "{kind:?}: {name}");
+
+        assert_disjoint(&all);
+        for (name, min, max) in all {
             if name.contains("door panel") || name.ends_with("Access hatch") {
                 assert!(
                     max[2] <= size[2] || min[2] >= 6300.,
                     "opening on bypassed floor"
                 );
             }
-            for (other, a, b) in &all[..i] {
-                assert!(
-                    (0..3).any(|axis| min[axis] >= b[axis] || max[axis] <= a[axis]),
-                    "{kind:?}: {name} intersects {other}"
-                );
-            }
+        }
+    }
+}
+
+#[cfg(test)]
+fn assert_disjoint(blocks: &[VerticalBlock]) {
+    for (i, (name, min, max)) in blocks.iter().enumerate() {
+        assert!((0..3).all(|axis| min[axis] < max[axis]), "{name}");
+        for (other, a, b) in &blocks[..i] {
+            assert!(
+                (0..3).any(|axis| min[axis] >= b[axis] || max[axis] <= a[axis]),
+                "{name} intersects {other}"
+            );
         }
     }
 }
 
 #[test]
-fn resized_shaft_aligns_access_and_ladder_with_the_base_floor() {
+fn shaft_access_and_plan_follow_the_same_stops_including_first_and_last() {
     let size = [900., 1600., 2000.];
-    let blocks = vertical_blocks(
-        Kind::ServiceShaft,
-        size,
-        &[(0., true), (3100., true)],
-        None,
-        None,
-    );
     let mut base = vec![];
     Lift::new(Kind::ServiceShaft).append(&mut base, "Base", size, 0., size[2]);
-    for role in [
-        "Access hatch",
-        "Left ladder rail",
-        "Right ladder rail",
-        "Left shaft wall",
-    ] {
-        let bounds = |group: &[VerticalBlock]| {
-            let (_, min, max) = group
-                .iter()
-                .find(|(name, _, _)| name.ends_with(role))
-                .unwrap();
-            [min[0], min[1], max[0], max[1]]
+    assert!(
+        base.iter()
+            .all(|(name, _, _)| !name.contains("wall") && !name.contains("hatch"))
+    );
+    let [low, high] = shaft_aperture(size);
+    for (_, min, max) in base
+        .iter()
+        .filter(|(name, _, _)| name.contains("ladder rail"))
+    {
+        assert!((0..2).all(|i| min[i] >= low[i] && max[i] <= high[i]));
+    }
+    for floor in [false, true] {
+        let role = if floor {
+            "Floor hatch lid"
+        } else {
+            "Access hatch"
         };
-        assert_eq!(bounds(&base), bounds(&blocks));
+        for mask in 0..8 {
+            let stops = [
+                (0., mask & 1 != 0),
+                (3100., mask & 2 != 0),
+                (5100., mask & 4 != 0),
+            ];
+            let mut blocks = base.clone();
+            blocks.extend(shaft_blocks(size, &stops, floor));
+            assert_disjoint(&blocks);
+            assert_eq!(
+                blocks
+                    .iter()
+                    .any(|(name, _, _)| name.contains("shaft wall")),
+                !floor
+            );
+            for (z, served) in stops {
+                let plan = shaft_plan_blocks(size, served, floor);
+                assert!(
+                    plan.iter()
+                        .any(|(name, _, _)| name.ends_with("Ladder rung"))
+                );
+                let projected = plan.iter().find(|(name, _, _)| name.ends_with(role));
+                let opening = blocks.iter().find(|(name, min, _)| {
+                    name.ends_with(role) && min[2] >= z && min[2] < z + size[2]
+                });
+                assert_eq!(opening.is_some(), served);
+                assert_eq!(projected.is_some(), served);
+                if let (Some((_, a, b)), Some((_, min, max))) = (projected, opening) {
+                    assert_eq!(a[..2], min[..2]);
+                    assert_eq!(b[..2], max[..2]);
+                    if floor {
+                        assert_eq!(min[..2], low);
+                        assert_eq!(max[0], high[0]);
+                        assert!(max[1] < high[1]);
+                        assert_eq!(min[2], z);
+                    }
+                }
+            }
+        }
     }
 }

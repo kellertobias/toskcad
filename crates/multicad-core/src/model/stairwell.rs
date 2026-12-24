@@ -120,13 +120,17 @@ pub(crate) fn stairwell_invalidation_edges(
         }
     }
     let mut edges = Vec::new();
-    if by_level.is_empty() && by_pedestal.is_empty() {
+    let hatch_drivers = crate::equipment::hatch_drivers(document)?;
+    if by_level.is_empty() && by_pedestal.is_empty() && hatch_drivers.is_empty() {
         return Ok(edges);
     }
     for entity in slabs(document).filter(|entity| active_slab(entity)) {
         let slab = read_slab(document, entity.id)?;
         let stairs = match slab.kind {
-            SlabKind::Slab => by_level.get(&slab.level),
+            SlabKind::Slab => {
+                edges.extend(hatch_drivers.iter().map(|driver| (*driver, entity.id)));
+                by_level.get(&slab.level)
+            }
             SlabKind::Pedestal => by_pedestal.get(&entity.id),
         };
         if let Some(stairs) = stairs {

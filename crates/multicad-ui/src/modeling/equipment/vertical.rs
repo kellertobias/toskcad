@@ -1,5 +1,5 @@
-//! Vertical equipment starts on the host floor. A single level needs no
-//! additional settings unless the lift has a pit or a machine room.
+//! Vertical equipment starts on the host floor. Lift endpoints are always
+//! served. A shaft may pass through any floor without an access opening.
 use super::{EquipmentPanel, number};
 use crate::{
     controls, egui,
@@ -7,7 +7,7 @@ use crate::{
 };
 use multicad_core::{
     document::{Document, EntityId},
-    equipment::{self, Kind, VerticalRun},
+    equipment::{self, Kind, ShaftAccess, VerticalRun},
 };
 
 type Level = (EntityId, String, f64);
@@ -32,6 +32,7 @@ impl EquipmentPanel {
         let floor = levels[start].0;
         let mut run = self.vertical.clone().unwrap_or(VerticalRun {
             end_level: floor,
+            access: None,
             skipped_levels: vec![],
             pit_depth_mm: None,
             machine_room_height_mm: None,
@@ -49,6 +50,30 @@ impl EquipmentPanel {
         }
         run.end_level = end.unwrap_or(floor);
         let shaft = self.kind == Kind::ServiceShaft;
+        if shaft {
+            changed |= run.pit_depth_mm.take().is_some();
+            changed |= run.machine_room_height_mm.take().is_some();
+            let mut access = run.access.unwrap_or(ShaftAccess::WallDoors);
+            ui.label(text("Shaft access"));
+            ui.horizontal_wrapped(|ui| {
+                changed |= ui
+                    .selectable_value(&mut access, ShaftAccess::WallDoors, text("Wall doors"))
+                    .changed();
+                changed |= ui
+                    .selectable_value(
+                        &mut access,
+                        ShaftAccess::FloorHatches,
+                        text("Floor hatches"),
+                    )
+                    .changed();
+            });
+            if access == ShaftAccess::FloorHatches {
+                ui.small(text("Use the ladder to reach each selected floor hatch."));
+            }
+            run.access = Some(access);
+        } else {
+            changed |= run.access.take().is_some();
+        }
         if let Some(last) = levels[start..]
             .iter()
             .position(|level| level.0 == run.end_level)
@@ -56,7 +81,8 @@ impl EquipmentPanel {
             let span = &levels[start..=start + last];
             if changed {
                 run.skipped_levels.retain(|id| {
-                    *id != floor && *id != run.end_level && span.iter().any(|level| level.0 == *id)
+                    (shaft || (*id != floor && *id != run.end_level))
+                        && span.iter().any(|level| level.0 == *id)
                 });
             }
             changed |= stops(ui, &mut run, span, self.size[2], shaft);
@@ -73,6 +99,8 @@ impl EquipmentPanel {
         }
         if changed {
             self.vertical = (run.end_level != floor
+                || !run.skipped_levels.is_empty()
+                || run.access == Some(ShaftAccess::FloorHatches)
                 || run.pit_depth_mm.is_some()
                 || run.machine_room_height_mm.is_some())
             .then_some(run);
@@ -126,8 +154,8 @@ fn stops(
     let served = count.saturating_sub(run.skipped_levels.len());
     ui.weak(if shaft {
         localized_format!(
-            "Access hatches {served}/{count} · Rise {travel:.0} mm",
-            "Revisionsklappen {served}/{count} · Höhe {travel:.0} mm"
+            "Access on {served}/{count} levels · Rise {travel:.0} mm",
+            "Zugang auf {served}/{count} Geschossen · Höhe {travel:.0} mm"
         )
     } else {
         localized_format!(
@@ -151,16 +179,19 @@ fn stops(
         );
     }
     let mut changed = false;
-    if count > 2 {
+    if shaft || count > 2 {
         egui::ScrollArea::vertical()
             .id_salt("equipment-stops")
             .max_height(150.)
             .show(ui, |ui| {
-                for (i, (id, name, _)) in span.iter().enumerate() {
+                for (i, (id, name, z)) in span.iter().enumerate() {
                     let mut serve = !run.skipped_levels.contains(id);
                     let interior = i != 0 && i + 1 != count;
                     if ui
-                        .add_enabled(interior, egui::Checkbox::new(&mut serve, name))
+                        .add_enabled(
+                            shaft || interior,
+                            egui::Checkbox::new(&mut serve, format!("{name} · {z:.0} mm")),
+                        )
                         .changed()
                     {
                         if serve {
@@ -203,6 +234,121 @@ mod tests {
         model::{self, LevelDefinition, length},
     };
 
+    struct Inspector<'a> {
+        ctx: egui::Context,
+        doc: &'a Document,
+    }
+
+    impl<'a> Inspector<'a> {
+        fn new(doc: &'a Document) -> Self {
+            let ctx = egui::Context::default();
+            ctx.all_styles_mut(|style| style.animation_time = 0.);
+            Self { ctx, doc }
+        }
+        fn frame(
+            &self,
+            panel: &mut EquipmentPanel,
+            events: Vec<egui::Event>,
+        ) -> std::collections::BTreeMap<String, egui::Pos2> {
+            let out = self.ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(320., 1280.),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    panel.show(ui, self.doc);
+                },
+            );
+            let fields = out
+                .shapes
+                .iter()
+                .filter_map(|clip| match &clip.shape {
+                    egui::Shape::Text(t) => {
+                        Some((t.galley.text().to_owned(), t.pos + t.galley.size() * 0.5))
+                    }
+                    _ => None,
+                })
+                .collect::<std::collections::BTreeMap<_, _>>();
+            out.drop_without_applying_deltas();
+            fields
+        }
+        fn click(&self, panel: &mut EquipmentPanel, label: &str) {
+            self.frame(panel, vec![]);
+            let fields = self.frame(panel, vec![]);
+            let pos = *fields
+                .get(label)
+                .unwrap_or_else(|| panic!("Missing {label} in {fields:?}"));
+            for pressed in [true, false] {
+                self.frame(
+                    panel,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: Default::default(),
+                        },
+                    ],
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shaft_access_keeps_skipped_endpoints_across_style_and_range_changes() {
+        let (session, [start, end], _, _) = crate::architecture_view::tests::building();
+        let doc = session.document();
+        let ui = Inspector::new(doc);
+        let mut panel = EquipmentPanel::new(doc);
+        panel.select(Kind::ServiceShaft);
+        panel.floor = Some(start);
+        panel.placing = false;
+        panel.placed = true;
+
+        ui.click(&mut panel, "Floor hatches");
+        assert_eq!(
+            panel.vertical.as_ref().unwrap().access,
+            Some(ShaftAccess::FloorHatches)
+        );
+        ui.click(&mut panel, "Ground · 0 mm");
+        ui.click(&mut panel, "Wall doors");
+        assert_eq!(panel.vertical.as_ref().unwrap().skipped_levels, [start]);
+        ui.click(&mut panel, "Same level");
+        ui.click(&mut panel, "Upper");
+        ui.click(&mut panel, "Upper · 3000 mm");
+        ui.click(&mut panel, "Floor hatches");
+        let run = panel.vertical.as_ref().unwrap();
+        assert_eq!(run.skipped_levels, [start, end]);
+        assert_eq!(run.access, Some(ShaftAccess::FloorHatches));
+
+        let command = panel.request(doc).unwrap();
+        let EquipmentCommand::Place(request) = &command else {
+            panic!()
+        };
+        let preview = command
+            .prepare(&session, Actor::local(Channel::Ui))
+            .unwrap();
+        let restored =
+            EquipmentPanel::existing(preview.prepared.document(), request.placement.record)
+                .unwrap();
+        assert_eq!(restored.vertical, panel.vertical);
+
+        ui.click(&mut panel, "Upper");
+        ui.click(&mut panel, "Same level");
+        let run = panel.vertical.as_ref().unwrap();
+        assert_eq!(run.skipped_levels, [start]);
+        assert_eq!(run.access, Some(ShaftAccess::FloorHatches));
+        ui.click(&mut panel, "Ground · 0 mm");
+        ui.click(&mut panel, "Wall doors");
+        assert!(panel.vertical.is_none());
+    }
+
     #[test]
     fn vertical_equipment_controls_preview_and_restore_levels_and_lift_options() {
         let (mut session, [start, middle], _, _) = crate::architecture_view::tests::building();
@@ -220,58 +366,8 @@ mod tests {
         )
         .unwrap();
         session.commit(add).unwrap();
-        let ctx = egui::Context::default();
-        ctx.all_styles_mut(|style| style.animation_time = 0.);
         let doc = session.document();
-        let frame = |panel: &mut EquipmentPanel, events| {
-            let out = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(320., 1280.),
-                    )),
-                    focused: true,
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    panel.show(ui, doc);
-                },
-            );
-            let fields = out
-                .shapes
-                .iter()
-                .filter_map(|clip| match &clip.shape {
-                    egui::Shape::Text(t) => {
-                        Some((t.galley.text().to_owned(), t.pos + t.galley.size() * 0.5))
-                    }
-                    _ => None,
-                })
-                .collect::<std::collections::BTreeMap<_, _>>();
-            out.drop_without_applying_deltas();
-            fields
-        };
-        let click = |panel: &mut EquipmentPanel, label: &str| {
-            frame(panel, vec![]);
-            let fields = frame(panel, vec![]);
-            let pos = *fields
-                .get(label)
-                .unwrap_or_else(|| panic!("Missing {label} in {fields:?}"));
-            for pressed in [true, false] {
-                frame(
-                    panel,
-                    vec![
-                        egui::Event::PointerMoved(pos),
-                        egui::Event::PointerButton {
-                            pos,
-                            button: egui::PointerButton::Primary,
-                            pressed,
-                            modifiers: Default::default(),
-                        },
-                    ],
-                );
-            }
-        };
+        let ui = Inspector::new(doc);
         for kind in [Kind::ServiceShaft, Kind::LiftHydraulic] {
             let mut panel = EquipmentPanel::new(doc);
             panel.select(kind);
@@ -279,31 +375,32 @@ mod tests {
             panel.placed = true;
             panel.placing = false;
             assert!(panel.vertical.is_none());
-            click(&mut panel, "Same level");
-            click(&mut panel, "Penthouse");
-            click(&mut panel, "Upper");
+            ui.click(&mut panel, "Same level");
+            ui.click(&mut panel, "Penthouse");
+            ui.click(&mut panel, "Upper · 3000 mm");
             let shaft = kind == Kind::ServiceShaft;
-            let fields = frame(&mut panel, vec![]);
+            let fields = ui.frame(&mut panel, vec![]);
             assert_eq!(fields.contains_key("Lift pit"), !shaft);
             assert!(fields.contains_key(if shaft {
-                "Access hatches 2/3 · Rise 5800 mm"
+                "Access on 2/3 levels · Rise 5800 mm"
             } else {
                 "Stops 2/3 · Travel 5800 mm"
             }));
             panel.size[2] = 2900.;
             assert!(
-                frame(&mut panel, vec![])
+                ui.frame(&mut panel, vec![])
                     .keys()
                     .any(|label| label.starts_with("Reduce section height to 2800.0 mm"))
             );
             panel.size[2] = 2400.;
             if !shaft {
-                click(&mut panel, "Lift pit");
-                click(&mut panel, "Machine room");
-                click(&mut panel, "Front and rear");
+                ui.click(&mut panel, "Lift pit");
+                ui.click(&mut panel, "Machine room");
+                ui.click(&mut panel, "Front and rear");
             }
             let expected = Some(VerticalRun {
                 end_level: top,
+                access: shaft.then_some(ShaftAccess::WallDoors),
                 skipped_levels: vec![middle],
                 pit_depth_mm: (!shaft).then_some(1200.),
                 machine_room_height_mm: (!shaft).then_some(2400.),

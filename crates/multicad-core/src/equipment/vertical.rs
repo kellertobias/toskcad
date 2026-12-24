@@ -9,9 +9,18 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShaftAccess {
+    WallDoors,
+    FloorHatches,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VerticalRun {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<ShaftAccess>,
     pub end_level: EntityId,
     #[serde(default)]
     pub skipped_levels: Vec<EntityId>,
@@ -40,20 +49,35 @@ pub fn vertical_levels(document: &Document) -> Vec<(EntityId, String, f64)> {
         .unwrap_or_default()
 }
 
+impl InstanceSettings {
+    pub(super) fn for_host(&self, kind: Kind, start: EntityId) -> Self {
+        let mut settings = self.clone();
+        if kind == Kind::ServiceShaft {
+            let run = settings.vertical.get_or_insert(VerticalRun {
+                access: None,
+                end_level: start,
+                skipped_levels: vec![],
+                pit_depth_mm: None,
+                machine_room_height_mm: None,
+            });
+            run.access.get_or_insert(ShaftAccess::WallDoors);
+        }
+        settings
+    }
+}
+
 impl VerticalRun {
     pub(super) fn validate(&self) -> Result<(), DocumentError> {
         if self.end_level.is_nil()
-            || self.skipped_levels.len() > 126
+            || self.skipped_levels.len() > 128
             || self
                 .skipped_levels
                 .iter()
-                .any(|id| id.is_nil() || *id == self.end_level)
+                .any(|id| id.is_nil() || (self.access.is_none() && *id == self.end_level))
             || self.skipped_levels.iter().collect::<BTreeSet<_>>().len()
                 != self.skipped_levels.len()
         {
-            return Err(invalid(
-                "Choose an end level and distinct intermediate floors to skip",
-            ));
+            return Err(invalid("Choose an end level and distinct floors to skip"));
         }
         if [self.pit_depth_mm, self.machine_room_height_mm]
             .into_iter()
@@ -69,6 +93,9 @@ impl VerticalRun {
     pub(super) fn check_kind(&self, kind: Kind) -> Result<(), DocumentError> {
         if kind.preset().category != Category::Lifts {
             return Err(invalid("Only lifts and service shafts can span levels"));
+        }
+        if self.access.is_some() && kind != Kind::ServiceShaft {
+            return Err(invalid("Shaft access is only available on a service shaft"));
         }
         if kind == Kind::ServiceShaft
             && (self.pit_depth_mm.is_some() || self.machine_room_height_mm.is_some())
@@ -105,7 +132,10 @@ impl VerticalRun {
         }
         for skipped in &self.skipped_levels {
             let at = position(*skipped)?;
-            if at <= first || at >= last {
+            if at < first || at > last {
+                return Err(invalid("Skipped levels must be within the selected range"));
+            }
+            if self.access.is_none() && (at == first || at == last) {
                 return Err(invalid("Only intermediate levels may be skipped"));
             }
         }
@@ -152,16 +182,138 @@ pub fn vertical_instances(
             .attachment
             .ok_or_else(|| invalid("Attach the run to its start level"))?;
         let stops = run.stops(document, parameters, attachment.floor, item.size_mm[2])?;
-        let blocks = preset::vertical_blocks(
-            item.template.kind,
-            item.size_mm,
-            &stops,
-            run.pit_depth_mm,
-            run.machine_room_height_mm,
-        );
+        if run.access == Some(ShaftAccess::FloorHatches) {
+            let origin = attachment
+                .resolve(document, parameters)?
+                .pose
+                .translation_mm[2];
+            let start = model::resolve_level(document, parameters, attachment.floor)?.elevation_mm;
+            if (origin - start).abs() > 1e-6 {
+                return Err(invalid(
+                    "Set the floor offset to zero for horizontal floor hatches",
+                ));
+            }
+        }
+        let blocks = if item.template.kind == Kind::ServiceShaft {
+            preset::shaft_blocks(
+                item.size_mm,
+                &stops,
+                run.access == Some(ShaftAccess::FloorHatches),
+            )
+        } else {
+            preset::vertical_blocks(
+                item.template.kind,
+                item.size_mm,
+                &stops,
+                run.pit_depth_mm,
+                run.machine_room_height_mm,
+            )
+        };
         if !blocks.is_empty() {
             result.insert(item.instance, blocks);
         }
     }
     Ok(result)
+}
+
+/// A hatch cuts only its selected host floor. The opening follows the shaft's
+/// XY placement and rotation, including the space occupied by the ladder.
+pub type HatchOpening = (EntityId, [[f64; 2]; 4]);
+
+pub fn floor_hatch_openings(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    level: EntityId,
+) -> Result<Vec<HatchOpening>, DocumentError> {
+    let mut openings = Vec::new();
+    for settings in floor_hatches(document) {
+        let (_, settings) = settings?;
+        let Some(run) = settings.vertical else {
+            continue;
+        };
+        if run.skipped_levels.contains(&level) {
+            continue;
+        }
+        let item = resolve(document, parameters, settings.symbol_instance)?
+            .ok_or_else(|| invalid("Missing service shaft"))?;
+        let (_, attachment) = item
+            .attachment
+            .ok_or_else(|| invalid("Attach the ladder to its start level"))?;
+        let base = model::resolve_level(document, parameters, attachment.floor)?.elevation_mm;
+        let end = model::resolve_level(document, parameters, run.end_level)?.elevation_mm;
+        let z = model::resolve_level(document, parameters, level)?.elevation_mm;
+        if !(base..=end).contains(&z) {
+            continue;
+        }
+        let pose = attachment.resolve(document, parameters)?.pose;
+        let [[x, y], [u, v]] = preset::shaft_aperture(item.size_mm);
+        let rect = [[x, y], [u, y], [u, v], [x, v]].map(|[a, b]| {
+            let [x, y, _] = pose.point([a, b, 0.]);
+            [x, y]
+        });
+        openings.push((item.instance, rect));
+    }
+    Ok(openings)
+}
+
+fn floor_hatches(
+    document: &Document,
+) -> impl Iterator<Item = Result<(EntityId, InstanceSettings), DocumentError>> + '_ {
+    document.entities().filter_map(|entity| {
+        let EntityData::Extension { definition, .. } = &entity.data else {
+            return None;
+        };
+        if definition.type_id != INSTANCE_TYPE
+            || definition.data.get("vertical")?.get("access")?.as_str()? != "floor_hatches"
+        {
+            return None;
+        }
+        Some(InstanceSettings::from_definition(definition).map(|settings| (entity.id, settings)))
+    })
+}
+
+/// The affected floors may change as elevations change. Treat every building
+/// slab as a potential receiver, without requiring the evaluated slab solid
+/// for the ladder or introducing a reverse dependency in the source.
+pub(crate) fn hatch_drivers(document: &Document) -> Result<BTreeSet<EntityId>, DocumentError> {
+    let mut ids = BTreeSet::new();
+    for settings in floor_hatches(document) {
+        let (id, settings) = settings?;
+        ids.insert(id);
+        ids.insert(crate::symbols::read_instance(document, settings.symbol_instance)?.instance);
+    }
+    if !ids.is_empty() {
+        ids.extend(model::levels(document).map(|e| e.id));
+    }
+    Ok(ids)
+}
+
+impl super::ResolvedEquipment {
+    pub fn shaft_plan(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+        z: f64,
+    ) -> Result<VerticalBlocks, DocumentError> {
+        let Some(run) = &self.settings.vertical else {
+            return Ok(preset::shaft_plan_blocks(self.size_mm, true, false));
+        };
+        let (_, attachment) = self
+            .attachment
+            .as_ref()
+            .ok_or_else(|| invalid("Attach the ladder to its start level"))?;
+        let stops = run.stops(document, parameters, attachment.floor, self.size_mm[2])?;
+        let Some(&(base, served)) = stops.iter().rev().find(|(elevation, _)| *elevation <= z)
+        else {
+            return Ok(vec![]);
+        };
+        if z > base + self.size_mm[2] && stops.last().is_some_and(|(last, _)| base == *last) {
+            return Ok(vec![]);
+        }
+        Ok(preset::shaft_plan_blocks(
+            self.size_mm,
+            served,
+            run.access == Some(ShaftAccess::FloorHatches),
+        ))
+    }
 }

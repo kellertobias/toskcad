@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 pub(crate) type Runs = BTreeMap<EntityId, equipment::VerticalBlocks>;
 
 /// Each placed symbol owns a private wrapper and a private assembly. Its
-/// first solid is the cab floor or the initial service shaft wall. It shares
+/// first solid is the cab floor or a service shaft frame member. It shares
 /// the symbol's coordinates, so only the outer instance applies the world pose.
 fn base_producer(
     document: &Document,
@@ -109,3 +109,6 @@ pub(crate) fn extend(
     }
     compound(solids, id, policy, interrupt)
 }
+
+#[cfg(test)]
+mod tests;

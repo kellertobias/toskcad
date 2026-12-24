@@ -207,14 +207,20 @@ fn vertical_equipment_edit_retains_settings_and_rejects_bad_stops_atomically() {
             saved["stops"],
             json!([[0., true], [2900., false], [6300., true]])
         );
-        for bad in [
-            json!({"skipped_levels":[floor]}),
-            json!({"skipped_levels":[levels[1]]}),
+        let mut bad_edits = vec![
             json!({"skipped_levels":[levels[0],levels[0]]}),
             json!({"end_level":floor}),
             json!({"pit_depth":mm(-20.)}),
             json!({"size":[mm(1600.),mm(1200.),mm(3500.)]}),
-        ] {
+        ];
+        if family == "lift_hydraulic" {
+            bad_edits.extend([
+                json!({"skipped_levels":[floor]}),
+                json!({"skipped_levels":[levels[1]]}),
+                json!({"shaft_access":"floor_hatches"}),
+            ]);
+        }
+        for bad in bad_edits {
             let mut request = bad;
             request["expected_revision"] = json!(3);
             request["record"] = record.clone();
@@ -237,6 +243,28 @@ fn vertical_equipment_edit_retains_settings_and_rejects_bad_stops_atomically() {
             "set_equipment",
             json!({"expected_revision":4,"record":record,"end_level":floor,"pit_depth":mm(0.),"machine_room_height":mm(0.)}),
         );
-        assert!(inspect()["settings"]["vertical"].is_null());
+        if family == "lift_hydraulic" {
+            assert!(inspect()["settings"]["vertical"].is_null());
+        } else {
+            run(
+                &h,
+                "set_equipment",
+                json!({"expected_revision":5,"record":record,"end_level":levels[1],"skipped_levels":[floor,levels[1]],"shaft_access":"floor_hatches"}),
+            );
+            let floors = inspect();
+            assert_eq!(
+                floors["stops"],
+                json!([[0., false], [2900., true], [6300., false]])
+            );
+            assert_eq!(floors["settings"]["vertical"]["access"], "floor_hatches");
+            run(
+                &h,
+                "set_equipment",
+                json!({"expected_revision":6,"record":record,"shaft_access":"wall_doors"}),
+            );
+            let walls = inspect();
+            assert_eq!(walls["stops"], floors["stops"]);
+            assert_eq!(walls["settings"]["vertical"]["access"], "wall_doors");
+        }
     }
 }

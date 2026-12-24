@@ -21,13 +21,13 @@ fn vertical_plan(
     view: &DrawingView,
     instance: EntityId,
     pose: RigidPose,
-    z: f64,
+    z: Option<f64>,
     blocks: &equipment::VerticalBlocks,
 ) -> Vec<DrawingVector> {
     let mut vectors = vec![];
     let mut seen = BTreeSet::new();
     for (_, [x0, y0, z0], [x1, y1, z1]) in blocks {
-        if z < *z0 || z >= *z1 {
+        if z.is_some_and(|z| z < *z0 || z >= *z1) {
             continue;
         }
         let corners = [[*x0, *y0], [*x1, *y0], [*x1, *y1], [*x0, *y1]];
@@ -38,7 +38,8 @@ fn vertical_plan(
             if !seen.insert(key) {
                 continue;
             }
-            let [a, b] = [from, to].map(|[x, y]| project_world(view, pose.point([x, y, z])));
+            let [a, b] = [from, to]
+                .map(|[x, y]| project_world(view, pose.point([x, y, z.unwrap_or_default()])));
             vectors.push(DrawingVector {
                 color_rgb: None,
                 source: instance,
@@ -142,21 +143,34 @@ pub(crate) fn plans(
             continue;
         }
         let authored = || project_sketch(view, symbol.instance, pose, &footprint, 1.);
-        let vectors = if let Some(blocks) = vertical.get(&symbol.instance) {
+        let plane_height = || {
+            pose.inverse()
+                .map(|inverse| inverse.point(view.frame.origin_mm)[2])
+                .map_err(|e| error(Some(symbol.instance), e))
+        };
+        let vectors = if template.kind == equipment::Kind::ServiceShaft
+            && settings.contains_key(&entity.id)
+        {
+            let item = equipment::resolve(document, &parameters, entity.id)
+                .map_err(|e| error(Some(symbol.instance), e))?
+                .ok_or_else(|| error(Some(symbol.instance), "Missing service shaft"))?;
+            let z = plane_height()?;
+            let plan = item
+                .shaft_plan(document, &parameters, z)
+                .map_err(|e| error(Some(symbol.instance), e))?;
+            vertical_plan(view, symbol.instance, pose, None, &plan)
+        } else if let Some(blocks) = vertical.get(&symbol.instance) {
             let height = parameters
                 .value(
                     symbol.ids[&template.height_parameter],
                     multicad_core::parameters::Unit::Millimeter,
                 )
                 .map_err(|e| error(Some(symbol.instance), e))?;
-            let z = pose
-                .inverse()
-                .map_err(|e| error(Some(symbol.instance), e))?
-                .point(view.frame.origin_mm)[2];
+            let z = plane_height()?;
             if (0. ..=height).contains(&z) {
                 authored()?
             } else {
-                vertical_plan(view, symbol.instance, pose, z, blocks)
+                vertical_plan(view, symbol.instance, pose, Some(z), blocks)
             }
         } else {
             authored()?
@@ -165,7 +179,10 @@ pub(crate) fn plans(
             vectors,
             labels: vec![],
         };
-        if plan.vectors.is_empty() && vertical.contains_key(&symbol.instance) {
+        if plan.vectors.is_empty()
+            && (vertical.contains_key(&symbol.instance)
+                || template.kind == equipment::Kind::ServiceShaft)
+        {
             output.insert(symbol.instance, plan);
             continue;
         }

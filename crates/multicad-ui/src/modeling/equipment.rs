@@ -560,7 +560,14 @@ impl EquipmentPanel {
         } else {
             -100_000. ..=100_000.
         };
-        changed |= number(ui, offset, "mm", &mut self.height, offset_range);
+        let floor_hatches = self.vertical.as_ref().and_then(|run| run.access)
+            == Some(equipment::ShaftAccess::FloorHatches);
+        if floor_hatches {
+            changed |= self.height != 0.;
+            self.height = 0.;
+        } else {
+            changed |= number(ui, offset, "mm", &mut self.height, offset_range);
+        }
         if wall_mounted {
             ui.label(text("Wall host / repair"));
             let walls: Vec<_> = model::walls(document)

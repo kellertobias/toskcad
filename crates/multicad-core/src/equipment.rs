@@ -1,7 +1,11 @@
 //! Apartment equipment semantics share the pinned symbol and canonical
 //! placement model. Catalog defaults never stand in for manufacturer data.
 mod vertical;
-pub use vertical::{VerticalBlocks, VerticalRun, vertical_instances, vertical_levels};
+pub(crate) use vertical::hatch_drivers;
+pub use vertical::{
+    ShaftAccess, VerticalBlocks, VerticalRun, floor_hatch_openings, vertical_instances,
+    vertical_levels,
+};
 mod preset;
 pub use preset::generic_definition;
 mod prepare;

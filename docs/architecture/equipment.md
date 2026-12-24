@@ -19,7 +19,11 @@ Choose the drive, entrances or seat count before Apply. A placed object keeps it
 
 Use **Lifts → Service shaft** for a fixed ladder and access hatches. For a lift, choose a drive and entrance layout. The selected **Start level** anchors the base. Choose **End level** to span the building, or keep **Same level** for a single landing. The inspector calculates the number of levels and travel from the building elevations. Set **Section height** to fit within the shortest floor spacing.
 
-The first and last landings always have access. Clear a level between them to leave a continuous wall there. New intermediate levels have access by default. Editing an elevation moves the associated landing. Pit depth extends below the base. Machine room height starts at the top of the last section. Both options are independent and apply only to lifts. Existing slabs stay intact. Use the cutout tool for floor openings.
+For a lift, clear an intermediate stop to leave a continuous wall there. The first and last lift stops stay enabled. Pit depth extends below the base. Machine room height starts at the top of the last section. Use a separate cutout for the lift shaft.
+
+For a service shaft, choose **Wall doors** for a ladder in an enclosure or **Floor hatches** for an open ladder with horizontal covers. Toggle access at any level, including the first and last. With wall doors, clearing a level closes the shaft wall there. With floor hatches, each enabled level cuts the overlapping slab for the opening and the ladder rails. Clearing the level removes the hatch and its automatic cut. The ladder remains in place. Check clearance wherever the ladder meets an intact floor.
+
+New intermediate levels have access by default. Editing an elevation moves the associated landing.
 
 The authored plan represents the base. On upper floors, locate the plan plane at the desired section height to see the walls and openings there. Native geometry includes the shaft, access and selected extensions. A lift has one cab at the start level.
 

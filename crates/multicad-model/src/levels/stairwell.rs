@@ -1,4 +1,4 @@
-//! Derive openings from the exact plan of each flight and landing. The slab
+//! Derive openings from the exact plan of flights, landings and hatches. The slab
 //! profile receives the boundary of the remaining material in one operation.
 use crate::{ModelError, error};
 use multicad_core::{
@@ -77,7 +77,7 @@ impl Footprint {
                     b,
                     Origin {
                         source: self.id,
-                        role: format!("stairwell.{}.side.{index}", self.role),
+                        role: format!("{}.side.{index}", self.role),
                     },
                 )
             })
@@ -97,7 +97,7 @@ pub(super) fn footprints(
         footprints.extend(stair.pieces.into_iter().map(|piece| Footprint {
             id,
             corners: piece.plan_corners(),
-            role: piece.role,
+            role: format!("stairwell.{}", piece.role),
             base_mm: piece.base_z_mm,
         }));
     }
@@ -194,7 +194,7 @@ impl Membership<'_> {
         }
         Err(QueryError {
             kind: Default::default(),
-            message: "Stairwell and slab boundaries lie too close together; move the stair or adjust the slab".into(),
+            message: "The opening and slab boundaries are too close. Move the opening or adjust the slab.".into(),
         })
     }
 }
@@ -228,7 +228,7 @@ fn add_boundary(
             .is_some()
         {
             return Err(
-                "The stairwell would leave overlapping slab edges; move the stair or adjust the slab",
+                "The opening would leave overlapping slab edges. Move the opening or adjust the slab.",
             );
         }
     }
@@ -242,7 +242,7 @@ fn closed_boundaries(
     let bad_boundary = || {
         error(
             Some(slab),
-            "The stairwell would leave touching or disconnected slab edges; move the stair or adjust the slab",
+            "The opening would leave touching or disconnected slab edges. Move the opening or adjust the slab.",
         )
     };
     let mut pending = BTreeMap::new();
@@ -363,7 +363,7 @@ pub(super) fn cut_profile(
     let [outer] = outer.as_slice() else {
         return Err(error(
             Some(slab_id),
-            "The stairwell would remove or split the receiving slab; move the stair or adjust the slab",
+            "The opening would remove or split the receiving slab. Move the opening or adjust the slab.",
         ));
     };
     let mut used = BTreeSet::new();
@@ -377,7 +377,10 @@ pub(super) fn cut_profile(
                 origin.role = format!("{}.{}", origin.role, fragment);
             }
             if !used.insert(origin.clone()) {
-                return Err(error(Some(slab_id), "Ambiguous stairwell edge provenance"));
+                return Err(error(
+                    Some(slab_id),
+                    "Ambiguous slab opening edge provenance",
+                ));
             }
             Ok(origin)
         })
