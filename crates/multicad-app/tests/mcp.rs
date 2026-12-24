@@ -1223,17 +1223,7 @@ fn rust_stdio_extrude_cut_keeps_an_imported_triangle_after_reopen() {
     close(reopened.part_volume(), 3750.);
 }
 
-#[test]
-fn stdio_reopens_and_exports_saved_drawings_and_native_scenes() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("desk.tcd");
-    let args = [
-        "--project",
-        project.to_str().unwrap(),
-        "--export-dir",
-        dir.path().to_str().unwrap(),
-    ];
-    let mut client = Client::start(&args);
+fn create_desk_panel(client: &mut Client) {
     let stock = client.ok(
         "create_panel_stock",
         json!({
@@ -1248,6 +1238,116 @@ fn stdio_reopens_and_exports_saved_drawings_and_native_scenes() {
             "origin_mm":[0,0,0],"length":length(600.),"width":length(300.)
         }),
     );
+}
+
+#[test]
+fn direct_drawing_cli_lists_and_exports_saved_sheets_without_overwriting_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("desk.tcd");
+    let invoke = |args: &[&str], success: bool| {
+        let output = Command::new(env!("CARGO_BIN_EXE_multicad"))
+            .current_dir(dir.path())
+            .args(args)
+            .args(["--project", "desk.tcd"])
+            .output()
+            .unwrap();
+        let receipt: Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|e| panic!("{args:?}: {e}: {output:?}"));
+        assert_eq!(output.status.success(), success, "{args:?}: {receipt}");
+        assert_eq!(receipt["ok"], success);
+        if success {
+            assert_eq!(receipt["persistence"], "read_only");
+            receipt["result"].clone()
+        } else {
+            assert!(!output.stderr.is_empty());
+            receipt["error"].clone()
+        }
+    };
+    assert_eq!(invoke(&["--list-drawings"], false)["code"], "not_found");
+    assert!(!project.exists());
+    let mut client = Client::start(&[
+        "--project",
+        project.to_str().unwrap(),
+        "--export-dir",
+        dir.path().to_str().unwrap(),
+    ]);
+    create_desk_panel(&mut client);
+    let drawing = client.ok(
+        "set_drawing",
+        json!({
+            "expected_revision":2,"name":"Desk assembly",
+            "pages":[{"number":"A-01","standard_views":"whole_model"},
+                     {"number":"A-02","views":[{"sources":"whole_model","direction":"top"}]}]
+        }),
+    );
+    client.ok("save_project", json!({"expected_revision":3}));
+    client.ok(
+        "export_drawing",
+        json!({"book":drawing["book"],"file_name":"reference.pdf"}),
+    );
+    drop(client);
+    let saved = std::fs::read(&project).unwrap();
+    let listed = invoke(&["--list-drawings"], true);
+    let book = &listed["drawings"][0];
+    assert_eq!(book["book"], drawing["book"]);
+    assert_eq!(book["pages"][1]["number"], "A-02");
+    let export = ["--export-drawing", "Desk assembly", "--output", "all.pdf"];
+    let pdf = invoke(&export, true);
+    assert_eq!(pdf["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(invoke(&export, false)["code"], "file_exists");
+    let read = |file: &str| std::fs::read(dir.path().join(file)).unwrap();
+    assert_eq!(read("all.pdf"), read("reference.pdf"));
+
+    std::fs::create_dir(dir.path().join("sheets")).unwrap();
+    let dxf = invoke(
+        &[
+            "--export-drawing",
+            "Desk assembly",
+            "--page",
+            "A-02",
+            "--output",
+            "sheets/top.dxf",
+        ],
+        true,
+    );
+    assert_eq!(dxf["pages"][0]["id"], book["pages"][1]["id"]);
+    assert!(read("sheets/top.dxf").starts_with(b"0\nSECTION\n"));
+    let svg = invoke(
+        &[
+            "--export-drawing",
+            book["book"].as_str().unwrap(),
+            "--page",
+            book["pages"][0]["id"].as_str().unwrap(),
+            "--output",
+            "front.svg",
+        ],
+        true,
+    );
+    assert_eq!(svg["pages"][0]["number"], "A-01");
+    assert!(read("front.svg").starts_with(b"<svg "));
+    for path in ["all.dxf", "missing/desk.pdf", "desk.png"] {
+        invoke(
+            &["--export-drawing", "Desk assembly", "--output", path],
+            false,
+        );
+        assert!(!dir.path().join(path).exists());
+    }
+    assert!(!dir.path().join("missing").exists());
+    assert_eq!(std::fs::read(&project).unwrap(), saved);
+}
+
+#[test]
+fn stdio_reopens_and_exports_saved_drawings_and_native_scenes() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("desk.tcd");
+    let args = [
+        "--project",
+        project.to_str().unwrap(),
+        "--export-dir",
+        dir.path().to_str().unwrap(),
+    ];
+    let mut client = Client::start(&args);
+    create_desk_panel(&mut client);
     let drawing = client.ok(
         "set_drawing",
         json!({"expected_revision":2,"name":"Assembly",

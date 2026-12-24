@@ -9,6 +9,7 @@ mod bundled_library;
 mod capture;
 mod command;
 mod desktop_update;
+mod drawing_cli;
 mod drawings;
 mod exchange;
 mod external_queries;
@@ -47,9 +48,16 @@ enum Action {
     FinishUpdate(PathBuf),
     Mcp(mcp::Options),
     Command(command::Options),
+    Drawing(drawing_cli::Options),
 }
 fn parse_action(arguments: impl Iterator<Item = OsString>) -> Result<Action, String> {
     let arguments: Vec<_> = arguments.collect();
+    if matches!(
+        arguments.first().and_then(|a| a.to_str()),
+        Some("--list-drawings" | "--export-drawing")
+    ) {
+        return drawing_cli::parse(&arguments).map(Action::Drawing);
+    }
     if arguments.first().is_some_and(|a| a == "--command") {
         return command::parse(&arguments[1..]).map(Action::Command);
     }
@@ -137,6 +145,7 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
         | Action::Capture(_, _)
         | Action::Record(_, _)
         | Action::Mcp(_)
+        | Action::Drawing(_)
         | Action::Command(_) => Some(portable_resources::activate().inspect_err(|error| {
             if matches!(action, Action::Run(_) | Action::RunRustModel(_)) {
                 record_startup_error(error);
@@ -155,7 +164,7 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
             .inspect_err(|error| record_startup_error(error)),
         Action::Help => {
             println!(
-                "{} {}\n\nUsage: multicad [PROJECT.tcd | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       multicad --record TRUSTED_TIMELINE.json NEW_OUTPUT_DIRECTORY\n       multicad --capture TRUSTED_RECIPE.json NEW_OUTPUT_DIRECTORY\n       multicad --rust-model [PROJECT.tcd]\n       multicad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       multicad --mcp --app [--socket PATH]\n       multicad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
+                "{} {}\n\nUsage: multicad [PROJECT.tcd | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       multicad --record TRUSTED_TIMELINE.json NEW_OUTPUT_DIRECTORY\n       multicad --capture TRUSTED_RECIPE.json NEW_OUTPUT_DIRECTORY\n       multicad --rust-model [PROJECT.tcd]\n       multicad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       multicad --mcp --app [--socket PATH]\n       multicad --list-drawings --project FILE.tcd\n       multicad --export-drawing BOOK --project FILE.tcd [--page PAGE] --output FILE.pdf|FILE.dxf|FILE.svg\n       multicad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\nDrawing commands read an existing project and print a JSON receipt. Select a book by ID or unique name and a page by ID, sheet number or unique title. PDF includes the whole book by default. DXF and SVG require one page. Select a new file in an existing folder.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
                 build.product, build.version
             );
             if portable_resources::embedded() {
@@ -194,6 +203,7 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
         }
         Action::Mcp(options) => mcp::run(options),
         Action::Command(options) => command::run(options),
+        Action::Drawing(options) => drawing_cli::run(options),
     }
 }
 /// Finder launches have no attached terminal. Retain a private temporary

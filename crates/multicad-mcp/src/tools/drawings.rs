@@ -24,14 +24,49 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListDrawingsArgs {
-    /// Omit to inspect all drawing books.
+    /// Book ID or unique exact name. Omit to inspect all drawing books.
     book: Option<String>,
+}
+
+/// Stable IDs win over human-readable labels. Do not silently choose the
+/// first match when two sheets have the same title or a title is a number.
+pub(super) fn selector(
+    value: &str,
+    kind: &str,
+    mut matches: impl Iterator<Item = EntityId>,
+) -> Result<EntityId, ToolError> {
+    if let Ok(id) = EntityId::parse(value) {
+        return Ok(id);
+    }
+    if value.trim().is_empty() {
+        return Err(ToolError::invalid(format!("Empty {kind} selector")));
+    }
+    let selected = matches.next().ok_or_else(|| {
+        ToolError::new(
+            "not_found",
+            format!("No {kind} matches '{value}'. Use list_drawings to see the available IDs."),
+        )
+    })?;
+    if matches.next().is_some() {
+        return Err(ToolError::invalid(format!(
+            "Ambiguous {kind} '{value}'. Use its ID from list_drawings."
+        )));
+    }
+    Ok(selected)
+}
+
+pub(super) fn book_id(document: &Document, value: &str) -> Result<EntityId, ToolError> {
+    selector(
+        value,
+        "drawing",
+        drawings::books(document).filter(|&id| document.get(id).is_some_and(|e| e.name == value)),
+    )
 }
 
 pub(super) fn list_drawings(host: &dyn Host, _: &Request, args: ListDrawingsArgs) -> ToolResult {
     let (document, revision, _) = snapshot(host)?;
     let books = match args.book {
-        Some(book) => vec![id(&book)?],
+        Some(book) => vec![book_id(&document, &book)?],
         None => drawings::books(&document).collect(),
     };
     let mut result = vec![];

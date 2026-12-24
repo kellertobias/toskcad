@@ -36,7 +36,7 @@ fn drawing(folder: Option<std::path::PathBuf>) -> (Headless, Value) {
     );
     let page = |number, direction| {
         json!({
-            "number":number, "paper":"a3",
+            "number":number, "paper":"a3","title":"Stock views",
             "views":[{"direction":direction, "sources":[part.body], "position_mm":[140,110], "scale":[1,2]}]
         })
     };
@@ -87,6 +87,37 @@ fn export_drawing_writes_book_and_single_pages_from_model_geometry() {
             _ => unreachable!(),
         }
     }
+}
+
+#[test]
+fn saved_drawing_selectors_resolve_names_and_numbers_and_refuse_ambiguous_titles() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, source) = drawing(Some(dir.path().to_owned()));
+    let list = dispatch(
+        &host,
+        &call(),
+        "list_drawings",
+        json!({"book":"Shop drawing"}),
+    )
+    .unwrap();
+    assert_eq!(list["drawings"][0]["book"], source["book"]);
+    let run = |book, page| {
+        dispatch(
+            &host,
+            &call(),
+            "export_drawing",
+            json!({"book":book,"page":page,"file_name":"selected.dxf"}),
+        )
+    };
+    assert_eq!(run("Missing", "01").unwrap_err().code, "not_found");
+    assert_eq!(run("Shop drawing", "1").unwrap_err().code, "not_found");
+    assert_eq!(
+        run("Shop drawing", "Stock views").unwrap_err().code,
+        "invalid_request"
+    );
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    let result = run("Shop drawing", "02").unwrap();
+    assert_eq!(result["pages"][0]["id"], source["pages"][1]["id"]);
 }
 
 #[test]

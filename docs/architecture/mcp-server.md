@@ -220,6 +220,7 @@ schema is generated from the Rust argument types with schemars and returned by
 | `set_stair` | yes | Straight, quarter-turn or half-turn stair between levels, with geometric riser/going notes |
 | `create_envelope` | yes | Service envelope around a placed Part or Instance |
 | `check_clearances` | no | Overlap of every service envelope with final model solids |
+| `set_material_drawing_style` | yes | Set independent cut and surface patterns and colors on a material |
 | `list_drawings` | no | Find drawing books and inspect page and view IDs, sources and settings |
 | `set_drawing` | yes | Create or edit a book, its sheets and model views in one undoable change |
 | `export_drawing` | no | Write a multi-page PDF or a single PDF, SVG or DXF sheet |
@@ -302,6 +303,36 @@ schema is generated from the Rust argument types with schemars and returned by
 and bounds, and each placed instance's component, solid count, volume and
 bounds.
 
+### Export from a saved project
+
+Run these commands from a directory containing `desk.tcd`. The output
+directory must exist. Use new file names. Listing and exporting open the
+project read-only, print a JSON receipt and exit without opening a window.
+
+```sh
+multicad --list-drawings --project desk.tcd
+multicad --export-drawing "Desk assembly" --project desk.tcd --output assembly.pdf
+multicad --export-drawing "Desk assembly" --project desk.tcd --page A-02 --output top.dxf
+```
+
+For MCP, launch `multicad --mcp --read-only --project desk.tcd --export-dir .`.
+Call `list_drawings` with `{}`, then use `export_drawing` with either of
+these argument sets.
+
+```json
+{"book":"Desk assembly","file_name":"assembly.pdf"}
+```
+
+```json
+{"book":"Desk assembly","page":"A-02","file_name":"top.dxf"}
+```
+
+Both interfaces select a drawing by ID or exact name and a sheet by ID,
+printed number or title. Keep leading zeros. Ambiguous names require IDs.
+Omit the sheet for a complete PDF. For DXF and SVG, select one sheet unless
+the drawing already has just one. To export from another project, start a
+separate scoped server with its file path.
+
 ### Drawing and render workflow
 
 Read `document_info` and `evaluate_model` first. Use actual part, instance
@@ -342,6 +373,22 @@ session wait for acceptance, then read the current revision and IDs again.
 PDF includes every page in book order unless you select one. SVG and DXF
 require a page ID for multi-page books. DXF uses paper millimetres. Native
 drawing checks block unresolved views, detached dimensions and stale tables.
+
+In an editable session, use `set_material_drawing_style` with the material
+ID from `create_panel_stock` or `list_entities` and the current revision.
+
+```json
+{
+  "expected_revision": 1, "material": "MATERIAL",
+  "drawing_surface": {"pattern": "solid", "color_rgb": [86, 171, 166]},
+  "drawing_cut": {"pattern": "cross", "color_rgb": [9, 102, 108],
+                  "spacing_mm": 2.5, "line_width_mm": 0.28, "angle_deg": 45}
+}
+```
+
+Omit either field to keep its setting. Pass `null` to restore the default.
+Use `{"pattern":"none"}` to suppress the fill. These [drawing styles](shared-materials.md#drawing-colors)
+leave the model color unchanged.
 
 Use `list_render_scenes` to find `SCENE` or create a scene with
 `set_render_scene`. Export uses its saved active camera, lighting, display

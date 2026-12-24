@@ -1,5 +1,9 @@
 //! Native paper exports use the same checked sheet plan as the desktop.
-use super::{Request, ToolResult, compile_without_display, id, output};
+use super::{
+    Request, ToolResult, compile_without_display,
+    drawings::{book_id, selector},
+    output,
+};
 use crate::{error::ToolError, host::Host};
 use multicad_core::{
     drawings::{self, dxf, pdf, svg},
@@ -13,9 +17,9 @@ use serde_json::json;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DrawingExportArgs {
-    /// Drawing book ID returned by list_drawings or set_drawing.
+    /// Drawing book ID or unique exact name from list_drawings.
     pub book: String,
-    /// Page ID. Omit for all pages in a PDF or for a single-page book.
+    /// Page ID, exact sheet number or unique sheet title. Omit for all pages in a PDF or for a single-page book.
     pub page: Option<String>,
     /// Bare name with .pdf, .svg or .dxf extension. DXF uses paper millimetres.
     pub file_name: String,
@@ -40,10 +44,18 @@ pub(super) fn export_drawing(
         .unwrap()
         .to_string_lossy()
         .to_ascii_lowercase();
-    let book = id(&args.book)?;
+    let book = book_id(&document, &args.book)?;
     let drawing = drawings::read(&document, book)?;
     let pages = if let Some(page) = args.page {
-        let page = id(&page)?;
+        let page = selector(
+            &page,
+            "sheet",
+            drawing
+                .pages
+                .iter()
+                .filter(|p| p.number == page || p.info.title == page)
+                .map(|p| p.id),
+        )?;
         let selected = drawing
             .pages
             .iter()
