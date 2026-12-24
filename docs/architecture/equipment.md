@@ -15,6 +15,10 @@ Select a level and open **Model → Architecture**. Choose a family, set the dim
 
 Choose the drive, entrances or seat count before Apply. A placed object keeps its family so you can edit its dimensions without changing its Library reference. Place another family to change configuration.
 
+### Placement
+
+During placement and moves, a lift or shaft can snap flush to another lift or shaft, or to the side of a stair. Use **Rotate 90°** or enter an angle to align the intended side. The preview highlights the contact. Hold Shift to place freely or clear **Snap to lifts, shafts and stairs** to keep just the grid setting. Automatic snaps avoid blocking entrances and overlapping nearby vertical equipment. This sets the placement once. To make stairs follow a lift after it moves, use [Around lift](levels.md).
+
 ### Lifts and service shafts
 
 Use **Lifts → Service shaft** for a fixed ladder and access hatches. For a lift, choose a drive and entrance layout. The selected **Start level** anchors the base. Choose **End level** to span the building, or keep **Same level** for a single landing. The inspector calculates the number of levels and travel from the building elevations. Set **Section height** to fit within the shortest floor spacing.

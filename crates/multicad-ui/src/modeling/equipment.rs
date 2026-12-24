@@ -11,6 +11,7 @@ use multicad_core::{
 use multicad_precision::PortableMath as _;
 use std::cell::RefCell;
 
+mod snap;
 mod vertical;
 
 #[derive(Clone, Debug)]
@@ -57,6 +58,8 @@ pub(super) struct EquipmentPanel {
     placing: bool,
     placed: bool,
     snap: bool,
+    face_snap: bool,
+    targets: Option<snap::Targets>,
     repeat: bool,
     error: Option<String>,
     seed: RefCell<Option<equipment::EquipmentPlaceRequest>>,
@@ -107,6 +110,8 @@ impl EquipmentPanel {
             placing: true,
             placed: false,
             snap: true,
+            face_snap: true,
+            targets: None,
             repeat: false,
             error: None,
             seed: RefCell::new(None),
@@ -537,6 +542,12 @@ impl EquipmentPanel {
             changed |= number(ui, label, "mm", value, 1. ..=100_000.);
         }
         if vertical {
+            ui.checkbox(&mut self.face_snap, text("Snap to lifts, shafts and stairs"))
+                .on_hover_text(text("Align parallel faces without blocking doors. A highlighted edge shows the contact. Hold Shift to place freely."));
+            if controls::inspector_action(ui, text("Rotate 90°"), true).clicked() {
+                self.rotation = (self.rotation + 90.).rem_euclid(360.);
+                changed = true;
+            }
             changed |= self.vertical_controls(ui, document);
         } else {
             let floors: Vec<_> = model::levels(document)
@@ -730,21 +741,42 @@ impl EquipmentPanel {
             .floor
             .and_then(|id| model::resolve_level(document, &parameters, id).ok())
             .map_or(0., |l| l.elevation_mm);
+        let vertical = self.kind.preset().category == equipment::Category::Lifts;
+        let base_z = if vertical {
+            floor_z + self.height
+        } else {
+            floor_z
+        };
         let frame = multicad_core::sketch::Frame {
-            origin: [0., 0., floor_z],
+            origin: [0., 0., base_z],
             u: [1., 0., 0.],
             v: [0., 1., 0.],
             n: [0., 0., 1.],
         };
         let hit = view
             .pointer
+            .filter(|p| view.rect.contains(*p))
             .and_then(|p| view.camera.on_plane(p, view.rect, frame));
+        let mut contact = None;
         let mut host = self.host(document).ok();
         if self.placing
-            && let Some(mut point) = hit
+            && let Some(raw) = hit
         {
-            if self.snap {
-                point = point.map(|v| (v / 100.).round() * 100.);
+            let free = vertical
+                && view.painter.ctx().input(|input| {
+                    if view.clicked {
+                        crate::selection_input::primary_click_modifiers(input, view.rect).shift
+                    } else {
+                        input.modifiers.shift
+                    }
+                });
+            let mut point = if self.snap && !free {
+                raw.map(|v| (v / 100.).round() * 100.)
+            } else {
+                raw
+            };
+            if vertical && self.face_snap && !free {
+                contact = self.snap_vertical(document, &parameters, &view, base_z, raw, &mut point);
             }
             match &mut host {
                 Some(HostPlacement::Floor { xy, .. } | HostPlacement::Ceiling { xy, .. }) => {
@@ -825,6 +857,9 @@ impl EquipmentPanel {
             project([0., y[0] - 200., 0.]) - project([0., 0., 0.]),
             stroke,
         );
+        if let Some(contact) = contact {
+            contact.paint(&view, base_z);
+        }
         if self.placing && view.clicked && hit.is_some() {
             self.accept_position(host, &parameters);
             return true;
