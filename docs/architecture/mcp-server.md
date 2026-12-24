@@ -237,7 +237,8 @@ schema is generated from the Rust argument types with schemars and returned by
 | `compare_architectural_symbol_update` | no | Explicit Library revision comparison and per-record repairs without changing the pin |
 | `update_architectural_symbol` | yes | Atomic pin and instance replacement with repairs; see [architectural symbols](architectural-symbols.md) |
 | `create_wall_type`, `edit_wall_type` | yes | Reusable wall types; a type edit rebuilds every wall that does not override the value (see [walls](walls.md)) |
-| `create_opening_type` | yes | Reusable door (hinge, swing) or window type with width, height and sill |
+| `create_opening_type`, `edit_opening_type` | yes | Reusable hinged door, track door or window with width, height and sill. For edits pass the existing `opening_type` ID in place of the name. Shared placements update together. |
+| Track door options | | For a reusable type or `set_wall_opening.new_type`, use `kind: "track_door"` and one `style` of `slide_start`, `slide_end`, `bi_parting`, `bypass`, `roller_inside`, `roller_outside` or `sectional`. Omit hinge, swing and door orientation. Inside is left along the wall path. |
 | `create_wall`, `edit_wall` | yes | Wall along a path or closed loop with overrides and openings, evaluated natively before commit; an edit keeps vertical cutouts |
 | `inspect_wall` | no | A wall's resolved segments, doors, windows and vertical cutouts with IDs, plus any placement diagnostic |
 | `set_wall_opening` | yes | Add a door or window to one segment at an offset, or edit one by ID, with an existing or new opening type |

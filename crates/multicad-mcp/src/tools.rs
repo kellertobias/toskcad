@@ -198,15 +198,15 @@ pub use wall_layers::{
 };
 use wall_layers::{create_layered_wall_type, edit_layered_wall_type, inspect_wall_construction};
 pub use walls::{
-    CreateWallArgs, EditWallArgs, EditWallTypeArgs, FaceArg, InspectVerticalCutoutArgs,
-    InspectWallArgs, NewOpeningTypeArg, OpeningTypeArgs, PlanRectangleArg,
-    RemoveVerticalCutoutArgs, RemoveWallOpeningArgs, VerticalCutoutArgs, WallArgs, WallOpeningArgs,
-    WallTypeArgs,
+    CreateWallArgs, EditOpeningTypeArgs, EditWallArgs, EditWallTypeArgs, FaceArg,
+    InspectVerticalCutoutArgs, InspectWallArgs, NewOpeningTypeArg, OpeningTypeArgs,
+    PlanRectangleArg, RemoveVerticalCutoutArgs, RemoveWallOpeningArgs, VerticalCutoutArgs,
+    WallArgs, WallOpeningArgs, WallTypeArgs,
 };
 use walls::{
-    create_opening_type, create_wall, create_wall_type, edit_wall, edit_wall_type,
-    inspect_vertical_cutout, inspect_wall, remove_vertical_cutout, remove_wall_opening,
-    set_vertical_cutout, set_wall_opening,
+    create_opening_type, create_wall, create_wall_type, edit_opening_type, edit_wall,
+    edit_wall_type, inspect_vertical_cutout, inspect_wall, remove_vertical_cutout,
+    remove_wall_opening, set_vertical_cutout, set_wall_opening,
 };
 pub use weldment::{
     ConnectArgs, EditMemberArgs, EditProfileSectionArgs, MembersArgs, ProfileStockArgs,
@@ -588,8 +588,11 @@ tools! {
         "Change a wall type. Every wall of the type rebuilds unless it overrides the changed value; walls still using the previous type material follow a material change. All affected walls are evaluated natively before the edit commits.",
         edit_wall_type;
     "create_opening_type" => OpeningTypeArgs, "Create door or window type", false,
-        "Create a reusable door (hinge start/end, swing left/right) or window type with width, height and sill. Commits one transaction.",
+        "Create a reusable door (hinge start/end, swing left/right), track_door (style slide_start, slide_end, bi_parting, bypass, roller_inside, roller_outside or sectional) or window with width, height and sill. Inside is the left face of the directed wall segment, outside the right.",
         create_opening_type;
+    "edit_opening_type" => EditOpeningTypeArgs, "Edit door or window type", false,
+        "Replace the full definition of a shared door, track_door or window type, retaining its ID and name. Rebuilds all affected walls before committing. For one placement only use set_wall_opening instead.",
+        edit_opening_type;
     "create_wall" => CreateWallArgs, "Create wall", false,
         "Draw a wall of a wall type along a path (world X/Y mm, optionally closed into a room) with optional thickness/height/justification overrides and door/window openings placed by segment and offset. The mitered wall and its cut openings are evaluated natively before the transaction commits; unsupported joints or openings are refused with a reason.",
         create_wall;
@@ -597,10 +600,10 @@ tools! {
         "Replace a wall's path, overrides and openings, keeping its Part, the identities of openings at the same positions and its vertical cutouts. Evaluated natively before commit.",
         edit_wall;
     "inspect_wall" => InspectWallArgs, "Inspect wall", true,
-        "Report a wall's resolved segments (index, start, direction, length), thickness, height, base, and every door, window and vertical cutout with its ID, segment, offset and size, plus any current placement diagnostic. Use the segment indices and IDs with set_wall_opening, set_vertical_cutout and remove_wall_opening.",
+        "Report a wall's resolved segments (index, start, direction, length), thickness, height, base, and every door, window and vertical cutout with its ID, segment, offset and size, plus track_door style or hinged door orientation and any current placement diagnostic. Use the segment indices and IDs with set_wall_opening, set_vertical_cutout and remove_wall_opening.",
         inspect_wall;
     "set_wall_opening" => WallOpeningArgs, "Place or edit door/window", false,
-        "Add a door or window to one wall segment at an offset (from the segment start to the start jamb), or edit an existing one by ID, with an existing opening type or a new type committed in the same transaction and optional width/height/sill overrides. Misfitting, top-reaching or overlapping openings are refused with a reason; the wall is evaluated natively before the one transaction commits.",
+        "Add a door, track_door or window to one wall segment at an offset (from the segment start to the start jamb), or edit an existing one by ID, with an existing opening type or a new type committed in the same transaction and optional width/height/sill overrides. Misfitting, top-reaching or overlapping openings are refused with a reason; the wall is evaluated natively before the one transaction commits.",
         set_wall_opening;
     "set_wood_box" => WoodBoxArgs, "Create or edit Wood Box", false,
         "Create or edit one canonical six-face wood box. Shared panel stock supplies thickness/material. Choose butt, mitre or finger as the default and optionally override the joint where two faces meet. Missing faces leave open edges. Recipe and face identities are preserved. Native preflight validates all panel geometry and downstream operations before committing.", set_wood_box;

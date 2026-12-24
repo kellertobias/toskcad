@@ -10,8 +10,8 @@ use multicad_core::{
     model::{
         self, BodyOutput, CutoutPlacement, DoorOrientation, Hinge, Justification, NewType,
         NewTypeKind, Opening, OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing,
-        VerticalCutout, WallDefinition, WallFace, WallOpeningChange, WallRequest, WallRoute,
-        WallTypeDefinition, WindowPanel, WindowPanelMotion, length,
+        TrackDoorStyle, VerticalCutout, WallDefinition, WallFace, WallOpeningChange, WallRequest,
+        WallRoute, WallTypeDefinition, WindowPanel, WindowPanelMotion, length,
     },
     parameters::Unit,
 };
@@ -62,10 +62,35 @@ pub struct EditWallTypeArgs {
     pub material: Option<String>,
 }
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum OpeningKindArg {
     Door,
+    TrackDoor,
     Window,
+}
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum TrackDoorStyleArg {
+    SlideStart,
+    SlideEnd,
+    BiParting,
+    Bypass,
+    RollerInside,
+    RollerOutside,
+    Sectional,
+}
+impl From<TrackDoorStyleArg> for TrackDoorStyle {
+    fn from(style: TrackDoorStyleArg) -> Self {
+        match style {
+            TrackDoorStyleArg::SlideStart => Self::SlideStart,
+            TrackDoorStyleArg::SlideEnd => Self::SlideEnd,
+            TrackDoorStyleArg::BiParting => Self::BiParting,
+            TrackDoorStyleArg::Bypass => Self::Bypass,
+            TrackDoorStyleArg::RollerInside => Self::RollerInside,
+            TrackDoorStyleArg::RollerOutside => Self::RollerOutside,
+            TrackDoorStyleArg::Sectional => Self::Sectional,
+        }
+    }
 }
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -123,31 +148,46 @@ struct WindowPanelArg {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct OpeningTypeArgs {
     pub expected_revision: u64,
     pub name: String,
-    pub kind: OpeningKindArg,
-    /// Doors: the jamb carrying the hinge, along the wall segment (default start).
+    #[serde(flatten)]
+    definition: OpeningSpecArg,
+}
+#[derive(Deserialize, JsonSchema)]
+pub struct EditOpeningTypeArgs {
+    pub expected_revision: u64,
+    pub opening_type: String,
+    #[serde(flatten)]
+    definition: OpeningSpecArg,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct OpeningSpecArg {
+    kind: OpeningKindArg,
+    /// Required for track_door only. Sliding follows the path. Inside means the left face, outside the right.
     #[serde(default)]
-    pub hinge: Option<HingeArg>,
-    /// Doors: the side of the wall path the leaf opens to (default left).
+    style: Option<TrackDoorStyleArg>,
+    /// Hinged doors only. The hinge jamb along the wall segment (default start).
     #[serde(default)]
-    pub swing: Option<SwingArg>,
+    hinge: Option<HingeArg>,
+    /// Hinged doors only. The side of the wall path the leaf opens to (default left).
+    #[serde(default)]
+    swing: Option<SwingArg>,
     /// Window panels in order from the start to the end of the opening.
     #[serde(default)]
     panels: Option<Vec<WindowPanelArg>>,
-    /// Required for legacy window and door types. A configured window derives it from its panels.
+    /// Required except for a configured window, which derives width from its panels.
     #[serde(default)]
-    pub width: Option<Quantity>,
-    pub height: Quantity,
-    pub sill: Quantity,
+    width: Option<Quantity>,
+    height: Quantity,
+    sill: Quantity,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpeningArg {
     pub opening_type: String,
-    /// Door orientation for this opening. Omit to use the type or retain the existing override.
+    /// Hinged doors only. Omit to use the type or retain the existing override.
     #[serde(default)]
     pub door_orientation: Option<DoorOrientationArg>,
     /// Zero-based wall segment index.
@@ -503,24 +543,9 @@ pub(super) fn create_opening_type(
     with(host, move |target| {
         revision_guard(target, args.expected_revision)?;
         let session = target.session();
-        let (doc, ev) = (session.document(), session.parameters());
-        let value = {
-            let q = q_ref(doc, ev);
-            let (kind, width) = opening_kind_and_width(
-                args.kind,
-                args.hinge,
-                args.swing,
-                args.panels.as_deref(),
-                args.width.as_ref(),
-                &q,
-            )?;
-            OpeningTypeDefinition {
-                kind,
-                width,
-                height: q(&args.height)?,
-                sill: q(&args.sill)?,
-            }
-        };
+        let value = args
+            .definition
+            .resolve(&q_ref(session.document(), session.parameters()))?;
         let (opening_type, prepared) = model::prepare_opening_type(
             session,
             args.expected_revision,
@@ -531,6 +556,34 @@ pub(super) fn create_opening_type(
         let revision = commit(target, &call, prepared)?;
         Ok(json!({ "revision": revision, "opening_type": opening_type }))
     })?
+}
+pub(super) fn edit_opening_type(
+    host: &dyn Host,
+    call: &Request,
+    args: EditOpeningTypeArgs,
+) -> ToolResult {
+    let ty = id(&args.opening_type)?;
+    let revision = args.expected_revision;
+    let call_owned = call.clone();
+    let prepared = with(host, move |target| {
+        revision_guard(target, revision)?;
+        let session = target.session();
+        let value = args
+            .definition
+            .resolve(&q_ref(session.document(), session.parameters()))?;
+        Ok::<_, ToolError>(model::prepare_opening_type_edit(
+            session,
+            revision,
+            call_owned.actor.clone(),
+            ty,
+            &value,
+        )?)
+    })??;
+    // A type can be shared across walls with different placement constraints.
+    compile(prepared.document(), revision, call)?;
+    let call = call.clone();
+    let committed = with(host, move |target| commit(target, &call, prepared))??;
+    Ok(json!({ "revision": committed, "opening_type": ty }))
 }
 fn revision_matches(current: u64, expected: u64) -> Result<(), ToolError> {
     if current == expected {
@@ -650,22 +703,10 @@ pub enum FaceArg {
 }
 /// A door or window type created in the same transaction as the placement.
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct NewOpeningTypeArg {
     pub name: String,
-    pub kind: OpeningKindArg,
-    #[serde(default)]
-    pub hinge: Option<HingeArg>,
-    #[serde(default)]
-    pub swing: Option<SwingArg>,
-    /// Window panels in order from the start to the end of the opening.
-    #[serde(default)]
-    panels: Option<Vec<WindowPanelArg>>,
-    /// Required for legacy window and door types. A configured window derives it from its panels.
-    #[serde(default)]
-    pub width: Option<Quantity>,
-    pub height: Quantity,
-    pub sill: Quantity,
+    #[serde(flatten)]
+    definition: OpeningSpecArg,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -682,7 +723,7 @@ pub struct WallOpeningArgs {
     /// A new reusable type committed together with the placement.
     #[serde(default)]
     pub new_type: Option<NewOpeningTypeArg>,
-    /// Door orientation for this opening. Omit to use the type or retain the existing override.
+    /// Hinged doors only. Omit to use the type or retain the existing override.
     #[serde(default)]
     pub door_orientation: Option<DoorOrientationArg>,
     /// Zero-based wall segment index (see inspect_wall).
@@ -777,51 +818,77 @@ pub struct InspectWallArgs {
     pub wall: String,
 }
 
-fn opening_kind_and_width(
-    kind: OpeningKindArg,
-    hinge: Option<HingeArg>,
-    swing: Option<SwingArg>,
-    panels: Option<&[WindowPanelArg]>,
-    width: Option<&Quantity>,
-    q: &dyn Fn(&Quantity) -> Result<multicad_core::constraint_sketch::Dimension, ToolError>,
-) -> Result<(OpeningKind, multicad_core::constraint_sketch::Dimension), ToolError> {
-    if let Some(panels) = panels {
-        if matches!(kind, OpeningKindArg::Door) {
-            return Err(ToolError::invalid("Only windows have configurable panels"));
+impl OpeningSpecArg {
+    fn resolve(
+        &self,
+        q: &dyn Fn(&Quantity) -> Result<multicad_core::constraint_sketch::Dimension, ToolError>,
+    ) -> Result<OpeningTypeDefinition, ToolError> {
+        if !matches!(self.kind, OpeningKindArg::Door)
+            && (self.hinge.is_some() || self.swing.is_some())
+        {
+            return Err(ToolError::invalid(
+                "Only hinged doors accept hinge and swing",
+            ));
         }
-        let panels = panels
-            .iter()
-            .map(|panel| {
-                let width_mm = q(&panel.width)?
-                    .value_in(Unit::Millimeter, None)
-                    .map_err(ToolError::invalid)?;
-                let motion = match panel.motion {
-                    WindowPanelMotionArg::Sliding { direction } => WindowPanelMotion::Sliding {
-                        direction: direction.into(),
+        if !matches!(self.kind, OpeningKindArg::TrackDoor) && self.style.is_some() {
+            return Err(ToolError::invalid("Only track_door accepts style"));
+        }
+        let width = self.width.as_ref().map(q).transpose()?;
+        let (kind, width) = if let Some(panels) = &self.panels {
+            if !matches!(self.kind, OpeningKindArg::Window) {
+                return Err(ToolError::invalid("Only windows have configurable panels"));
+            }
+            let panels = panels
+                .iter()
+                .map(|panel| {
+                    let width_mm = q(&panel.width)?
+                        .value_in(Unit::Millimeter, None)
+                        .map_err(ToolError::invalid)?;
+                    let motion = match panel.motion {
+                        WindowPanelMotionArg::Sliding { direction } => WindowPanelMotion::Sliding {
+                            direction: direction.into(),
+                        },
+                        WindowPanelMotionArg::Hinged { hinge } => WindowPanelMotion::Hinged {
+                            hinge: hinge.into(),
+                        },
+                    };
+                    Ok(WindowPanel { width_mm, motion })
+                })
+                .collect::<Result<Vec<_>, ToolError>>()?;
+            let total = WindowPanel::total_width_mm(&panels)?;
+            (
+                OpeningKind::PanelWindow { panels },
+                width.unwrap_or_else(|| length(total)),
+            )
+        } else {
+            let kind = match self.kind {
+                OpeningKindArg::Window => OpeningKind::Window,
+                OpeningKindArg::Door => OpeningKind::Door {
+                    hinge: self.hinge.map_or(Hinge::Start, Hinge::from),
+                    swing: match self.swing {
+                        Some(SwingArg::Right) => Swing::Right,
+                        _ => Swing::Left,
                     },
-                    WindowPanelMotionArg::Hinged { hinge } => WindowPanelMotion::Hinged {
-                        hinge: hinge.into(),
-                    },
-                };
-                Ok(WindowPanel { width_mm, motion })
-            })
-            .collect::<Result<Vec<_>, ToolError>>()?;
-        let total = WindowPanel::total_width_mm(&panels)?;
-        let width = width.map(q).transpose()?.unwrap_or_else(|| length(total));
-        return Ok((OpeningKind::PanelWindow { panels }, width));
+                },
+                OpeningKindArg::TrackDoor => OpeningKind::TrackDoor {
+                    style: self
+                        .style
+                        .ok_or_else(|| ToolError::invalid("Give a style for track_door"))?
+                        .into(),
+                },
+            };
+            (
+                kind,
+                width.ok_or_else(|| ToolError::invalid("Give the opening type width"))?,
+            )
+        };
+        Ok(OpeningTypeDefinition {
+            kind,
+            width,
+            height: q(&self.height)?,
+            sill: q(&self.sill)?,
+        })
     }
-    let kind = match kind {
-        OpeningKindArg::Window => OpeningKind::Window,
-        OpeningKindArg::Door => OpeningKind::Door {
-            hinge: hinge.map_or(Hinge::Start, Hinge::from),
-            swing: match swing {
-                Some(SwingArg::Right) => Swing::Right,
-                _ => Swing::Left,
-            },
-        },
-    };
-    let width = q(width.ok_or_else(|| ToolError::invalid("Give the opening type width"))?)?;
-    Ok((kind, width))
 }
 fn read_current_wall(
     document: &multicad_core::document::Document,
@@ -898,22 +965,9 @@ pub(super) fn set_wall_opening(
         }
         (Some(t), None) => id(t)?,
         (None, Some(t)) => {
-            let (kind, width) = opening_kind_and_width(
-                t.kind,
-                t.hinge,
-                t.swing,
-                t.panels.as_deref(),
-                t.width.as_ref(),
-                &q,
-            )?;
             let ty = NewType::new(
                 t.name.clone(),
-                NewTypeKind::Opening(OpeningTypeDefinition {
-                    kind,
-                    width,
-                    height: q(&t.height)?,
-                    sill: q(&t.sill)?,
-                }),
+                NewTypeKind::Opening(t.definition.resolve(&q)?),
             );
             let tid = ty.id;
             new_types.push(ty);
@@ -1240,11 +1294,18 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
         .map(|(o, s)| {
             let mut receipt = json!({
                 "opening": o.id, "opening_type": s.opening_type,
-                "kind": if o.kind.is_window() { "window" } else { "door" },
+                "kind": match &o.kind {
+                    OpeningKind::Door {..} => "door",
+                    OpeningKind::TrackDoor {..} => "track_door",
+                    OpeningKind::Window | OpeningKind::PanelWindow {..} => "window",
+                },
                 "door_orientation": o.kind.door_orientation(),
                 "segment": o.segment, "offset_mm": o.offset_mm, "width_mm": o.width_mm,
                 "height_mm": o.height_mm, "sill_mm": o.sill_mm,
             });
+            if let OpeningKind::TrackDoor { style } = &o.kind {
+                receipt["style"] = json!(style);
+            }
             if let Some(panels) = o.kind.window_panels() {
                 receipt["panels"] = json!(panels);
             }

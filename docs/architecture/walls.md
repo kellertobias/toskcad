@@ -13,9 +13,9 @@ solid and plan symbols).
   Justification says which side of the drawn path the wall occupies: center,
   left or right, looking along the path.
 - **Opening type.** An `architecture.opening_type` extension entity. It holds
-  the kind, width, height and sill. The kind is either a window or a door; a
-  door also records its hinge jamb (start or end along the segment) and its
-  swing side (left or right of the path).
+  the kind, width, height and sill. Hinged doors also record a hinge jamb
+  (start or end along the segment) and a swing side (left or right of the
+  path). Sliding and garage doors store a track style instead.
 - **Wall.** An `architecture.wall` feature with one output Part. It owns:
   - its path: world X/Y points on the plane z = base, open or closed into a
     room;
@@ -292,8 +292,17 @@ architectural plan: a horizontal cut through the wall solid.
   swings and dashed outlines 0.13 mm.
 - **Openings and the cut height.** For an opening the cut passes through
   (sill <= cut < head):
-  - **Doors:** the leaf drawn open at 90° from the hinge on the swing-side
+  - **Hinged doors:** the leaf drawn open at 90° from the hinge on the swing-side
     face, plus a quarter-circle swing arc, inside the real gap in the cut.
+  - **Sliding doors** have a single leaf sliding toward the wall segment's
+    start or end, two leaves parting at the center, or two bypass leaves on
+    parallel tracks. The arrows show the direction of travel.
+  - **Garage doors** have a roller shutter with its housing inside (left of
+    the directed path) or outside (right), or a sectional door with overhead
+    rails extending inside. Reverse the wall path to swap inside and outside.
+    As with hinged doors, the opening is an exact subtraction. The leaves,
+    track and housing are display details and plan symbols. Allow room for
+    travel and check clearances separately.
   - **Windows:** two pane lines inside the cut void; the jambs come from the
     cut and the sill below is drawn as projected lines.
 
@@ -358,8 +367,10 @@ through the shared page render.
     10 mm; an orange outline previews the footprint while hovering. The
     wall, segment and offset can also be entered in the Inspector.
   - **Type.** Doors and windows use an existing type of their kind or define
-    a new one (with hinge and swing for doors), saved in the same
-    transaction. A size override applies to this opening only. Cutouts take
+    a new one in the same transaction. Use **Door mechanism** to select a
+    hinged, sliding, roller or sectional door. The mechanism preview shows
+    how it opens. Switching mechanisms on a placed door leaves other doors
+    of the original type alone. A size override applies to this opening only. Cutouts take
     a width and either cut through or set a chase depth and face.
   - **Diagnostics.** The shared planner checks every input change. A fit
     note or the refusal reason is shown, and Preview stays disabled while a
@@ -375,7 +386,7 @@ through the shared page render.
   staging, and `locate_on_wall` maps a plan point to a segment and distance.
 - **MCP:** `create_wall_type`, `edit_wall_type`, `create_layered_wall_type`,
   `edit_layered_wall_type`, `inspect_wall_construction`, `create_opening_type`,
-  `create_wall`, `edit_wall` (keeps cutouts), `inspect_wall`,
+  `edit_opening_type`, `create_wall`, `edit_wall` (keeps cutouts), `inspect_wall`,
   `set_wall_opening`, `set_vertical_cutout` (wall, `slabs` or
   `from_level`/`to_level`, and `plan`), `remove_wall_opening`,
   `remove_vertical_cutout` and `inspect_vertical_cutout`. Wall geometry and

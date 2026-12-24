@@ -861,3 +861,134 @@ fn mcp_inspects_a_sketch_wall_and_edits_alignment_without_discarding_its_route()
         })
     );
 }
+
+#[test]
+fn track_door_edits_update_shared_placements_and_preserve_opening_ids() {
+    let host = Headless::new(
+        Workspace::new(Document::new("Track doors").unwrap()).unwrap(),
+        None,
+        false,
+    );
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let wall_type = run(
+        "create_wall_type",
+        json!({"expected_revision":0,"name":"Block","thickness":mm(200.),"height":mm(3000.)}),
+    )
+    .unwrap()["wall_type"]
+        .clone();
+    let ty = run(
+        "create_opening_type",
+        json!({"expected_revision":1,"name":"Garage","kind":"track_door","style":"slide_start",
+            "width":mm(1600.),"height":mm(2100.),"sill":mm(0.)}),
+    )
+    .unwrap()["opening_type"]
+        .clone();
+    let wall = run(
+        "create_wall",
+        json!({"expected_revision":2,"name":"Garage wall","wall_type":wall_type,
+        "path_mm":[[0,0],[12000,0]],"openings":[
+            {"opening_type":ty,"segment":0,"offset":mm(2000.)},
+            {"opening_type":ty,"segment":0,"offset":mm(8000.)}
+        ]}),
+    )
+    .unwrap()["wall"]
+        .clone();
+    let inspect = || run("inspect_wall", json!({"wall":wall})).unwrap()["openings"].clone();
+    let original = inspect();
+    assert_eq!(original[0]["style"], "slide_start");
+    let mut revision = 3;
+    for style in [
+        "slide_end",
+        "bi_parting",
+        "bypass",
+        "roller_inside",
+        "roller_outside",
+        "sectional",
+    ] {
+        let edited = run(
+            "edit_opening_type",
+            json!({"expected_revision":revision,"opening_type":ty,"kind":"track_door",
+                "style":style,"width":mm(1800.),"height":mm(2200.),"sill":mm(0.)}),
+        )
+        .unwrap();
+        revision += 1;
+        assert_eq!(edited["revision"], revision);
+        assert_eq!(edited["opening_type"], ty);
+        let doors = inspect();
+        assert_eq!(doors.as_array().unwrap().len(), 2);
+        for i in 0..2 {
+            assert_eq!(doors[i]["opening"], original[i]["opening"]);
+            assert_eq!(doors[i]["opening_type"], ty);
+            assert_eq!(doors[i]["kind"], "track_door");
+            assert_eq!(doors[i]["style"], style);
+            assert_eq!(doors[i]["width_mm"], 1800.);
+            assert_eq!(doors[i]["height_mm"], 2200.);
+            assert_eq!(doors[i].get("door_orientation"), Some(&Value::Null));
+        }
+    }
+
+    let before = host.document();
+    // The second opening would exceed the segment. Reject the entire shared edit.
+    run(
+        "edit_opening_type",
+        json!({"expected_revision":revision,"opening_type":ty,"kind":"track_door",
+            "style":"sectional","width":mm(4500.),"height":mm(2200.),"sill":mm(0.)}),
+    )
+    .unwrap_err();
+    run(
+        "set_wall_opening",
+        json!({"expected_revision":revision,"wall":wall,"opening":original[0]["opening"],
+            "segment":0,"offset":mm(2000.),"door_orientation":{"hinge":"start","swing":"left"}}),
+    )
+    .unwrap_err();
+    assert_eq!(host.document(), before);
+
+    let changed = run(
+        "set_wall_opening",
+        json!({"expected_revision":revision,"wall":wall,"opening":original[0]["opening"],
+            "segment":0,"offset":mm(2500.),"new_type":{"name":"Front shutter",
+            "kind":"track_door","style":"roller_inside","width":mm(2000.),
+            "height":mm(2200.),"sill":mm(0.)}}),
+    )
+    .unwrap();
+    assert_eq!(changed["opening"], original[0]["opening"]);
+    near(
+        changed["volume_mm3"].as_f64().unwrap(),
+        12000. * 200. * 3000. - (2000. + 1800.) * 200. * 2200.,
+    );
+    let doors = inspect();
+    assert_eq!(doors[0]["offset_mm"], 2500.);
+    assert_eq!(doors[0]["style"], "roller_inside");
+    assert_ne!(doors[0]["opening_type"], ty);
+    assert_eq!(doors[1]["style"], "sectional");
+    assert_eq!(doors[1]["opening_type"], ty);
+}
+
+#[test]
+fn track_door_style_is_required_and_excludes_hinge_swing_and_window_panels() {
+    let host = Headless::new(
+        Workspace::new(Document::new("Door validation").unwrap()).unwrap(),
+        None,
+        false,
+    );
+    let before = host.document();
+    for mut args in [
+        json!({"kind":"track_door"}),
+        json!({"kind":"track_door","style":"unknown"}),
+        json!({"kind":"track_door","style":"sectional","hinge":"start"}),
+        json!({"kind":"track_door","style":"bypass","swing":"right"}),
+        json!({"kind":"track_door","style":"roller_inside","panels":[
+            {"width":mm(900.),"motion":{"kind":"sliding","direction":"start"}}
+        ]}),
+        json!({"kind":"door","style":"roller_outside"}),
+        json!({"kind":"window","style":"slide_end"}),
+    ] {
+        args["expected_revision"] = json!(0);
+        args["name"] = json!("Bad door");
+        args["width"] = mm(900.);
+        args["height"] = mm(2100.);
+        args["sill"] = mm(0.);
+        dispatch(&host, &call(), "create_opening_type", args).unwrap_err();
+        assert_eq!(host.document(), before);
+    }
+}
