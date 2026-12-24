@@ -21,6 +21,34 @@ mod ceiling;
 pub(crate) use ceiling::build_ceiling;
 mod pedestal;
 mod stairwell;
+pub(crate) mod vertical;
+
+/// Keep each operation below the kernel's 128-input limit while preserving
+/// the provenance of each piece in the final compound.
+fn compound(
+    mut solids: Vec<Solid>,
+    id: EntityId,
+    policy: GeometryPolicy,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<Solid, ModelError> {
+    let batch = |members: &[Solid]| {
+        Solid::compound_named_interruptible(
+            &members.iter().collect::<Vec<_>>(),
+            id,
+            policy,
+            interrupt,
+        )
+        .map_err(|e| error(Some(id), e))
+    };
+    if solids.len() > 128 {
+        solids = solids.chunks(128).map(batch).collect::<Result<_, _>>()?;
+    }
+    if solids.len() == 1 {
+        Ok(solids.remove(0))
+    } else {
+        batch(&solids)
+    }
+}
 
 fn closed(points: &[[f64; 2]]) -> Vec<CurvedEdge2d> {
     let n = points.len();

@@ -728,6 +728,7 @@ pub(crate) struct Session<'a> {
     edges: BTreeMap<EntityId, Option<Edges>>,
     sources: BTreeMap<EntityId, Option<std::rc::Rc<Source>>>,
     volatile_sketches: BTreeSet<EntityId>,
+    vertical: &'a crate::levels::vertical::Runs,
     stats: CompileStats,
     literal_symbols: BTreeMap<EntityId, LiteralSymbol>,
 }
@@ -738,6 +739,7 @@ impl<'a> Session<'a> {
         backend: GeometryBackend,
         document: &'a Document,
         parameters: &'a EvaluatedParameters,
+        vertical: &'a crate::levels::vertical::Runs,
     ) -> Self {
         cache.clock += 1;
         let mut salt = FORMAT.to_vec();
@@ -765,6 +767,7 @@ impl<'a> Session<'a> {
             edges: BTreeMap::new(),
             sources: BTreeMap::new(),
             volatile_sketches,
+            vertical,
             stats: CompileStats::default(),
             literal_symbols: literal_symbols(document),
         }
@@ -837,6 +840,12 @@ impl<'a> Session<'a> {
             };
             let entity = self.document.get(id)?;
             let mut bytes = self.source(id)?.bytes.clone();
+            // Equipment runs depend on the resolved building levels, including
+            // new intermediate levels absent from the pinned symbol's graph.
+            if let Some(blocks) = self.vertical.get(&id) {
+                bytes.extend(b"|vertical-equipment|");
+                bytes.extend(serde_json::to_vec(blocks).ok()?);
+            }
             if let Some(projection) = projection {
                 bytes.extend(b"|absolute-profile-poses|");
                 bytes.extend(projection.fingerprint.0);

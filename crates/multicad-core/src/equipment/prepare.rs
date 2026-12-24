@@ -195,6 +195,7 @@ impl EquipmentPlaceRequest {
         check_mount(&template, &attachment)?;
         attachment.resolve(session.document(), session.parameters())?;
         let settings = InstanceSettings {
+            vertical: None,
             symbol_instance: placement.record,
             installation: if template.supports_standalone {
                 Installation::Standalone
@@ -293,6 +294,17 @@ pub fn prepare_place(
         Mutation::Insert(request.settings.entity(request.settings_id)?),
     ]);
     let doc = placed.prepared.document().edited(&edits)?;
+    if let Some(run) = &request.settings.vertical {
+        let placed = Session::new(doc.clone())?;
+        let item = resolve(&doc, placed.parameters(), request.placement.record)?
+            .ok_or_else(|| invalid("Missing vertical equipment instance"))?;
+        run.stops(
+            &doc,
+            placed.parameters(),
+            request.attachment.floor,
+            item.size_mm[2],
+        )?;
+    }
     candidate(session, revision, actor, "Place equipment", &doc)
 }
 
@@ -329,6 +341,14 @@ pub fn prepare_edit(
     request
         .attachment
         .resolve(session.document(), session.parameters())?;
+    if let Some(run) = &request.settings.vertical {
+        run.stops(
+            session.document(),
+            session.parameters(),
+            request.attachment.floor,
+            request.size_mm[2],
+        )?;
+    }
     let mut values = symbol.overrides;
     values.extend(overrides(&template, request.size_mm)?);
     let edited = symbols::prepare_edit(

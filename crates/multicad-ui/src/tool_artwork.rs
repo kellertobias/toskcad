@@ -116,6 +116,7 @@ const EQUIPMENT_SOURCES: &[(&str, &str)] = artwork![
     "equipment-lift-hydraulic-through",
     "equipment-lift-counterweight",
     "equipment-lift-counterweight-through",
+    "equipment-service-shaft",
 ];
 
 /// Catalog asset for a registered tool in a workspace. Shared action meanings

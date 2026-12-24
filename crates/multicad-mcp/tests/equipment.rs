@@ -179,3 +179,64 @@ fn furniture_and_lifts_place_and_resize_on_the_named_floor() {
         );
     }
 }
+
+#[test]
+fn vertical_equipment_edit_retains_settings_and_rejects_bad_stops_atomically() {
+    for family in ["lift_hydraulic", "service_shaft"] {
+        let (h, floor) = host();
+        let levels=[("First",3000.),("Top",6400.)].into_iter().enumerate().map(|(index,(name,z))|{
+            run(&h,"set_level",json!({"expected_revision":index,"name":name,"elevation":mm(z),"height":mm(2800.),"slab_thickness":mm(200.)}))["level"].clone()
+        }).collect::<Vec<_>>();
+        let mut args = placement(floor);
+        args["expected_revision"] = json!(2);
+        args["family"] = json!(family);
+        args["end_level"] = levels[1].clone();
+        args["skipped_levels"] = json!([levels[0]]);
+        args["pit_depth"] = mm(900.);
+        if family == "service_shaft" {
+            assert!(dispatch(&h, &call(false), "set_equipment", args.clone()).is_err());
+            args.as_object_mut().unwrap().remove("pit_depth");
+        } else {
+            args["machine_room_height"] = mm(2200.);
+        }
+        let created = run(&h, "set_equipment", args);
+        let record = &created["record"];
+        let inspect = || run(&h, "inspect_equipment", json!({"record":record}));
+        let saved = inspect();
+        assert_eq!(
+            saved["stops"],
+            json!([[0., true], [2900., false], [6300., true]])
+        );
+        for bad in [
+            json!({"skipped_levels":[floor]}),
+            json!({"skipped_levels":[levels[1]]}),
+            json!({"skipped_levels":[levels[0],levels[0]]}),
+            json!({"end_level":floor}),
+            json!({"pit_depth":mm(-20.)}),
+            json!({"size":[mm(1600.),mm(1200.),mm(3500.)]}),
+        ] {
+            let mut request = bad;
+            request["expected_revision"] = json!(3);
+            request["record"] = record.clone();
+            assert!(dispatch(&h, &call(false), "set_equipment", request).is_err());
+        }
+        assert_eq!(inspect(), saved);
+        run(
+            &h,
+            "set_equipment",
+            json!({"expected_revision":3,"record":record,"skipped_levels":[]}),
+        );
+        let all = inspect();
+        assert_eq!(all["stops"][1], json!([2900., true]));
+        if family == "lift_hydraulic" {
+            assert_eq!(all["settings"]["vertical"]["pit_depth_mm"], 900.);
+            assert_eq!(all["settings"]["vertical"]["machine_room_height_mm"], 2200.);
+        }
+        run(
+            &h,
+            "set_equipment",
+            json!({"expected_revision":4,"record":record,"end_level":floor,"pit_depth":mm(0.),"machine_room_height":mm(0.)}),
+        );
+        assert!(inspect()["settings"]["vertical"].is_null());
+    }
+}

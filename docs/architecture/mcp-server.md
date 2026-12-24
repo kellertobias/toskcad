@@ -628,6 +628,8 @@ of a physical Part.
 
 For a floor-mounted lift, use `lift_hydraulic` or `lift_counterweight`. Append `_through` for front and rear doors. The first entry in `size` is the overall width including any counterweight bay. Furniture selectors are `bed`, `computer_desk`, `dining_table_two`, `dining_table_four` and `dining_table_six`. Use `equipment_profiles` for default dimensions and pass the placement record to `set_equipment` to resize it later.
 
+For a multi-storey lift or `service_shaft`, supply `floor` for the start level, `end_level` for the last, and `skipped_levels` for intermediate level IDs without doors or hatches. Setting `skipped_levels` to an empty list restores every stop. Lift-only options `pit_depth` and `machine_room_height` accept lengths, with zero disabling the extension. Omitted values remain unchanged during edits. `inspect_equipment` reports the stored options under `settings.vertical` and the relative elevation in mm and access flag for each landing in `stops`.
+
 ## Planting control
 
 `set_plant` and `inspect_plant` share the Architecture planting transactions.

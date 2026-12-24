@@ -524,7 +524,7 @@ fn checked_projects_reproduce_all_148_curated_default_recipes() {
     }
     assert_eq!(rows.len(), 148);
     let entries = array(&bundle["entries"]);
-    assert_eq!(entries.len(), 182);
+    assert_eq!(entries.len(), 183);
     let capabilities = project_file::supported_capabilities();
     let mut pins = BTreeSet::new();
     let mut file_names = BTreeSet::new();

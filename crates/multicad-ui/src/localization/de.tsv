@@ -6181,3 +6181,15 @@ Dining table with six chairs	Esstisch mit sechs Stühlen
 Computer desk with chair	Computertisch mit Stuhl
 Hydraulic lift with opposite doors	Hydraulikaufzug mit gegenüberliegenden Türen
 Counterweight lift with opposite doors	Seilaufzug mit gegenüberliegenden Türen
+Service shaft	Installationsschacht
+Section height	Abschnittshöhe
+Section height applies at every level, including skipped levels.	Die Abschnittshöhe gilt für jedes Geschoss, auch für übersprungene.
+Start level	Startgeschoss
+End level	Zielgeschoss
+Choose level	Geschoss wählen
+Lift pit	Schachtgrube
+Pit depth	Grubentiefe
+Machine room	Maschinenraum
+Machine room height	Maschinenraumhöhe
+Create a valid level before placing vertical equipment.	Vor dem Platzieren ein gültiges Geschoss anlegen.
+Choose a lower start level or add a higher level to span floors.	Ein tieferes Startgeschoss wählen oder ein höheres Geschoss hinzufügen, um mehrere Geschosse zu verbinden.

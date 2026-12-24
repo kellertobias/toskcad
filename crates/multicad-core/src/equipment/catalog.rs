@@ -65,6 +65,7 @@ pub enum Kind {
     LiftHydraulicThrough,
     LiftCounterweight,
     LiftCounterweightThrough,
+    ServiceShaft,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,6 +140,7 @@ impl Kind {
             Self::DiningTableFour => "dining table chairs kitchen 4 seats",
             Self::DiningTableSix => "dining table chairs kitchen 6 seats",
             Self::ComputerDesk => "office workstation desk computer monitor chair keyboard",
+            Self::ServiceShaft => "service shaft maintenance ladder access hatch inspection",
             Self::LiftHydraulic => "lift elevator hydraulic front single door",
             Self::LiftHydraulicThrough => {
                 "lift elevator hydraulic through opposite front rear both doors"
@@ -152,7 +154,7 @@ impl Kind {
         }
     }
     // Append only: published generic definition and Library identities use these slots.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::PowerOutletTypeF,
         Self::DoublePowerOutletTypeF,
         Self::TriplePowerOutletTypeF,
@@ -184,6 +186,7 @@ impl Kind {
         Self::LiftHydraulicThrough,
         Self::LiftCounterweight,
         Self::LiftCounterweightThrough,
+        Self::ServiceShaft,
     ];
     pub fn preset(self) -> Preset {
         use Category::*;
@@ -390,6 +393,13 @@ impl Kind {
                 "Counterweight lift",
                 Lifts,
                 [1950., 1800., 2400.],
+                FloorBottom,
+                0.,
+            ),
+            Self::ServiceShaft => (
+                "Service shaft",
+                Lifts,
+                [1200., 1200., 2400.],
                 FloorBottom,
                 0.,
             ),

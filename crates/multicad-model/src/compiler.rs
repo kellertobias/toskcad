@@ -1128,8 +1128,16 @@ impl Compiler {
         if backend == GeometryBackend::Rust {
             crate::rust_backend::validate_document(document, Some(&needed))?;
         }
+        let vertical = crate::levels::vertical::runs(document, context.parameters(), &bodies)?;
         let mut cached = cache.map(|cache| {
-            crate::eval_cache::Session::new(cache, self, backend, document, context.parameters())
+            crate::eval_cache::Session::new(
+                cache,
+                self,
+                backend,
+                document,
+                context.parameters(),
+                &vertical,
+            )
         });
         let geometry_queries = match backend {
             GeometryBackend::OpenCascade => NativeRegionQueries::native(self.policy),
@@ -2547,6 +2555,11 @@ impl Compiler {
                         format!("No native model provider for {kind} schema {version}"),
                     ));
                 }
+            };
+            let solid = if let Some(blocks) = vertical.get(&id) {
+                crate::levels::vertical::extend(solid, blocks, id, self.policy, backend, interrupt)?
+            } else {
+                solid
             };
             let elapsed = feature_started.elapsed().as_secs_f64() * 1000.;
             if let Some(total) = timings.feature_providers_ms.get_mut(&definition.type_id) {

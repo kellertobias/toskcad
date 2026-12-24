@@ -1,5 +1,7 @@
 //! Apartment equipment semantics share the pinned symbol and canonical
 //! placement model. Catalog defaults never stand in for manufacturer data.
+mod vertical;
+pub use vertical::{VerticalBlocks, VerticalRun, vertical_instances, vertical_levels};
 mod preset;
 pub use preset::generic_definition;
 mod prepare;
@@ -46,9 +48,11 @@ pub struct Template {
     pub supports_built_in: bool,
     pub supports_standalone: bool,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstanceSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical: Option<VerticalRun>,
     pub symbol_instance: EntityId,
     pub installation: Installation,
     pub label: Option<String>,
@@ -185,6 +189,12 @@ impl Template {
 impl InstanceSettings {
     pub fn links(&self) -> Vec<Link> {
         let mut links = vec![Link::new(self.symbol_instance, "symbol_instance")];
+        if let Some(run) = &self.vertical {
+            links.push(Link::new(run.end_level, "end_level"));
+            for level in &run.skipped_levels {
+                links.push(Link::new(*level, "skipped_level"));
+            }
+        }
         for (id, role) in [
             (self.service_envelope, "service_envelope"),
             (self.door_envelope, "door_envelope"),
@@ -196,6 +206,9 @@ impl InstanceSettings {
         links
     }
     pub fn definition(&self) -> Result<Definition, DocumentError> {
+        if let Some(run) = &self.vertical {
+            run.validate()?;
+        }
         if self.symbol_instance.is_nil()
             || self.label.as_ref().is_some_and(|s| {
                 s.trim().is_empty() || s.chars().count() > 200 || s.chars().any(char::is_control)
@@ -276,6 +289,9 @@ pub fn validate(document: &Document) -> Result<(), DocumentError> {
                     let source = crate::symbols::read_definition(document, instance.definition)?;
                     let template = template_for(&source.template, source.root)?
                         .ok_or_else(|| invalid("Equipment settings require an equipment symbol"))?;
+                    if let Some(run) = &value.vertical {
+                        run.check_kind(template.kind)?;
+                    }
                     if value.installation == Installation::Standalone
                         && !template.supports_standalone
                     {

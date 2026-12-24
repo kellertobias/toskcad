@@ -106,7 +106,7 @@ fn project_origin(
     project_world(view, world)
 }
 
-fn project_world(view: &DrawingView, world: [f64; 3]) -> [f64; 2] {
+pub(crate) fn project_world(view: &DrawingView, world: [f64; 3]) -> [f64; 2] {
     project_direction(
         view,
         std::array::from_fn(|i| world[i] - view.frame.origin_mm[i]),

@@ -4,14 +4,54 @@ use crate::{
     Model, ModelError,
     compiler::error,
     drawings::DrawingBody,
-    plant_plans::{PlantPlan, project_sketch},
+    plant_plans::{PlantPlan, project_sketch, project_world},
 };
 use multicad_core::{
     document::{Document, EntityData, EntityId},
     drawings::*,
-    equipment, sketch, symbols,
+    equipment,
+    model::RigidPose,
+    sketch, symbols,
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The authored cab symbol belongs to the starting level. At other heights
+/// draw only the actual wall, door, ladder or machinery sections at the cut.
+fn vertical_plan(
+    view: &DrawingView,
+    instance: EntityId,
+    pose: RigidPose,
+    z: f64,
+    blocks: &equipment::VerticalBlocks,
+) -> Vec<DrawingVector> {
+    let mut vectors = vec![];
+    let mut seen = BTreeSet::new();
+    for (_, [x0, y0, z0], [x1, y1, z1]) in blocks {
+        if z < *z0 || z >= *z1 {
+            continue;
+        }
+        let corners = [[*x0, *y0], [*x1, *y0], [*x1, *y1], [*x0, *y1]];
+        for i in 0..4 {
+            let [from, to] = [corners[i], corners[(i + 1) % 4]];
+            let mut key = [from.map(f64::to_bits), to.map(f64::to_bits)];
+            key.sort_unstable();
+            if !seen.insert(key) {
+                continue;
+            }
+            let [a, b] = [from, to].map(|[x, y]| project_world(view, pose.point([x, y, z])));
+            vectors.push(DrawingVector {
+                color_rgb: None,
+                source: instance,
+                material_part: instance,
+                role: VectorRole::Visible,
+                curve: VectorCurve::Line { a, b },
+                preview_mm: vec![a, b],
+                line_width_mm: 0.18,
+            });
+        }
+    }
+    vectors
+}
 
 pub(crate) fn plans(
     document: &Document,
@@ -47,6 +87,8 @@ pub(crate) fn plans(
         }
     }
     let parameters = multicad_core::parameters::evaluate(document).map_err(|e| error(None, e))?;
+    let vertical =
+        equipment::vertical_instances(document, &parameters).map_err(|e| error(None, e))?;
     let mut output = BTreeMap::new();
     for entity in document.entities() {
         let EntityData::Extension { definition, .. } = &entity.data else {
@@ -99,10 +141,34 @@ pub(crate) fn plans(
         if sketch::dot(pose.vector(footprint.frame.n), view.frame.normal()) < 1. - 1e-8 {
             continue;
         }
+        let authored = || project_sketch(view, symbol.instance, pose, &footprint, 1.);
+        let vectors = if let Some(blocks) = vertical.get(&symbol.instance) {
+            let height = parameters
+                .value(
+                    symbol.ids[&template.height_parameter],
+                    multicad_core::parameters::Unit::Millimeter,
+                )
+                .map_err(|e| error(Some(symbol.instance), e))?;
+            let z = pose
+                .inverse()
+                .map_err(|e| error(Some(symbol.instance), e))?
+                .point(view.frame.origin_mm)[2];
+            if (0. ..=height).contains(&z) {
+                authored()?
+            } else {
+                vertical_plan(view, symbol.instance, pose, z, blocks)
+            }
+        } else {
+            authored()?
+        };
         let mut plan = PlantPlan {
-            vectors: project_sketch(view, symbol.instance, pose, &footprint, 1.)?,
+            vectors,
             labels: vec![],
         };
+        if plan.vectors.is_empty() && vertical.contains_key(&symbol.instance) {
+            output.insert(symbol.instance, plan);
+            continue;
+        }
         let mut label_origin = pose.point(footprint.frame.point([0., 0.]));
         if let (Some(mark), Some(paper_mm)) = (template.mark, template.mark_paper_mm) {
             let mark = multicad_solver::evaluate_document_sketch_with_parameters(
@@ -128,15 +194,8 @@ pub(crate) fn plans(
                 let model_per_paper = view.scale.denominator as f64 / view.scale.numerator as f64;
                 mark_pose.translation_mm =
                     pose.point([0., -depth - (paper_mm / 2. + 0.5) * model_per_paper, 0.]);
-                let project = |world: [f64; 3]| {
-                    let delta = std::array::from_fn(|i| world[i] - view.frame.origin_mm[i]);
-                    [
-                        sketch::dot(delta, view.frame.u),
-                        sketch::dot(delta, view.frame.v),
-                    ]
-                };
-                let a = project(label_origin);
-                let b = project(mark_pose.translation_mm);
+                let a = project_world(view, label_origin);
+                let b = project_world(view, mark_pose.translation_mm);
                 plan.vectors.push(DrawingVector {
                     color_rgb: None,
                     source: symbol.instance,

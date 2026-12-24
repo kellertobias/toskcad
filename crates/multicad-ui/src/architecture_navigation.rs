@@ -223,6 +223,12 @@ presets!(
         ["computer-desk", "desk"]
     ),
     (
+        ServiceShaft,
+        "service-shaft",
+        "Service shaft",
+        ["service-shaft", "utility-shaft", "riser"]
+    ),
+    (
         LiftHydraulic,
         "lift-hydraulic",
         "Hydraulic lift",
@@ -454,6 +460,7 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
             group("Library", &["library"]),
         ],
         Category::Lifts => vec![
+            group("Services", &["equipment-service-shaft"]),
             group(
                 "Front doors",
                 &["equipment-lift-hydraulic", "equipment-lift-counterweight"],
@@ -606,6 +613,7 @@ mod tests {
             ("dining-table-six", Kind::DiningTableSix),
             ("computer-desk", Kind::ComputerDesk),
             ("lift", Kind::LiftHydraulic),
+            ("service-shaft", Kind::ServiceShaft),
             ("through-lift", Kind::LiftHydraulicThrough),
             ("counterweight-lift", Kind::LiftCounterweight),
             ("counterweight-through-lift", Kind::LiftCounterweightThrough),

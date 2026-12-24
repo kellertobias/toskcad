@@ -152,6 +152,7 @@ pub fn build() -> Result<Apartment, Error> {
             Kind::Dryer => ([2300., 4500.], 0.),
             Kind::Refrigerator => ([3600., 4500.], 0.),
             Kind::Dishwasher => ([4800., 4500.], 0.),
+            Kind::ServiceShaft => ([14500., 6500.], 0.),
             Kind::Bed => ([14800., 1850.], 0.),
             Kind::DiningTableTwo => ([8100., 4350.], 0.),
             Kind::DiningTableFour => ([10900., 4350.], 0.),
@@ -227,6 +228,7 @@ pub fn build() -> Result<Apartment, Error> {
                 Kind::LiftHydraulicThrough => "H2",
                 Kind::LiftCounterweight => "CW1",
                 Kind::LiftCounterweightThrough => "CW2",
+                Kind::ServiceShaft => "S1",
             }
             .into(),
         );

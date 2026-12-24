@@ -11,6 +11,8 @@ use multicad_core::{
 use multicad_precision::PortableMath as _;
 use std::cell::RefCell;
 
+mod vertical;
+
 #[derive(Clone, Debug)]
 pub enum EquipmentCommand {
     Place(Box<equipment::EquipmentPlaceRequest>),
@@ -35,6 +37,7 @@ pub(super) struct EquipmentPanel {
     name: String,
     size: [f64; 3],
     floor: Option<EntityId>,
+    vertical: Option<equipment::VerticalRun>,
     wall: Option<EntityId>,
     segment: usize,
     side: WallSide,
@@ -84,6 +87,7 @@ impl EquipmentPanel {
             name: p.name.into(),
             size: p.size_mm,
             floor: model::levels(document).next().map(|e| e.id),
+            vertical: None,
             wall: model::walls(document).next().map(|e| e.id),
             segment: 0,
             side: WallSide::Left,
@@ -110,6 +114,7 @@ impl EquipmentPanel {
     }
     pub(super) fn select(&mut self, kind: Kind) {
         self.kind = kind;
+        self.vertical = None;
         let p = kind.preset();
         self.name = p.name.into();
         self.size = p.size_mm;
@@ -188,6 +193,7 @@ impl EquipmentPanel {
             .name
             .clone();
         self.installation = value.settings.installation;
+        self.vertical = value.settings.vertical;
         self.label = value.settings.label.unwrap_or_default();
         self.service_visible = value.settings.service_visible;
         self.door_visible = value.settings.door_visible;
@@ -346,6 +352,7 @@ impl EquipmentPanel {
                 )
             };
         settings.installation = self.installation;
+        settings.vertical = self.vertical.clone();
         settings.label = (!self.label.trim().is_empty()).then(|| self.label.clone());
         settings.service_visible = self.service_visible;
         settings.door_visible = self.door_visible;
@@ -523,16 +530,21 @@ impl EquipmentPanel {
         use crate::localization::text;
 
         let mut changed = self.variant_controls(ui);
-        for (label, value) in ["Width", "Depth", "Height"].into_iter().zip(&mut self.size) {
+        let preset = self.kind.preset();
+        let vertical = preset.category == equipment::Category::Lifts;
+        let height = if vertical { "Section height" } else { "Height" };
+        for (label, value) in ["Width", "Depth", height].into_iter().zip(&mut self.size) {
             changed |= number(ui, label, "mm", value, 1. ..=100_000.);
         }
-        let floors: Vec<_> = model::levels(document)
-            .map(|entity| (entity.id, entity.name.clone()))
-            .collect();
-        ui.label(text("Floor"));
-        changed |= picker(ui, "equipment-floor", &mut self.floor, &floors);
-
-        let preset = self.kind.preset();
+        if vertical {
+            changed |= self.vertical_controls(ui, document);
+        } else {
+            let floors: Vec<_> = model::levels(document)
+                .map(|entity| (entity.id, entity.name.clone()))
+                .collect();
+            ui.label(text("Floor"));
+            changed |= picker(ui, "equipment-floor", &mut self.floor, &floors);
+        }
         let wall_mounted = matches!(
             preset.mount,
             MountClass::WallCenter | MountClass::WallBottom

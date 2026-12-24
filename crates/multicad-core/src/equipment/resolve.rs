@@ -44,6 +44,7 @@ pub fn resolve(
             _ => None,
         })
         .unwrap_or(InstanceSettings {
+            vertical: None,
             symbol_instance: record,
             installation: if template.supports_standalone {
                 Installation::Standalone

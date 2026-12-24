@@ -50,6 +50,7 @@ families!(
     LiftHydraulicThrough,
     LiftCounterweight,
     LiftCounterweightThrough,
+    ServiceShaft,
 );
 #[derive(Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -86,6 +87,14 @@ pub struct EquipmentArgs {
     pub size: Option<[Quantity; 3]>,
     /// Required when creating. Omitted edits retain the floor reference.
     pub floor: Option<String>,
+    /// Upper level for a lift or service shaft. The floor is its first stop.
+    pub end_level: Option<String>,
+    /// Intermediate level IDs without landing doors or hatches. Empty restores all.
+    pub skipped_levels: Option<Vec<String>>,
+    /// Optional lift pit below the first landing. Zero removes it.
+    pub pit_depth: Option<Quantity>,
+    /// Optional machine room above the top landing. Zero removes it.
+    pub machine_room_height: Option<Quantity>,
     /// Required when creating; replacing this intent repairs an unresolved host.
     pub host: Option<HostArgs>,
     pub built_in: Option<bool>,
@@ -117,8 +126,17 @@ pub(super) fn inspect_equipment(
         .ok_or_else(|| ToolError::invalid("Choose equipment"))?;
     let symbol = multicad_core::symbols::read_instance(&doc, record)?;
     let pose = model::resolve_instance_pose(&doc, item.instance, &parameters);
+    let stops = item
+        .settings
+        .vertical
+        .as_ref()
+        .zip(item.attachment.as_ref())
+        .and_then(|(run, (_, host))| {
+            run.stops(&doc, &parameters, host.floor, item.size_mm[2])
+                .ok()
+        });
     Ok(
-        json!({"revision":revision,"record":record,"instance":item.instance,"family":item.template.kind,"size_mm":item.size_mm,"settings":item.settings,"attachment":item.attachment,"pose":pose.as_ref().ok(),"host_error":pose.err().map(|e|e.to_string()),"pin":symbol.pin,"convention":item.template.convention}),
+        json!({"revision":revision,"record":record,"instance":item.instance,"family":item.template.kind,"size_mm":item.size_mm,"stops":stops,"settings":item.settings,"attachment":item.attachment,"pose":pose.as_ref().ok(),"host_error":pose.err().map(|e|e.to_string()),"pin":symbol.pin,"convention":item.template.convention}),
     )
 }
 pub(super) fn set_equipment(host: &dyn Host, call: &Request, args: EquipmentArgs) -> ToolResult {
@@ -249,6 +267,44 @@ pub(super) fn set_equipment(host: &dyn Host, call: &Request, args: EquipmentArgs
             .and_then(|p| p.attachment.as_ref().map(|(_, a)| a.placement.clone()))
             .ok_or_else(|| ToolError::invalid("Choose a floor, wall or ceiling placement host"))?,
     };
+    let mut vertical = previous
+        .as_ref()
+        .and_then(|item| item.settings.vertical.clone());
+    if args.end_level.is_some()
+        || args.skipped_levels.is_some()
+        || args.pit_depth.is_some()
+        || args.machine_room_height.is_some()
+    {
+        let mut run = vertical.unwrap_or(equipment::VerticalRun {
+            end_level: floor,
+            skipped_levels: vec![],
+            pit_depth_mm: None,
+            machine_room_height_mm: None,
+        });
+        if let Some(end) = args.end_level {
+            run.end_level = id(&end)?;
+        }
+        if let Some(skipped) = args.skipped_levels {
+            run.skipped_levels = skipped.iter().map(|s| id(s)).collect::<Result<_, _>>()?;
+        }
+        if let Some(depth) = args.pit_depth.as_ref().map(mm).transpose()? {
+            run.pit_depth_mm = (depth != 0.).then_some(depth);
+        }
+        if let Some(height) = args.machine_room_height.as_ref().map(mm).transpose()? {
+            run.machine_room_height_mm = (height != 0.).then_some(height);
+        }
+        if kind.preset().category != equipment::Category::Lifts {
+            return Err(ToolError::invalid(
+                "Only lifts and service shafts can span levels",
+            ));
+        }
+        run.stops(&doc, &parameters, floor, size[2])
+            .map_err(|error| ToolError::invalid(error.to_string()))?;
+        vertical = (run.end_level != floor
+            || run.pit_depth_mm.is_some()
+            || run.machine_room_height_mm.is_some())
+        .then_some(run);
+    }
     let service = args.service_front.as_ref().map(mm).transpose()?;
     let door = args.door_front.as_ref().map(mm).transpose()?;
     let actor = call.actor.clone();
@@ -300,6 +356,7 @@ pub(super) fn set_equipment(host: &dyn Host, call: &Request, args: EquipmentArgs
                 r.envelopes.clone(),
             )
         };
+        settings.vertical = vertical;
         if let Some(built_in) = args.built_in {
             settings.installation = if built_in {
                 equipment::Installation::BuiltIn

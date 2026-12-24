@@ -1,7 +1,7 @@
 <!-- Kind: reference; Audience: native architecture and drawing maintainers; Purpose: define equipment source, host and drawing contracts; Non-goals: installation certification, circuits, routing or manufacturer catalog certification. -->
 # Apartment equipment
 
-Equipment is reached through the Water, Electrical, Heating, Furniture and Lifts categories in [Model → Architecture](architecture-navigation.md) and uses the existing pinned symbol and included Library infrastructure. The catalog contains 31 owned generic families in Electrical and Lighting, Heating, Sanitary, Appliances, Furniture and Lifts. Width, depth and height are editable planning dimensions. Power outlets identify Type F; lamp holders identify an E27 planning envelope and remain distinct from luminaires. A cooktop is a separate family from a full cooker with oven. Junction boxes have a distinct enclosure, cover and JB plan mark; they are not socket aliases. Built-in and standalone options follow the selected type's declared support.
+Equipment is reached through the Water, Electrical, Heating, Furniture and Lifts categories in [Model → Architecture](architecture-navigation.md) and uses the existing pinned symbol and included Library infrastructure. The catalog contains 32 owned generic families in Electrical and Lighting, Heating, Sanitary, Appliances, Furniture and Lifts. Width, depth and height are editable planning dimensions. Power outlets identify Type F; lamp holders identify an E27 planning envelope and remain distinct from luminaires. A cooktop is a separate family from a full cooker with oven. Junction boxes have a distinct enclosure, cover and JB plan mark; they are not socket aliases. Built-in and standalone options follow the selected type's declared support.
 
 These definitions contain original simple native geometry and original monochrome symbols. They claim no manufacturer dimensions, connector fit, IEC/DIN symbol compliance, electrical approval or plumbing connections. VDE's [consumer guidance](https://www.vde.com/topics-en/consumer-protection/power-supply-and-security-when-traveling) supplies the Type F/Schuko terminology; no source artwork was copied. Switzerland and other connector conventions are not silently represented as Type F.
 
@@ -14,6 +14,14 @@ Select a level and open **Model → Architecture**. Choose a family, set the dim
 - **Water** includes the shower, bathtub and kitchen sink.
 
 Choose the drive, entrances or seat count before Apply. A placed object keeps its family so you can edit its dimensions without changing its Library reference. Place another family to change configuration.
+
+### Lifts and service shafts
+
+Use **Lifts → Service shaft** for a fixed ladder and access hatches. For a lift, choose a drive and entrance layout. The selected **Start level** anchors the base. Choose **End level** to span the building, or keep **Same level** for a single landing. The inspector calculates the number of levels and travel from the building elevations. Set **Section height** to fit within the shortest floor spacing.
+
+The first and last landings always have access. Clear a level between them to leave a continuous wall there. New intermediate levels have access by default. Editing an elevation moves the associated landing. Pit depth extends below the base. Machine room height starts at the top of the last section. Both options are independent and apply only to lifts. Existing slabs stay intact. Use the cutout tool for floor openings.
+
+The authored plan represents the base. On upper floors, locate the plan plane at the desired section height to see the walls and openings there. Native geometry includes the shaft, access and selected extensions. A lift has one cab at the start level.
 
 ## Canonical source
 

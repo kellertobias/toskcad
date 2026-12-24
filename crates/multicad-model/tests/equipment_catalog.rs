@@ -275,3 +275,128 @@ fn resized_dishwasher_and_washer_keep_attached_open_geometry_and_distinct_plan_s
         }
     }
 }
+
+#[test]
+fn vertical_equipment_rebuilds_after_level_and_stop_edits() {
+    use multicad_core::model::{self, LevelDefinition, length};
+    for kind in [Kind::LiftCounterweightThrough, Kind::ServiceShaft] {
+        let actor = Actor::local(Channel::Mcp);
+        let mut session = Session::new(Document::new("Vertical circulation").unwrap()).unwrap();
+        let datum = |z| LevelDefinition {
+            elevation: length(z),
+            height: length(2800.),
+            slab_thickness: length(200.),
+        };
+        let [top, ground, mid] =
+            [("Top", 6100.), ("Ground", -200.), ("First", 2800.)].map(|(name, z)| {
+                let (id, edit) = model::prepare_level(
+                    &session,
+                    session.revision(),
+                    actor.clone(),
+                    name,
+                    &datum(z),
+                )
+                .unwrap();
+                session.commit(edit).unwrap();
+                id
+            });
+        let mut request = equipment::EquipmentPlaceRequest::new(
+            &session,
+            equipment::generic_definition(kind).unwrap(),
+            "Vertical".into(),
+            kind.preset().size_mm,
+            ground,
+            equipment::HostPlacement::Floor {
+                xy: [length(500.), length(750.)],
+                height: length(0.),
+                rotation: model::angle(90.),
+            },
+        )
+        .unwrap();
+        let instance = request.placement.instance;
+        let lift = kind != Kind::ServiceShaft;
+        let run = equipment::VerticalRun {
+            end_level: top,
+            skipped_levels: vec![mid],
+            pit_depth_mm: lift.then_some(1200.),
+            machine_room_height_mm: lift.then_some(2000.),
+        };
+        assert_eq!(
+            run.stops(session.document(), session.parameters(), ground, 2400.)
+                .unwrap(),
+            vec![(0., true), (3000., false), (6300., true)]
+        );
+        request.settings.vertical = Some(run);
+        session
+            .commit(
+                equipment::prepare_place(&session, session.revision(), actor.clone(), &request)
+                    .unwrap(),
+            )
+            .unwrap();
+        let compiler = Compiler::default();
+        let mut cache = multicad_model::EvaluationCache::default();
+        let mut check = |s: &Session, end: f64, custom: bool| {
+            let model = compiler
+                .compile_cached(&mut cache, s.document(), s.revision(), None)
+                .unwrap();
+            let bounds = model.snapshot().occurrences[&instance].bounds;
+            let bottom = if custom && lift { -1400. } else { -200. };
+            let top = end + 2400. + if custom && lift { 2000. } else { 0. };
+            assert!((bounds.min[2] - bottom).abs() < 1e-5, "{kind:?} {bounds:?}");
+            assert!((bounds.max[2] - top).abs() < 1e-5, "{kind:?} {bounds:?}");
+            assert!((bounds.min[0] - (500. - kind.preset().size_mm[1] * 0.5)).abs() < 1e-5);
+            let plan = |z| {
+                let mut view = plan_view(instance, 50);
+                view.frame.origin_mm[2] = z;
+                let ViewEvaluation::Ready { vectors, .. } = model
+                    .drawing_view(
+                        s.document(),
+                        s.revision(),
+                        &view,
+                        &DrawingProviders::default(),
+                    )
+                    .unwrap()
+                else {
+                    panic!("expected vertical plan")
+                };
+                vectors.len()
+            };
+            if custom {
+                let middle = plan(3900.);
+                let upper = plan(end + 1100.);
+                assert!(
+                    middle > 0 && upper > middle,
+                    "{kind:?} skipped {middle} served {upper}"
+                );
+            }
+        };
+        check(&session, 6100., true);
+        session
+            .commit(
+                model::prepare_level_edit(
+                    &session,
+                    session.revision(),
+                    actor.clone(),
+                    top,
+                    &datum(6900.),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        check(&session, 6900., true);
+        let mut settings = request.settings;
+        settings.vertical = None;
+        let edit = equipment::EquipmentEditRequest {
+            record: request.placement.record,
+            name: "Single".into(),
+            size_mm: kind.preset().size_mm,
+            attachment: request.attachment,
+            settings,
+            envelopes: request.envelopes,
+        };
+        session
+            .commit(equipment::prepare_edit(&session, session.revision(), actor, &edit).unwrap())
+            .unwrap();
+        check(&session, -200., false);
+    }
+}

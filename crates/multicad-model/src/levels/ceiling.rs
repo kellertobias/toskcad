@@ -129,21 +129,5 @@ pub(crate) fn build_ceiling(
             source.underside_mm + source.recess_mm,
         )?;
     }
-    let compound = |members: &[Solid]| {
-        Solid::compound_named_interruptible(
-            &members.iter().collect::<Vec<_>>(),
-            id,
-            policy,
-            interrupt,
-        )
-        .map_err(|e| error(Some(id), e))
-    };
-    if solids.len() > 128 {
-        solids = solids.chunks(128).map(compound).collect::<Result<_, _>>()?;
-    }
-    if solids.len() == 1 {
-        Ok(solids.remove(0))
-    } else {
-        compound(&solids)
-    }
+    compound(solids, id, policy, interrupt)
 }

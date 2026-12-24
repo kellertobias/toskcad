@@ -15,6 +15,7 @@ use crate::{
 };
 mod furniture;
 mod lift;
+pub use lift::vertical_blocks;
 
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)
@@ -311,7 +312,8 @@ impl Builder {
             Kind::LiftHydraulic
             | Kind::LiftHydraulicThrough
             | Kind::LiftCounterweight
-            | Kind::LiftCounterweightThrough => self.lift_geometry()?,
+            | Kind::LiftCounterweightThrough
+            | Kind::ServiceShaft => self.lift_geometry()?,
             Kind::JunctionBox => {
                 self.box_z(
                     "Junction box enclosure",

@@ -17,7 +17,7 @@ only a breadcrumb or add a permanent second full tool row.
 | Electrical | Switch, Socket and Junction box first, then other outlets under Connections; luminaires and lamp holder under Lighting |
 | Heating | Radiator and shared Library |
 | Furniture | Bed, dining sets, computer desk, Cabinet, Panel, appliances and shared Library |
-| Lifts | Hydraulic or side counterweight, front doors or front and rear doors |
+| Lifts | Service shaft with ladder and hatches, hydraulic and side counterweight lifts with one or two entrances |
 | Landscaping | Planting, Fence and shared Library |
 
 The shared [catalog](../../crates/multicad-core/src/equipment/catalog.rs) remains

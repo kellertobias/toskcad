@@ -555,6 +555,11 @@
       "group": "Architecture equipment",
       "id": "equipment-lift-counterweight-through",
       "label": "Counterweight through lift"
+    },
+    {
+      "group": "Architecture equipment",
+      "id": "equipment-service-shaft",
+      "label": "Service shaft"
     }
   ],
   "retained": [
