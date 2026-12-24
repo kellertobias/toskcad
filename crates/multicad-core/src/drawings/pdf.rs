@@ -3,7 +3,7 @@
 //! text uses the standard Courier font, matching the monospaced layout.
 //! Output is deterministic: no timestamps or random identifiers.
 use super::DrawingEvaluation;
-use super::render::{PageRender, render_page};
+use super::render::{Fill, PageRender, render_page};
 use crate::document::{Document, EntityId};
 use multicad_precision::PortableMath as _;
 use std::fmt::Write;
@@ -90,7 +90,22 @@ fn content(page: &PageRender, steps: f64) -> Vec<u8> {
             p(bl)
         ));
     }
-    for poly in &page.polylines {
+    let fill_path = |batch: &[Fill]| {
+        let mut path = String::new();
+        for fill in batch {
+            let _ = write!(path, "{} m", p(fill.points[0]));
+            for q in &fill.points[1..] {
+                let _ = write!(path, " {} l", p(*q));
+            }
+            path.push_str(" h ");
+        }
+        path.push('f');
+        paint_color(path, batch[0].color_rgb, "rg")
+    };
+    for batch in page.hatch_batches() {
+        line(fill_path(batch));
+    }
+    for poly in page.paint_lines() {
         if poly.points.len() < 2 {
             continue;
         }
@@ -129,13 +144,8 @@ fn content(page: &PageRender, steps: f64) -> Vec<u8> {
         path.push_str(" S");
         line(path);
     }
-    for fill in &page.fills {
-        let mut path = format!("{} m", p(fill.points[0]));
-        for q in &fill.points[1..] {
-            let _ = write!(path, " {} l", p(*q));
-        }
-        path.push_str(" h f");
-        line(paint_color(path, fill.color_rgb, "rg"));
+    for fill in page.foreground_fills() {
+        line(fill_path(std::slice::from_ref(fill)));
     }
     for r in &page.logos {
         line(format!(

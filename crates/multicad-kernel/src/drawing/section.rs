@@ -170,6 +170,26 @@ pub(super) fn publish_hatch(
     points: &mut usize,
     hatch_budget: &mut section_hatch::Budget,
 ) -> Result<Vec<ProjectedVector>, GeometryError> {
+    publish_region(
+        source,
+        hatch,
+        section_hatch::Region::Section(boundary),
+        tolerance,
+        curves,
+        points,
+        hatch_budget,
+    )
+}
+
+pub(super) fn publish_region(
+    source: usize,
+    hatch: DrawingHatch,
+    region: section_hatch::Region<'_>,
+    tolerance: f64,
+    curves: &mut usize,
+    points: &mut usize,
+    hatch_budget: &mut section_hatch::Budget,
+) -> Result<Vec<ProjectedVector>, GeometryError> {
     let pattern = match hatch.pattern {
         HatchPattern::None => return Ok(Vec::new()),
         HatchPattern::Lines => section_hatch::Pattern::Lines,
@@ -187,8 +207,8 @@ pub(super) fn publish_hatch(
     } else {
         2
     };
-    let strokes = section_hatch::hatch_with_budget(
-        boundary,
+    let strokes = section_hatch::hatch_region(
+        region,
         pattern,
         section_hatch::Options {
             angle_rad: hatch.angle_rad,

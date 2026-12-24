@@ -79,10 +79,8 @@ fn fixture() -> Fixture {
     s.commit(prepare_library(&s, 0, actor(), &[material.clone(), hatch.clone()]).unwrap())
         .unwrap();
     let style = LibraryDefinition::MaterialStyle(MaterialStyle {
-        material: material.id,
-        appearance: None,
         hatch: Some(LibraryRef::capture(s.document(), hatch.id).unwrap()),
-        stock_pattern: None,
+        ..MaterialStyle::new(material.id)
     })
     .entity(EntityId::new(), "Defaults")
     .unwrap();

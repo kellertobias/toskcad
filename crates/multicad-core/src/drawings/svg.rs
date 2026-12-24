@@ -63,7 +63,22 @@ pub fn render_svg(page: &PageRender) -> String {
         out,
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}mm" height="{h}mm" viewBox="0 0 {w} {h}">"#
     );
-    for line in &page.polylines {
+    for batch in page.hatch_batches() {
+        let _ = write!(
+            out,
+            r#"<path class="hatch" fill="{}" d=""#,
+            color(batch[0].color_rgb)
+        );
+        for fill in batch {
+            out.push('M');
+            for [x, y] in &fill.points {
+                let _ = write!(out, " {x:.4},{y:.4}");
+            }
+            out.push('Z');
+        }
+        let _ = writeln!(out, r#""/>"#);
+    }
+    for line in page.paint_lines() {
         let points: Vec<String> = line
             .points
             .iter()
@@ -123,7 +138,7 @@ pub fn render_svg(page: &PageRender) -> String {
             );
         }
     }
-    for fill in &page.fills {
+    for fill in page.foreground_fills() {
         let points: Vec<String> = fill
             .points
             .iter()

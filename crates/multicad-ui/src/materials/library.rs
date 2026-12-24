@@ -8,6 +8,7 @@ use multicad_core::{
 };
 use std::collections::BTreeMap;
 pub(crate) mod color;
+mod hatch;
 mod paneling;
 mod preview;
 mod sample;
@@ -565,6 +566,11 @@ impl LibraryEditor {
         match &draft.entity.data {
             EntityData::Material { density_kg_m3, .. } => {
                 density_kg_m3.is_none_or(|value| value.is_finite() && value > 0.)
+                    && draft.style.as_ref().is_none_or(|(_, style)| {
+                        LibraryDefinition::MaterialStyle(style.clone())
+                            .validate()
+                            .is_ok()
+                    })
             }
             EntityData::Extension { .. } => draft_definition(draft).is_some_and(|definition| {
                 definition.validate().is_ok()
@@ -1088,7 +1094,7 @@ fn edit_draft(
         }
         // The canonical material color: Model display, stock previews and
         // tree swatches all resolve it (CAD-379).
-        controls::form_section(ui, "Appearance and hatch", None);
+        controls::form_section(ui, "Model view", None);
         ui.label(crate::localization::text("Appearance color"));
         let [r, g, b, alpha] = *color_rgba;
         let mut rgb = [r, g, b];
@@ -1131,15 +1137,22 @@ fn edit_draft(
             .style
             .as_ref()
             .and_then(|(_, s)| s.hatch.as_ref().map(|r| r.id));
-        let changed =
-            default_choice(
-                ui,
-                "Default appearance",
-                &mut appearance,
-                s,
-                Property::Appearance,
-            ) | default_choice(ui, "Default section hatch", &mut hatch, s, Property::Hatch);
-        let acknowledge = ui.button(crate::localization::text("Acknowledge current defaults")).on_hover_text(crate::localization::text("Review the live definitions, then acknowledge their current content without changing their IDs")).clicked();
+        let mut changed = default_choice(
+            ui,
+            "Default appearance",
+            &mut appearance,
+            s,
+            Property::Appearance,
+        );
+        controls::form_section(ui, "Drawing", None);
+        changed |= hatch::drawing_styles(ui, s, d, rgb, &mut hatch);
+        let acknowledge = (appearance.is_some() || hatch.is_some())
+            && ui
+                .button(crate::localization::text("Acknowledge current defaults"))
+                .on_hover_text(crate::localization::text(
+                    "Review the live definitions, then acknowledge their current content without changing their IDs",
+                ))
+                .clicked();
         if changed || acknowledge {
             let capture =
                 |id: Option<EntityId>| id.and_then(|id| LibraryRef::capture(s.document(), id).ok());
@@ -1184,47 +1197,7 @@ fn edit_draft(
             }
             LibraryDefinition::Hatch(h) => {
                 controls::form_section(ui, "Pattern", None);
-                sample::hatch_picker(ui, h);
-                ui.label(crate::localization::text("Hatch color"));
-                let mut rgb = h.color_rgb.unwrap_or([0; 3]);
-                if color::edit(ui, &mut rgb) {
-                    h.color_rgb = Some(rgb);
-                }
-                if h.color_rgb.is_some()
-                    && ui
-                        .small_button(crate::localization::text("Use default color"))
-                        .clicked()
-                {
-                    h.color_rgb = None;
-                }
-                number(
-                    ui,
-                    "Angle",
-                    &mut h.angle_deg,
-                    "deg",
-                    |_| None,
-                    &mut d.malformed_numbers,
-                );
-                number(
-                    ui,
-                    "Spacing (paper)",
-                    &mut h.spacing_mm,
-                    "mm",
-                    positive,
-                    &mut d.malformed_numbers,
-                );
-                let spacing = h.spacing_mm;
-                number(
-                    ui,
-                    "Line width (paper)",
-                    &mut h.line_width_mm,
-                    "mm",
-                    |value| {
-                        positive(value).or((value > spacing)
-                            .then_some("Enter a line width no greater than the spacing"))
-                    },
-                    &mut d.malformed_numbers,
-                );
+                hatch::edit(ui, h, &mut d.malformed_numbers, hatch::SHARED);
             }
             LibraryDefinition::Stock(stock) => {
                 controls::form_section(
@@ -1579,13 +1552,24 @@ fn number(
     validate: impl FnOnce(f64) -> Option<&'static str>,
     malformed: &mut BTreeMap<&'static str, String>,
 ) {
-    let mut text = malformed.remove(label);
+    number_keyed(ui, (label, label), value, unit, validate, malformed);
+}
+
+fn number_keyed(
+    ui: &mut egui::Ui,
+    (key, label): (&'static str, &'static str),
+    value: &mut f64,
+    unit: &str,
+    validate: impl FnOnce(f64) -> Option<&'static str>,
+    malformed: &mut BTreeMap<&'static str, String>,
+) {
+    let mut text = malformed.remove(key);
     NumericField::new(crate::localization::text(label), unit)
         .id(ui.make_persistent_id(label))
         .error(validate(*value))
         .draft_value(ui, value, &mut text);
     if let Some(text) = text {
-        malformed.insert(label, text);
+        malformed.insert(key, text);
     }
 }
 

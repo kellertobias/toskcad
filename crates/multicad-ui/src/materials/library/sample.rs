@@ -62,6 +62,22 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: &Draft) {
                 "{density} kg/m³"
             ));
         }
+        let style = draft.style.as_ref().map(|(_, style)| style);
+        let cut = style
+            .and_then(|s| s.drawing_cut.clone())
+            .or_else(|| hatch::default_cut(document, draft));
+        let surface = style.and_then(|s| s.drawing_surface.as_ref());
+        for (label, style) in [("Cut faces", cut.as_ref()), ("Visible surfaces", surface)] {
+            if let Some(style) = style {
+                ui.add_space(6.);
+                ui.label(crate::localization::text(label));
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(size, 44.), egui::Sense::hover());
+                let mut paper = style.clone();
+                paper.color_rgb.get_or_insert([0; 3]);
+                hatch_sample(ui.painter(), rect, &paper);
+                ui.weak(crate::localization::text(style.pattern.label()));
+            }
+        }
         return;
     }
 

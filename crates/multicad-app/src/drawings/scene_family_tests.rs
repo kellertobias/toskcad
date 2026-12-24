@@ -206,10 +206,8 @@ fn assign_hatched_material(session: &mut Session, bodies: &[EntityId]) {
     .unwrap();
     session.commit(prepared).unwrap();
     let style = LibraryDefinition::MaterialStyle(MaterialStyle {
-        material: material.id,
-        appearance: None,
         hatch: Some(LibraryRef::capture(session.document(), hatch.id).unwrap()),
-        stock_pattern: None,
+        ..MaterialStyle::new(material.id)
     })
     .entity(EntityId::new(), "Defaults")
     .unwrap();

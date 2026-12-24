@@ -2,10 +2,12 @@
 //! y up, in the recipe's unit. Views keep their independent scales because
 //! their vectors are already placed on paper. This is distinct from 1:1
 //! part-contour DXF. ASCII DXF R12 with one layer per role.
-use super::render::{Layer, PageRender};
+use super::render::{Fill, Layer, PageRender};
 use std::fmt::Write;
 
-// R12 uses indexed entity colors. Quantize authored RGB to its base palette.
+// R12 uses indexed entity colors. Include the 24 ACI hues, each with
+// five brightness levels and a corresponding half-saturated tint, so
+// adjacent material colors don't all collapse onto the same neutral gray.
 fn hatch_color_index(rgb: [u8; 3]) -> u8 {
     const PALETTE: [[u8; 3]; 9] = [
         [255, 0, 0],
@@ -18,16 +20,37 @@ fn hatch_color_index(rgb: [u8; 3]) -> u8 {
         [65, 65, 65],
         [128, 128, 128],
     ];
-    PALETTE
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, color)| {
-            rgb.iter()
-                .zip(*color)
-                .map(|(&a, &b)| (i32::from(a) - i32::from(b)).pow(2))
+    let color = |index: u8| {
+        if index < 10 {
+            return PALETTE[usize::from(index - 1)];
+        }
+        if index >= 250 {
+            return [[51, 80, 105, 130, 190, 255][usize::from(index - 250)]; 3];
+        }
+        let hue = index / 10 - 1;
+        let high = [255u16, 165, 127, 76, 38][usize::from(index % 10 / 2)];
+        let low = if index.is_multiple_of(2) { 0 } else { high / 2 };
+        let step = u16::from(hue % 4);
+        let rise = low + (high - low) * step / 4;
+        let fall = low + (high - low) * (4 - step) / 4;
+        match hue / 4 {
+            0 => [high, rise, low],
+            1 => [fall, high, low],
+            2 => [low, high, rise],
+            3 => [low, fall, high],
+            4 => [rise, low, high],
+            _ => [high, low, fall],
+        }
+        .map(|v| v as u8)
+    };
+    (1..=255)
+        .min_by_key(|&index| {
+            rgb.into_iter()
+                .zip(color(index))
+                .map(|(a, b)| (i32::from(a) - i32::from(b)).pow(2))
                 .sum::<i32>()
         })
-        .map_or(7, |(index, _)| index as u8 + 1)
+        .unwrap_or(7)
 }
 
 /// DXF layer, linetype and AutoCAD color index for each role.
@@ -158,7 +181,25 @@ pub fn render_dxf(page: &PageRender, scale: f64, insunits: u16) -> String {
     pair(0, "ENDSEC");
     pair(0, "SECTION");
     pair(2, "ENTITIES");
-    for poly in &page.polylines {
+    let mut palette = std::collections::BTreeMap::new();
+    let mut color_index = |rgb| *palette.entry(rgb).or_insert_with(|| hatch_color_index(rgb));
+    let solid = |fill: &Fill, pair: &mut dyn FnMut(i32, &str), index: Option<u8>| {
+        let (name, _, _) = layer(fill.layer);
+        pair(0, "SOLID");
+        pair(8, name);
+        if let Some(color) = index {
+            pair(62, &color.to_string());
+        }
+        for (i, index) in [0, 1, 2, 2].into_iter().enumerate() {
+            let point = p(fill.points[index]);
+            pair(10 + i as i32, &n(point[0]));
+            pair(20 + i as i32, &n(point[1]));
+        }
+    };
+    for fill in page.hatch_batches().flatten() {
+        solid(fill, &mut pair, fill.color_rgb.map(&mut color_index));
+    }
+    for poly in page.paint_lines() {
         let (name, _, _) = layer(poly.layer);
         let mut points: Vec<_> = poly.points.iter().map(|q| p(*q)).collect();
         if poly.closed && points.len() > 2 {
@@ -168,7 +209,7 @@ pub fn render_dxf(page: &PageRender, scale: f64, insunits: u16) -> String {
             pair(0, "LINE");
             pair(8, name);
             if let Some(color) = poly.color_rgb {
-                pair(62, &hatch_color_index(color).to_string());
+                pair(62, &color_index(color).to_string());
             }
             pair(10, &n(w[0][0]));
             pair(20, &n(w[0][1]));
@@ -203,18 +244,8 @@ pub fn render_dxf(page: &PageRender, scale: f64, insunits: u16) -> String {
             pair(51, &n(end.rem_euclid(360.)));
         }
     }
-    for fill in &page.fills {
-        let (name, _, _) = layer(fill.layer);
-        let q: Vec<_> = fill.points.iter().map(|x| p(*x)).collect();
-        pair(0, "SOLID");
-        pair(8, name);
-        if let Some(color) = fill.color_rgb {
-            pair(62, &hatch_color_index(color).to_string());
-        }
-        for (i, point) in [q[0], q[1], q[2], q[2]].iter().enumerate() {
-            pair(10 + i as i32, &n(point[0]));
-            pair(20 + i as i32, &n(point[1]));
-        }
+    for fill in page.foreground_fills() {
+        solid(fill, &mut pair, fill.color_rgb.map(&mut color_index));
     }
     for t in &page.texts {
         let (name, _, _) = layer(t.layer);
@@ -232,4 +263,12 @@ pub fn render_dxf(page: &PageRender, scale: f64, insunits: u16) -> String {
     pair(0, "ENDSEC");
     pair(0, "EOF");
     out
+}
+
+#[test]
+fn material_shades_keep_distinct_aci_hues() {
+    assert_eq!(hatch_color_index([255, 0, 0]), 1);
+    assert_eq!(hatch_color_index([0, 0, 255]), 5);
+    assert!((120..=149).contains(&hatch_color_index([86, 171, 166])));
+    assert!((20..=59).contains(&hatch_color_index([247, 204, 133])));
 }

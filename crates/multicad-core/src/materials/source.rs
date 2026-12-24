@@ -440,6 +440,7 @@ pub struct Stock {
 
 pub const STOCK_APPEARANCE_CAPABILITY: &str = "materials.stock_appearance.1";
 pub const MATERIAL_STOCK_PATTERN_CAPABILITY: &str = "materials.material_stock_pattern.1";
+pub const MATERIAL_DRAWING_STYLE_CAPABILITY: &str = "materials.drawing_style.1";
 const STOCK_APPEARANCE_TYPE: &str = "materials.stock_appearance";
 
 /// Viewport appearance of stock. This is separate from manufacturing
@@ -546,6 +547,12 @@ pub struct MaterialStyle {
     /// An explicit shared pattern. An absent value preserves old stock appearances.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stock_pattern: Option<StockPattern>,
+    /// Drawing fill for visible, uncut surfaces. Absent leaves the paper clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawing_surface: Option<HatchStyle>,
+    /// Section fill overriding the linked hatch without modifying its library entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawing_cut: Option<HatchStyle>,
 }
 impl MaterialStyle {
     pub fn new(material: EntityId) -> Self {
@@ -554,6 +561,8 @@ impl MaterialStyle {
             appearance: None,
             hatch: None,
             stock_pattern: None,
+            drawing_surface: None,
+            drawing_cut: None,
         }
     }
 }
@@ -661,14 +670,15 @@ impl LibraryDefinition {
         }
         let positive = |v: f64| v.is_finite() && v > 0.0;
         let unit = |v: f64| v.is_finite() && (0.0..=1.0).contains(&v);
+        let valid_hatch = |h: &HatchStyle| {
+            h.angle_deg.is_finite()
+                && positive(h.spacing_mm)
+                && positive(h.line_width_mm)
+                && h.line_width_mm <= h.spacing_mm
+        };
         let valid = match self {
             Self::Appearance(a) => unit(a.roughness) && unit(a.metallic),
-            Self::Hatch(h) => {
-                h.angle_deg.is_finite()
-                    && positive(h.spacing_mm)
-                    && positive(h.line_width_mm)
-                    && h.line_width_mm <= h.spacing_mm
-            }
+            Self::Hatch(h) => valid_hatch(h),
             Self::Stock(s) => {
                 !s.material.is_nil()
                     && match &s.specification {
@@ -752,7 +762,11 @@ impl LibraryDefinition {
                         }
                     }
             }
-            Self::MaterialStyle(s) => !s.material.is_nil(),
+            Self::MaterialStyle(s) => {
+                !s.material.is_nil()
+                    && s.drawing_surface.as_ref().is_none_or(valid_hatch)
+                    && s.drawing_cut.as_ref().is_none_or(valid_hatch)
+            }
             Self::StockAppearance(s) => !s.stock.is_nil(),
             Self::PartProperties(s) => !s.part.is_nil(),
         };
@@ -947,6 +961,14 @@ pub fn requires_material_stock_pattern(document: &Document) -> bool {
     any_library_data(document, "materials.material_style", |data| {
         data.pointer("/value/stock_pattern")
             .is_some_and(|pattern| !pattern.is_null())
+    })
+}
+
+pub fn requires_material_drawing_style(document: &Document) -> bool {
+    any_library_data(document, "materials.material_style", |data| {
+        ["/value/drawing_surface", "/value/drawing_cut"]
+            .into_iter()
+            .any(|path| data.pointer(path).is_some_and(|style| !style.is_null()))
     })
 }
 

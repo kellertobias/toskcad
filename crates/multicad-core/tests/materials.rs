@@ -90,10 +90,9 @@ impl Fixture {
             ],
         );
         let style = LibraryDefinition::MaterialStyle(MaterialStyle {
-            material: material.id,
             appearance: Some(LibraryRef::capture(s.document(), appearance.id).unwrap()),
             hatch: Some(LibraryRef::capture(s.document(), hatch.id).unwrap()),
-            stock_pattern: None,
+            ..MaterialStyle::new(material.id)
         })
         .entity(EntityId::new(), "Plywood defaults")
         .unwrap();
@@ -167,6 +166,88 @@ fn distinct_linked_properties_roundtrip_and_single_undo_preserve_real_model_hist
     f.s.redo(f.s.revision(), actor()).unwrap();
     assert_eq!(f.s.document(), &after);
 }
+#[test]
+fn drawing_styles_roundtrip_and_preserve_part_overrides_and_model_appearance() {
+    let mut f = Fixture::new();
+    f.assign();
+    let (_, mut style) = material_style(f.s.document(), f.material.id)
+        .unwrap()
+        .unwrap();
+    let legacy = serde_json::to_value(&style).unwrap();
+    assert!(legacy.get("drawing_cut").is_none());
+    assert!(legacy.get("drawing_surface").is_none());
+    assert!(!requires_material_drawing_style(f.s.document()));
+    let before = resolve(f.s.document(), f.parts[0]).unwrap();
+    assert_eq!(before.hatch, Some(HatchStyle::default()));
+    assert_eq!(before.drawing_surface, None);
+
+    let cut = HatchStyle {
+        pattern: HatchPattern::Cross,
+        color_rgb: Some([176, 40, 35]),
+        ..Default::default()
+    };
+    let surface = HatchStyle {
+        pattern: HatchPattern::Solid,
+        color_rgb: Some([65, 123, 170]),
+        ..Default::default()
+    };
+    style.drawing_cut = Some(cut.clone());
+    style.drawing_surface = Some(surface.clone());
+    let updated = LibraryDefinition::MaterialStyle(style)
+        .entity(f.style.id, f.style.name.clone())
+        .unwrap();
+    library(&mut f.s, &[updated]);
+    let mut assignment = f.assignment();
+    assignment.hatch = Some(f.hatch.id);
+    let edit =
+        prepare_assignment(&f.s, f.s.revision(), actor(), &f.parts[..1], &assignment).unwrap();
+    f.s.commit(edit).unwrap();
+
+    let file = ProjectFile::new(f.s.document().clone()).unwrap();
+    assert!(
+        file.capabilities()
+            .contains(MATERIAL_DRAWING_STYLE_CAPABILITY)
+    );
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    assert_eq!(&opened.project.document, f.s.document());
+    let resolver = Resolver::new(&opened.project.document).unwrap();
+    let component = resolver.resolve_material(f.material.id).unwrap();
+    assert_eq!(component.hatch, Some(cut));
+    assert_eq!(component.drawing_surface, Some(surface));
+    assert_eq!(component.appearance, before.appearance);
+    let inherited = resolver.resolve(f.parts[1]).unwrap();
+    assert_eq!(inherited.stock, before.stock);
+    assert_eq!(inherited.hatch, component.hatch);
+    assert_eq!(inherited.drawing_surface, component.drawing_surface);
+    let overridden = resolver.resolve(f.parts[0]).unwrap();
+    assert_eq!(overridden.hatch, before.hatch);
+    assert_eq!(overridden.drawing_surface, component.drawing_surface);
+}
+
+#[test]
+fn both_drawing_styles_require_valid_hatch_dimensions() {
+    let invalid = HatchStyle {
+        spacing_mm: 0.0,
+        ..Default::default()
+    };
+    let mut style = MaterialStyle::new(EntityId::new());
+    style.drawing_cut = Some(invalid);
+    assert!(
+        LibraryDefinition::MaterialStyle(style.clone())
+            .validate()
+            .is_err()
+    );
+    style.drawing_surface = style.drawing_cut.take();
+    assert!(LibraryDefinition::MaterialStyle(style).validate().is_err());
+}
+
 #[test]
 fn material_change_updates_inheritance_and_part_override_is_independent() {
     let mut f = Fixture::new();

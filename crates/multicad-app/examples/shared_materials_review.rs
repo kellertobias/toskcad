@@ -61,10 +61,8 @@ pub fn fixture() -> Result<Fixture, Error> {
     for material in [birch.id, steel.id] {
         entries.push(
             LibraryDefinition::MaterialStyle(MaterialStyle {
-                material,
-                appearance: None,
                 hatch: Some(LibraryRef::capture(session.document(), hatch.id)?),
-                stock_pattern: None,
+                ..MaterialStyle::new(material)
             })
             .entity(EntityId::new(), "Shared material defaults")?,
         );

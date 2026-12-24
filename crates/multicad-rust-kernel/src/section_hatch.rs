@@ -7,6 +7,14 @@ use std::{
     ops::RangeInclusive,
 };
 
+mod regions;
+pub use regions::{VisibleRegion, visible_regions};
+
+pub enum Region<'a> {
+    Section(&'a [Segment]),
+    Surface(&'a VisibleRegion),
+}
+
 type Point = [f64; 2];
 type Segment = [Point; 2];
 
@@ -67,6 +75,19 @@ pub fn hatch_with_budget(
     options: Options,
     budget: &mut Budget,
 ) -> Result<Vec<Stroke>, HatchError> {
+    hatch_region(Region::Section(boundary), pattern, options, budget)
+}
+
+pub fn hatch_region(
+    region: Region<'_>,
+    pattern: Pattern,
+    options: Options,
+    budget: &mut Budget,
+) -> Result<Vec<Stroke>, HatchError> {
+    let boundary = match region {
+        Region::Section(boundary) => boundary,
+        Region::Surface(surface) => &surface.boundary,
+    };
     if !options.angle_rad.is_finite()
         || !(1e-5..=1e7).contains(&options.spacing_mm)
         || (matches!(pattern, Pattern::Alternating | Pattern::Dots)
@@ -82,11 +103,27 @@ pub fn hatch_with_budget(
         return Err(HatchError::Limit);
     }
     budget.charge(boundary.len())?;
-    let cdt = triangulate_boundary(boundary, options.tolerance_mm)?;
     let mut output = Vec::new();
-    if pattern == Pattern::Solid {
-        fill(&cdt, &mut output, options.stroke_limit)?;
-    } else {
+    match region {
+        Region::Section(_) => {
+            let cdt = triangulate_boundary(boundary, options.tolerance_mm)?;
+            if pattern == Pattern::Solid {
+                fill(&cdt, &mut output, options.stroke_limit)?;
+            }
+        }
+        Region::Surface(surface) if pattern == Pattern::Solid => {
+            budget.charge(surface.triangles.len())?;
+            for &triangle in &surface.triangles {
+                emit(
+                    &mut output,
+                    Stroke::Triangle(triangle),
+                    options.stroke_limit,
+                )?;
+            }
+        }
+        Region::Surface(_) => {}
+    }
+    if pattern != Pattern::Solid {
         let (min, max) = bounds(boundary.iter().flatten().copied());
         let center = std::array::from_fn(|i| min[i] + (max[i] - min[i]) * 0.5);
         let (sin, cos) = options.angle_rad.portable_sin_cos();

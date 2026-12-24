@@ -344,10 +344,8 @@ pub fn build() -> Result<Scenario, Error> {
     )?;
     session.commit(prepared)?;
     let style = LibraryDefinition::MaterialStyle(MaterialStyle {
-        material: concrete.id,
-        appearance: None,
         hatch: Some(LibraryRef::capture(session.document(), hatch.id)?),
-        stock_pattern: None,
+        ..MaterialStyle::new(concrete.id)
     })
     .entity(EntityId::new(), "Defaults")?;
     let prepared = prepare_library(&session, session.revision(), actor(), &[style])?;

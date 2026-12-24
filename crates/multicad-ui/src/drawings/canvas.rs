@@ -5,7 +5,7 @@ use crate::egui;
 use multicad_core::{
     document::EntityId,
     drawings::{
-        self, DrawingEvaluation, Page, VectorRole, ViewEvaluation,
+        self, DrawingEvaluation, Page, VectorCurve, VectorRole, ViewEvaluation,
         render::{self, Layer, Text},
     },
 };
@@ -34,6 +34,26 @@ pub(super) struct Palette {
     pub accent: egui::Color32,
     pub warning: egui::Color32,
     pub selection: egui::Color32,
+}
+
+impl Palette {
+    fn vector_color(self, role: VectorRole, rgb: Option<[u8; 3]>) -> egui::Color32 {
+        match rgb {
+            Some([r, g, b]) => egui::Color32::from_rgb(r, g, b),
+            None if matches!(role, VectorRole::Hidden | VectorRole::Grain) => self.hidden,
+            None => self.ink,
+        }
+    }
+}
+
+// A raw mesh shares the exact edges of neighboring triangles. Feathering
+// each triangle separately would draw pale seams through solid regions.
+fn add_fill(mesh: &mut egui::Mesh, points: [egui::Pos2; 3], color: egui::Color32) {
+    let first = mesh.vertices.len() as u32;
+    for point in points {
+        mesh.colored_vertex(point, color);
+    }
+    mesh.indices.extend([first, first + 1, first + 2]);
 }
 
 impl SheetView {
@@ -414,6 +434,13 @@ pub(super) fn show(
     let painter = ui.painter().with_clip_rect(available);
     painter.rect_filled(paper, 0, palette.paper);
     camera.paint_images(&painter, paper, scale, page);
+    // Reserve the material layers below the sheet furniture and all views.
+    // Collect their geometry during the normal pass through the vectors.
+    let view_painter = painter.with_clip_rect(paper);
+    let fill_slot = view_painter.add(egui::Shape::Noop);
+    let pattern_slot = view_painter.add(egui::Shape::Noop);
+    let mut fills = egui::Mesh::default();
+    let mut patterns = Vec::new();
     painter.text(
         egui::pos2(paper.center().x, paper.top() - 12.),
         egui::Align2::CENTER_CENTER,
@@ -465,7 +492,6 @@ pub(super) fn show(
     }
     let mut clicked = None;
     let mut dragged = None;
-    let view_painter = painter.with_clip_rect(paper);
     let mut view_area = rect(layout.printable_mm);
     if let Some(block) = drawings::title_block_rect(&layout) {
         view_area.set_bottom(rect(block).top() - 8.);
@@ -498,29 +524,23 @@ pub(super) fn show(
                     egui::Rect::NOTHING
                 };
                 for vector in vectors {
+                    let color = palette.vector_color(vector.role, vector.color_rgb);
+                    if let VectorCurve::HatchTriangle { points } = vector.curve {
+                        let triangle = points.map(to_screen);
+                        for point in triangle {
+                            bounds.extend_with(point);
+                        }
+                        add_fill(&mut fills, triangle, color);
+                        continue;
+                    }
                     let points: Vec<_> = vector.preview_mm.iter().map(|p| to_screen(*p)).collect();
                     for point in &points {
                         bounds.extend_with(*point);
                     }
-                    let color =
-                        if let Some([r, g, b]) = vector.color_rgb.filter(|_| !camera.blueprint) {
-                            egui::Color32::from_rgb(r, g, b)
-                        } else if matches!(vector.role, VectorRole::Hidden | VectorRole::Grain) {
-                            palette.hidden
-                        } else {
-                            palette.ink
-                        };
                     let stroke =
                         egui::Stroke::new((vector.line_width_mm as f32 * scale).max(0.6), color);
-                    if matches!(
-                        vector.curve,
-                        multicad_core::drawings::VectorCurve::HatchTriangle { .. }
-                    ) {
-                        view_painter.add(egui::Shape::convex_polygon(
-                            points,
-                            color,
-                            egui::Stroke::NONE,
-                        ));
+                    if vector.role == VectorRole::Hatch {
+                        patterns.push(egui::Shape::line(points, stroke));
                     } else if vector.role == VectorRole::Hidden {
                         view_painter.extend(egui::Shape::dashed_line(
                             &points,
@@ -597,6 +617,12 @@ pub(super) fn show(
                 }
             }
         }
+    }
+    if !fills.indices.is_empty() {
+        view_painter.set(fill_slot, egui::Shape::mesh(fills));
+    }
+    if !patterns.is_empty() {
+        view_painter.set(pattern_slot, egui::Shape::Vec(patterns));
     }
     for caption in drawings::view_captions(page, &layout, evaluation) {
         // Pending views already show their name and scale inside the slot.

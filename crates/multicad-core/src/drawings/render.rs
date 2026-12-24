@@ -219,6 +219,29 @@ pub struct PageRender {
     pub logos: Vec<[f64; 4]>,
 }
 impl PageRender {
+    /// Paint adjacent triangles of one material as a single compound path.
+    /// Separate antialiased fills leave pale seams along the triangulation.
+    pub(super) fn hatch_batches(&self) -> impl Iterator<Item = &[Fill]> {
+        self.fills
+            .chunk_by(|a, b| a.layer == b.layer && a.color_rgb == b.color_rgb)
+            .filter(|batch| batch[0].layer == Layer::Hatch)
+    }
+
+    /// Pattern strokes follow the fills and precede outlines and annotations,
+    /// independent of the order in which the geometry was projected.
+    pub(super) fn paint_lines(&self) -> impl Iterator<Item = &Polyline> {
+        let lines = |hatch| {
+            self.polylines
+                .iter()
+                .filter(move |line| (line.layer == Layer::Hatch) == hatch)
+        };
+        lines(true).chain(lines(false))
+    }
+
+    pub(super) fn foreground_fills(&self) -> impl Iterator<Item = &Fill> {
+        self.fills.iter().filter(|fill| fill.layer != Layer::Hatch)
+    }
+
     fn graphic(&mut self, kind: &AnnotationKind, g: &AnnotationGraphic, width: f64) {
         let layer = annotation_layer(kind);
         for [a, b] in &g.lines {
@@ -380,10 +403,18 @@ pub fn render_page(
         }
         for vector in vectors {
             if let super::VectorCurve::HatchTriangle { points } = vector.curve {
+                // Nonzero winding in PDF and SVG must not cancel overlapping
+                // facets of the same color if their source normals differ.
+                let [a, b, c] = points.map(|p| view.paper_point(p));
+                let area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
                 out.fills.push(Fill {
                     color_rgb: vector.color_rgb,
                     layer: Layer::Hatch,
-                    points: points.map(|p| view.paper_point(p)).to_vec(),
+                    points: if area < 0. {
+                        vec![a, c, b]
+                    } else {
+                        vec![a, b, c]
+                    },
                 });
                 continue;
             }
@@ -463,4 +494,81 @@ fn title_block(out: &mut PageRender, layout: &super::PageLayout) {
         out.polylines.push(rect(frame, FRAME_MM));
     }
     out.logos.extend(layout.logo_mm);
+}
+
+#[test]
+fn colored_materials_paint_below_linework_and_dimension_arrows_in_each_export() {
+    use super::{dxf, pdf, svg};
+
+    let [a, b, c, d] = [[2., 2.], [8., 2.], [8., 8.], [2., 8.]];
+    let line = |layer, color_rgb| Polyline {
+        layer,
+        color_rgb,
+        points: vec![a, b],
+        width_mm: 0.25,
+        closed: false,
+        dashed: false,
+    };
+    let triangle = |points| Fill {
+        layer: Layer::Hatch,
+        color_rgb: Some([51, 102, 204]),
+        points,
+    };
+    let page = PageRender {
+        size_mm: [10., 10.],
+        polylines: vec![
+            line(Layer::Visible, None),
+            line(Layer::Hatch, Some([255, 0, 0])),
+        ],
+        fills: vec![
+            Fill {
+                layer: Layer::Dimension,
+                color_rgb: None,
+                points: vec![a, [3., 1.8], [3., 2.2]],
+            },
+            triangle(vec![a, b, c]),
+            triangle(vec![a, c, d]),
+        ],
+        ..Default::default()
+    };
+    let svg = svg::render_svg(&page);
+    let pdf = pdf::render_pdf(std::slice::from_ref(&page), "Color");
+    let pdf = String::from_utf8_lossy(&pdf);
+    let dxf = dxf::render_dxf(&page, 1., 4);
+    let ordered = |output: &str, markers: [&str; 4]| {
+        let positions = markers.map(|marker| {
+            output
+                .find(marker)
+                .unwrap_or_else(|| panic!("Missing {marker}"))
+        });
+        assert!(
+            positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "{markers:?}"
+        );
+    };
+    ordered(
+        &svg,
+        [
+            r##"fill="#3366CC""##,
+            r##"stroke="#FF0000""##,
+            r#"class="visible""#,
+            r#"class="dimension""#,
+        ],
+    );
+    assert_eq!(svg.matches("ZM").count(), 1, "one compound fill");
+    ordered(
+        &pdf,
+        ["q 0.2 0.4 0.8 rg", "q 1 0 0 RG", "\n0.709 w", " h f\n"],
+    );
+    assert_eq!(pdf.matches(" h f Q").count(), 1, "one compound fill");
+    ordered(
+        &dxf,
+        [
+            "SOLID\n8\nVIEW_HATCH\n62\n",
+            "LINE\n8\nVIEW_HATCH\n62\n1\n",
+            "LINE\n8\nVIEW_VISIBLE",
+            "SOLID\n8\nDIMENSIONS",
+        ],
+    );
+    assert_eq!(dxf.matches("SOLID\n8\nVIEW_HATCH\n62\n").count(), 2);
 }

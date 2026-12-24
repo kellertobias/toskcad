@@ -221,7 +221,10 @@ pub struct EffectiveProperties {
     pub material: Option<EntityId>,
     pub stock: Option<(EntityId, Stock)>,
     pub appearance: Appearance,
+    /// Resolved section hatch including any explicit part override.
     pub hatch: Option<HatchStyle>,
+    /// Optional fill of visible uncut faces, independent of the model appearance.
+    pub drawing_surface: Option<HatchStyle>,
     pub diagnostics: Vec<Diagnostic>,
 }
 /// Broken explicit assignments return an error rather than falling through to an
@@ -343,23 +346,21 @@ impl<'a> Resolver<'a> {
         props: Option<(EntityId, PartProperties)>,
     ) -> Result<EffectiveProperties, DocumentError> {
         let document = self.document;
-        let style = material.and_then(|m| self.styles.get(&m)).cloned();
-        let owners = [
-            part,
-            props.as_ref().map(|s| s.0),
-            style.as_ref().map(|s| s.0),
-        ];
+        let style = material.and_then(|m| self.styles.get(&m));
+        let owners = [part, props.as_ref().map(|s| s.0), style.map(|s| s.0)];
+        let part_hatch = props.as_ref().and_then(|(_, p)| p.hatch.as_ref());
+        let cut = style.and_then(|(_, s)| s.drawing_cut.as_ref());
         let related: Vec<_> = owners
             .into_iter()
             .flatten()
             .flat_map(|id| self.diagnostics.get(&id).into_iter().flatten().cloned())
             .filter(|d| {
-                let inherited = style.as_ref().is_some_and(|v| v.0 == d.owner);
-                let overridden = props.as_ref().is_some_and(|(_, p)| match d.role.as_str() {
-                    "appearance" => p.appearance.is_some(),
-                    "hatch" => p.hatch.is_some(),
+                let inherited = style.is_some_and(|v| v.0 == d.owner);
+                let overridden = match d.role.as_str() {
+                    "appearance" => props.as_ref().is_some_and(|(_, p)| p.appearance.is_some()),
+                    "hatch" => part_hatch.is_some() || cut.is_some(),
                     _ => false,
-                });
+                };
                 !(inherited && overridden)
             })
             .collect();
@@ -369,10 +370,15 @@ impl<'a> Resolver<'a> {
         {
             return Err(DocumentError::Invalid(d.message.clone()));
         }
-        let has_hatch_override = props.as_ref().is_some_and(|(_, p)| p.hatch.is_some())
-            || style.as_ref().is_some_and(|(_, p)| p.hatch.is_some());
+        let style = style.map(|(_, s)| s);
+        // A part overrides even an authored section fill. The legacy inline
+        // material hatch is used only when both style sources are absent.
+        let linked_hatch = match (part_hatch, cut) {
+            (None, None) => style.and_then(|s| s.hatch.as_ref()),
+            _ => part_hatch,
+        };
         let mut appearance = Appearance::default();
-        let mut hatch = None;
+        let mut hatch = cut.cloned();
         if let Some(id) = material {
             let source = document.get(id).ok_or(DocumentError::Missing(id))?;
             if let EntityData::Material {
@@ -383,7 +389,8 @@ impl<'a> Resolver<'a> {
             {
                 appearance.color_rgba = *color_rgba;
                 if let Some(def) = section_hatch
-                    && !has_hatch_override
+                    && linked_hatch.is_none()
+                    && hatch.is_none()
                 {
                     if def.type_id == "materials.hatch.inline" && def.schema_version == 1 {
                         let value: HatchStyle = serde_json::from_value(def.data.clone())
@@ -399,30 +406,24 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
-        let props = props.map(|p| p.1);
-        let style = style.map(|p| p.1);
         let ar = props
             .as_ref()
-            .and_then(|p| p.appearance.as_ref())
-            .or_else(|| style.as_ref().and_then(|p| p.appearance.as_ref()));
-        let hr = props
-            .as_ref()
-            .and_then(|p| p.hatch.as_ref())
-            .or_else(|| style.as_ref().and_then(|p| p.hatch.as_ref()));
+            .and_then(|(_, p)| p.appearance.as_ref())
+            .or_else(|| style.and_then(|p| p.appearance.as_ref()));
         if let Some(r) = ar
             && let Some(LibraryDefinition::Appearance(a)) =
                 read(document.get(r.id).ok_or(DocumentError::Missing(r.id))?)?
         {
             appearance = a;
         }
-        if let Some(r) = hr
+        if let Some(r) = linked_hatch
             && let Some(LibraryDefinition::Hatch(h)) =
                 read(document.get(r.id).ok_or(DocumentError::Missing(r.id))?)?
         {
             hatch = Some(h);
         }
         let stock = props
-            .and_then(|p| p.stock)
+            .and_then(|(_, p)| p.stock)
             .map(|r| -> Result<_, DocumentError> {
                 let Some(LibraryDefinition::Stock(s)) =
                     read(document.get(r.id).ok_or(DocumentError::Missing(r.id))?)?
@@ -437,6 +438,7 @@ impl<'a> Resolver<'a> {
             stock,
             appearance,
             hatch,
+            drawing_surface: style.and_then(|s| s.drawing_surface.clone()),
             diagnostics: related,
         })
     }

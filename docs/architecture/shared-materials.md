@@ -41,6 +41,25 @@ manufacturing metadata and does not resize that Part. Existing changed-content
 warnings remain visible for material defaults and Part assignments; live linked
 appearance and drawing hatch definitions retain their IDs and behavior.
 
+## Drawing colors
+
+In **Project → Materials**, edit a material. **Model view** controls its 3D
+appearance. Under **Drawing**, turn on either or both options.
+
+- **Customize cut faces** overrides the default section hatch for this
+  material. Clear it to use the linked or legacy hatch again. A part's
+  explicit section hatch still wins.
+- **Color visible surfaces** paints uncut faces, including those visible
+  behind a section. A solid starts with a copy of the material color.
+  Changing the paper color later leaves the 3D appearance untouched.
+
+Select a solid for a flat color, or pick a pattern and set its ink color,
+angle, spacing and line width. Dimensions are in paper millimetres. Choose
+no pattern to leave the region unpainted. An unpainted front part still
+hides material behind it. PDF and SVG preserve RGB. DXF R12 uses the nearest
+available indexed color. Existing documents opt in when a drawing override
+is saved and then require `materials.drawing_style.1`.
+
 Legacy Model → Materials commands and recent-view records route to the Project
 section. The old one-tool Model workbench is removed. Existing parameter-workspace
 `Common` records remain compatible; the visible section is named Parameters.

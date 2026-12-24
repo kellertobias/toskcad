@@ -135,6 +135,92 @@ fn a_pending_sheet_shows_its_frame_title_block_and_named_slots_and_stops_loading
 }
 
 #[test]
+fn both_paper_themes_show_authored_colors_beneath_the_view_outline() {
+    use drawings::{VectorCurve, VectorRole, ViewEvaluation};
+    use egui::{Color32, Shape, epaint::ColorMode};
+
+    let (mut editor, mut session, source) = tests::view_editor(false);
+    editor
+        .invoke(&mut session, DrawingTool::Projection, Channel::Ui)
+        .unwrap();
+    editor.draft.as_mut().unwrap().views[0].source = drawings::ViewSource::Model {
+        entities: vec![source],
+    };
+    tests::publish_editor(&mut editor, &session);
+    let page = editor.draft.as_ref().unwrap();
+    let evaluation = std::sync::Arc::make_mut(editor.feed.result.as_mut().unwrap());
+    let ViewEvaluation::Ready { vectors, .. } =
+        evaluation.views.get_mut(&page.views[0].id).unwrap()
+    else {
+        panic!("Expected a ready projection");
+    };
+    let [a, b, c, d] = [[0., 0.], [8., 0.], [8., 8.], [0., 8.]];
+    let mut pattern = vectors[0].clone();
+    pattern.role = VectorRole::Hatch;
+    pattern.color_rgb = Some([255, 0, 0]);
+    pattern.curve = VectorCurve::Line { a, b: c };
+    pattern.preview_mm = vec![a, c];
+    vectors.push(pattern.clone());
+    for points in [[a, b, c], [a, c, d]] {
+        vectors.push(drawings::DrawingVector {
+            color_rgb: Some([51, 102, 204]),
+            curve: VectorCurve::HatchTriangle { points },
+            preview_mm: points.to_vec(),
+            ..pattern.clone()
+        });
+    }
+
+    let mut camera = canvas::SheetView::default();
+    for blueprint in [false, true] {
+        camera.blueprint = blueprint;
+        let ink = camera.palette().ink;
+        let output = egui::Context::default().run_ui(Default::default(), |ui| {
+            canvas::show(
+                ui,
+                &mut camera,
+                page,
+                1,
+                1,
+                Some(evaluation),
+                None,
+                None,
+                None,
+                false,
+                None,
+                None,
+                loading::PreviewState::Idle,
+            );
+        });
+        let is_line = |shape: &Shape, color| {
+            matches!(shape, Shape::Path(path)
+                if matches!(path.stroke.color, ColorMode::Solid(c) if c == color))
+        };
+        let blue = Color32::from_rgb(51, 102, 204);
+        let layers = output
+            .shapes
+            .iter()
+            .filter_map(|clip| match &clip.shape {
+                Shape::Mesh(mesh)
+                    if mesh.indices.len() == 6 && mesh.vertices.iter().all(|v| v.color == blue) =>
+                {
+                    Some("fill")
+                }
+                Shape::Vec(group) if group.iter().any(|s| is_line(s, Color32::RED)) => {
+                    Some("hatch")
+                }
+                shape if is_line(shape, ink) => Some("outline"),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            layers.starts_with(&["fill", "hatch", "outline"]),
+            "{layers:?}"
+        );
+        output.drop_without_applying_deltas();
+    }
+}
+
+#[test]
 fn placing_a_view_keeps_the_same_paper_transform_while_its_preview_refreshes() {
     let (mut editor, mut session, _) = tests::view_editor(false);
     editor

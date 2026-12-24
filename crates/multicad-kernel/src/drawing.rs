@@ -9,6 +9,8 @@ mod planar;
 mod scene;
 mod section;
 mod sphere;
+mod surface;
+pub use surface::project_surface_hatches;
 mod torus;
 
 #[derive(Clone, Copy, Debug)]

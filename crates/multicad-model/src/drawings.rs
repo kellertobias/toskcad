@@ -603,6 +603,14 @@ impl Model {
         // Walls in a downward view are drawn as an architectural plan cut.
         let mut wall_cuts = crate::walls::wall_cuts(document, view, &bodies)?;
         let columns = columns::configure(document, view, &bodies, &mut properties, &mut wall_cuts)?;
+        let drawing_hatch = |h: &materials::HatchStyle| {
+            (h.pattern != HatchPattern::None).then(|| DrawingHatch {
+                angle_rad: h.angle_deg.to_radians(),
+                spacing_mm: h.spacing_mm / scale,
+                line_width_mm: h.line_width_mm / scale,
+                pattern: h.pattern,
+            })
+        };
         let plan_wall = |i: usize| wall_cuts.iter().any(|c| c.index == i);
         let inputs: Vec<_> = bodies
             .iter()
@@ -616,12 +624,7 @@ impl Model {
                     None
                 } else {
                     match props.hatch.as_ref() {
-                        Some(h) => (h.pattern != HatchPattern::None).then(|| DrawingHatch {
-                            angle_rad: h.angle_deg.to_radians(),
-                            spacing_mm: h.spacing_mm / scale,
-                            line_width_mm: h.line_width_mm / scale,
-                            pattern: h.pattern,
-                        }),
+                        Some(h) => drawing_hatch(h),
                         None => plan_wall(i).then(|| DrawingHatch {
                             angle_rad: crate::walls::WALL_HATCH_ANGLE_DEG.to_radians(),
                             spacing_mm: crate::walls::WALL_HATCH_SPACING_MM / scale,
@@ -695,21 +698,46 @@ impl Model {
             multicad_kernel::project_drawing(&inputs, options)
         }
         .map_err(|e| error(Some(view.id), e))?;
-        let mut vectors: Vec<_> = output
+        let surface_vectors =
+            if !options.section_only && properties.iter().any(|p| p.drawing_surface.is_some()) {
+                let styles: Vec<_> = properties
+                    .iter()
+                    .map(|p| p.drawing_surface.as_ref().and_then(drawing_hatch))
+                    .collect();
+                let mut cuts = vec![options.section_offset_mm; inputs.len()];
+                if view.kind == ViewKind::Projection {
+                    for wall in &wall_cuts {
+                        cuts[wall.index] = Some(wall.cut_z - view.frame.origin_mm[2]);
+                    }
+                }
+                multicad_kernel::project_surface_hatches(
+                    &inputs, options, view, &output, &styles, &cuts,
+                )
+                .map_err(|e| error(Some(view.id), e))?
+            } else {
+                vec![]
+            };
+        let mut vectors: Vec<_> = surface_vectors
             .into_iter()
-            .map(|v| {
+            .map(|v| (v, true))
+            .chain(output.into_iter().map(|v| (v, false)))
+            .map(|(v, surface)| {
                 let body = &bodies[v.source_index];
+                let props = &properties[v.source_index];
+                let design = if surface {
+                    props.drawing_surface.as_ref()
+                } else {
+                    props.hatch.as_ref()
+                };
                 DrawingVector {
                     color_rgb: (v.role == VectorRole::Hatch)
-                        .then(|| properties[v.source_index].hatch.as_ref()?.color_rgb)
+                        .then(|| design?.color_rgb)
                         .flatten(),
                     source: body.identity,
                     material_part: body.material_part,
                     role: v.role,
                     line_width_mm: if v.role == VectorRole::Hatch {
-                        properties[v.source_index]
-                            .hatch
-                            .as_ref()
+                        design
                             .map(|h| h.line_width_mm)
                             .unwrap_or(if plan_wall(v.source_index) {
                                 crate::walls::WALL_HATCH_LINE_MM

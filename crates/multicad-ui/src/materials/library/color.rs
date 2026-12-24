@@ -8,6 +8,10 @@ use eframe::egui::{
 };
 
 pub(crate) fn edit(ui: &mut Ui, rgb: &mut [u8; 3]) -> bool {
+    edit_labeled(ui, rgb, "Hex color")
+}
+
+pub(super) fn edit_labeled(ui: &mut Ui, rgb: &mut [u8; 3], label: &'static str) -> bool {
     let before = *rgb;
     let field = ui.make_persistent_id("hex-color");
     let [r, g, b] = *rgb;
@@ -36,7 +40,7 @@ pub(crate) fn edit(ui: &mut Ui, rgb: &mut [u8; 3]) -> bool {
         );
         input
             .ctx
-            .accesskit_node_builder(input.id, |node| node.set_label(text("Hex color")));
+            .accesskit_node_builder(input.id, |node| node.set_label(text(label)));
         let parsed = hex_color(&hex);
         if input.changed()
             && let Some(color) = parsed
@@ -45,7 +49,7 @@ pub(crate) fn edit(ui: &mut Ui, rgb: &mut [u8; 3]) -> bool {
         }
         let focused = input.has_focus();
         input.on_hover_text(if parsed.is_some() {
-            text("Hex color")
+            text(label)
         } else {
             text("Enter six hexadecimal digits.")
         });

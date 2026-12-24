@@ -42,8 +42,15 @@ Section views retain material on the negative-normal side of their offset plane.
 Native solid/half-space intersection produces the cut geometry. Only planar
 faces at that cut, on solids that lost volume, receive section outlines and
 material hatching. Exact line/face intersections clip hatches around holes.
-An uncut Part behind the section plane receives no hatch. Material spacing and
-line width use paper units; view scale changes the corresponding model spacing.
+Uncut faces can use an independent [material drawing style](shared-materials.md#drawing-colors).
+Spacing and line width use paper units. The view scale determines model spacing.
+
+The surface pass partitions the visible and section outlines at the projection's
+chord tolerance. A sight line through each cell finds the nearest retained
+solid, including unpainted occluders. Removing shared edges between cells of
+the same source gives a boundary for the existing hatch clipper. The cut
+plane owns cut regions. Analytic edges stay intact for dimensions and export.
+Projections without surface styles skip this work.
 
 ### Section ranges and windows
 
@@ -67,10 +74,9 @@ An unlimited side extends past every source by a margin, so its faces never
 touch geometry. Section only uses the exact common of each solid with a
 bounded face on the cut plane.
 
-Hatching follows the existing rule: only planar faces at the cut plane, on
-solids that lost volume, are hatched. A solid inside the range behind the cut,
-or one clipped only at the far plane or the window, has visible and hidden
-edges but no hatch. Window clipping leaves straight boundary lines where it
+Only planar faces at the cut plane on solids that lost volume receive
+section hatching. A solid behind the cut or clipped only at the far plane
+or window retains its visible surface style. Window clipping leaves straight boundary lines where it
 cuts a solid. An empty range or window is an unresolved view with an explicit
 message.
 

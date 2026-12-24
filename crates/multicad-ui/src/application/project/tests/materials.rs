@@ -814,7 +814,7 @@ fn stock_appearance_is_shared_in_material_configuration_and_legacy_patterns_reop
 
     press(&ctx, &mut app, STOCK_EDITOR, false);
     let out = frame(&ctx, &mut app, size, vec![]);
-    let section = text_y(&out, "Appearance and hatch").unwrap();
+    let section = text_y(&out, "Model view").unwrap();
     let color = text_y(&out, "Appearance color").unwrap();
     let selector = appearance_field(&out, "Use saved stock appearances").unwrap();
     assert!(color > section && selector.y > section);

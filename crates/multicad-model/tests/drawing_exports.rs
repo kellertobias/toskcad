@@ -176,10 +176,8 @@ impl Fixture {
         )
         .unwrap();
         let style = LibraryDefinition::MaterialStyle(MaterialStyle {
-            material: material.id,
-            appearance: None,
             hatch: Some(LibraryRef::capture(s.document(), hatch.id).unwrap()),
-            stock_pattern: None,
+            ..MaterialStyle::new(material.id)
         })
         .entity(EntityId::new(), "Defaults")
         .unwrap();

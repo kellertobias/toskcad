@@ -6139,3 +6139,12 @@ Workplane	Arbeitsebene
 Draw on plane	Auf Ebene zeichnen
 Shapes use the plane through the last point. View follows the camera when you start drawing.	Formen liegen auf der Ebene durch den letzten Punkt. Ansicht übernimmt die Kamerarichtung beim Zeichnen.
 Finish sketch to return to the 3D path	Skizze abschließen, um zum 3D-Pfad zurückzukehren
+Customize cut faces	Schnittflächen anpassen
+Override the default section hatch on drawings. Clear to restore it.	Standardschraffur für Schnittflächen in Zeichnungen ersetzen. Zum Wiederherstellen deaktivieren.
+Color visible surfaces	Sichtflächen einfärben
+Fill uncut faces in drawing views with a color or pattern.	Ungeschnittene Flächen in Zeichnungsansichten mit einer Farbe oder einem Muster füllen.
+Fill color	Füllfarbe
+Cut faces	Schnittflächen
+Visible surfaces	Sichtflächen
+Cut face hex color	Hex-Farbe der Schnittflächen
+Visible surface hex color	Hex-Farbe der Sichtflächen

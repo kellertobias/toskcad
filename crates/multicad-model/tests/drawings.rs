@@ -379,10 +379,8 @@ fn section_uses_material_hatch_in_paper_units_and_missing_links_cannot_use_old_r
     .unwrap();
     f.s.commit(e).unwrap();
     let style = LibraryDefinition::MaterialStyle(MaterialStyle {
-        material: material.id,
-        appearance: None,
         hatch: Some(LibraryRef::capture(f.s.document(), hatch.id).unwrap()),
-        stock_pattern: None,
+        ..MaterialStyle::new(material.id)
     })
     .entity(EntityId::new(), "Defaults")
     .unwrap();
@@ -680,10 +678,8 @@ impl RangeFixture {
         .unwrap();
         s.commit(e).unwrap();
         let style = LibraryDefinition::MaterialStyle(MaterialStyle {
-            material: material.id,
-            appearance: None,
             hatch: Some(LibraryRef::capture(s.document(), hatch.id).unwrap()),
-            stock_pattern: None,
+            ..MaterialStyle::new(material.id)
         })
         .entity(EntityId::new(), "Defaults")
         .unwrap();
@@ -956,5 +952,135 @@ fn selected_page_publication_omits_unrelated_views_and_rejects_a_missing_page() 
             .unwrap_err()
             .message
             .contains("missing")
+    );
+}
+
+#[test]
+fn material_surfaces_follow_visibility_and_do_not_replace_section_paint() {
+    let mut s = Session::new(Document::new("Material layers").unwrap()).unwrap();
+    let mut parts = vec![];
+    for (name, x, z, width) in [
+        ("Base", 0., 0., 40.),
+        ("Raised", 5., 10., 10.),
+        ("Plain", 25., 10., 10.),
+    ] {
+        let request = PrimitiveRequest::new(
+            name,
+            PrimitiveParameters::Box {
+                size: [
+                    length(width),
+                    length(if z == 0. { 20. } else { 10. }),
+                    length(10.),
+                ],
+                frame: PrimitiveFrame {
+                    origin: [length(x), length(if z == 0. { 0. } else { 5. }), length(z)],
+                    ..Default::default()
+                },
+            },
+        );
+        let prepared = model::prepare_primitive(&s, s.revision(), actor(), &request).unwrap();
+        s.commit(prepared.prepared).unwrap();
+        parts.push(request.body);
+    }
+    let surface = [44, 135, 199];
+    let cut = [193, 60, 44];
+    let material = Entity::new(
+        "Blue board",
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [211, 178, 94, 255],
+            section_hatch: None,
+        },
+    );
+    let style = LibraryDefinition::MaterialStyle(MaterialStyle {
+        drawing_surface: Some(HatchStyle {
+            pattern: HatchPattern::Solid,
+            color_rgb: Some(surface),
+            ..Default::default()
+        }),
+        drawing_cut: Some(HatchStyle {
+            pattern: HatchPattern::Lines,
+            color_rgb: Some(cut),
+            angle_deg: 0.,
+            spacing_mm: 2.,
+            line_width_mm: 0.35,
+        }),
+        ..MaterialStyle::new(material.id)
+    })
+    .entity(EntityId::new(), "Paper")
+    .unwrap();
+    let edit = prepare_library(&s, s.revision(), actor(), &[material.clone(), style]).unwrap();
+    s.commit(edit).unwrap();
+    let assignment = prepare_assignment(
+        &s,
+        s.revision(),
+        actor(),
+        &parts[..2],
+        &Assignment {
+            material: Some(material.id),
+            stock: None,
+            appearance: None,
+            hatch: None,
+        },
+    )
+    .unwrap();
+    s.commit(assignment).unwrap();
+    let mut page = Page::new("1");
+    let mut top = view(parts[0]);
+    top.source = ViewSource::Model {
+        entities: parts.clone(),
+    };
+    let mut section = top.clone();
+    section.id = EntityId::new();
+    section.kind = ViewKind::Section {
+        offset_mm: 15.,
+        range: SectionRange::Unlimited,
+        window: Default::default(),
+    };
+    section.position_mm[0] += 60.;
+    page.views = vec![top.clone(), section.clone()];
+    let (_, edit) = prepare_create(&s, s.revision(), actor(), "Sheets", Some(page)).unwrap();
+    s.commit(edit).unwrap();
+    let document = s.document();
+    let model = Compiler::default().compile(document, s.revision()).unwrap();
+    let drawing = model
+        .drawings(document, s.revision(), &DrawingProviders::default())
+        .unwrap();
+    let area = |id, source| {
+        vectors(&drawing, id)
+            .iter()
+            .filter(|v| v.source == source)
+            .map(|v| {
+                if let VectorCurve::HatchTriangle { points: [a, b, c] } = v.curve {
+                    assert_eq!(v.color_rgb, Some(surface));
+                    ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.
+                } else {
+                    0.
+                }
+            })
+            .sum::<f64>()
+    };
+    for id in [top.id, section.id] {
+        assert_eq!(
+            area(id, parts[0]),
+            600.,
+            "Both blocks mask the base, even the unstyled one"
+        );
+        assert_eq!(area(id, parts[2]), 0.);
+    }
+    assert_eq!(area(top.id, parts[1]), 100.);
+    assert_eq!(area(section.id, parts[1]), 0.);
+    let lines: Vec<_> = vectors(&drawing, section.id)
+        .iter()
+        .filter(|v| v.color_rgb == Some(cut))
+        .collect();
+    assert!(!lines.is_empty());
+    assert!(lines.iter().all(|v| v.source == parts[1]
+        && v.line_width_mm == 0.35
+        && matches!(v.curve, VectorCurve::Line { .. })));
+    assert!(
+        vectors(&drawing, top.id)
+            .iter()
+            .all(|v| v.color_rgb != Some(cut))
     );
 }

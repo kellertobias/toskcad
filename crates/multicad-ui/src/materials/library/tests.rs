@@ -1229,10 +1229,8 @@ fn linked_appearance_overrides_are_named_and_shown_in_stock_color() {
     editor.draft.as_mut().unwrap().style = Some((
         EntityId::new(),
         MaterialStyle {
-            material,
             appearance: Some(LibraryRef::capture(s.document(), appearance).unwrap()),
-            hatch: None,
-            stock_pattern: None,
+            ..MaterialStyle::new(material)
         },
     ));
     apply(&mut editor, &mut s).unwrap();
@@ -1772,4 +1770,85 @@ fn reopened_section_dimensions_rebuild_the_member_and_invalid_sections_cannot_fi
         "cancelling an edit leaves the stored section"
     );
     assert_eq!(fixture.session.document(), &saved);
+}
+
+#[test]
+fn material_editor_applies_independent_cut_and_surface_colors_and_restores_linked_hatch() {
+    let mut s = Session::new(Document::new("Drawing colors").unwrap()).unwrap();
+    let mut editor = editor(&s);
+    editor.create(&s, 3);
+    let linked = editor.draft.as_ref().unwrap().entity.id;
+    apply(&mut editor, &mut s).unwrap();
+    editor.create(&s, 0);
+    let draft = editor.draft.as_mut().unwrap();
+    let material = draft.entity.id;
+    let EntityData::Material { color_rgba, .. } = draft.entity.data else {
+        unreachable!()
+    };
+    let mut style = MaterialStyle::new(material);
+    style.hatch = Some(LibraryRef::capture(s.document(), linked).unwrap());
+    draft.style = Some((EntityId::new(), style));
+    apply(&mut editor, &mut s).unwrap();
+    editor.select(&s, s.document().get(material).unwrap().clone());
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::theme::configure(&ctx);
+    let size = egui::vec2(1280., 1800.);
+    for _ in 0..2 {
+        render(&ctx, &mut editor, &mut s, size, vec![]);
+    }
+    assert!(!editor.dirty());
+    click_label(&ctx, &mut editor, &mut s, size, "Customize cut faces");
+    click_label(&ctx, &mut editor, &mut s, size, "Color visible surfaces");
+    for (field, hex) in [
+        ("Cut face hex color", "#176FA2"),
+        ("Visible surface hex color", "#FAE399"),
+    ] {
+        click_label(&ctx, &mut editor, &mut s, size, field);
+        for pressed in [true, false] {
+            render(
+                &ctx,
+                &mut editor,
+                &mut s,
+                size,
+                vec![egui::Event::Key {
+                    key: egui::Key::A,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::COMMAND,
+                }],
+            );
+        }
+        render(
+            &ctx,
+            &mut editor,
+            &mut s,
+            size,
+            vec![egui::Event::Text(hex.into())],
+        );
+    }
+    apply(&mut editor, &mut s).unwrap();
+    let resolved = Resolver::new(s.document())
+        .unwrap()
+        .resolve_material(material)
+        .unwrap();
+    assert_eq!(resolved.appearance.color_rgba, color_rgba);
+    let cut = resolved.hatch.unwrap();
+    assert_eq!(cut.pattern, HatchPattern::Lines);
+    assert_eq!(cut.color_rgb, Some([23, 111, 162]));
+    let surface = resolved.drawing_surface.unwrap();
+    assert_eq!(surface.pattern, HatchPattern::Solid);
+    assert_eq!(surface.color_rgb, Some([250, 227, 153]));
+
+    editor.select(&s, s.document().get(material).unwrap().clone());
+    click_label(&ctx, &mut editor, &mut s, size, "Customize cut faces");
+    apply(&mut editor, &mut s).unwrap();
+    let resolved = Resolver::new(s.document())
+        .unwrap()
+        .resolve_material(material)
+        .unwrap();
+    assert_eq!(resolved.hatch, Some(HatchStyle::default()));
+    assert_eq!(resolved.drawing_surface, Some(surface));
 }
