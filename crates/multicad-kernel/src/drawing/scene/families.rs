@@ -119,10 +119,60 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+fn polygon_ring(points: impl Iterator<Item = P2> + Clone) -> Vec<Edge> {
+    points
+        .clone()
+        .zip(points.cycle().skip(1))
+        .map(|(a, b)| Edge::Planar(normal_sweep::Edge::Line { a, b }))
+        .collect()
+}
+
 /// Right prisms recovered from the exact topology of the extruded families:
 /// every edge lies in one of two parallel cap planes or joins them along the
 /// extrusion, and both caps carry the same profile.
 fn extrusion(solid: &Solid, view: &View) -> Option<Result<Box<dyn Member>, GeometryError>> {
+    // These sources already have ordered cap loops. Preserve the authored
+    // profile (including holes) instead of reconstructing it from topology.
+    if let Some(polygon) = solid.polygon_prism() {
+        if !polygon.pockets.is_empty() || polygon.bore_treatments.is_some() {
+            return None;
+        }
+        let prism = &polygon.prism;
+        let mut rings: Rings = prism
+            .rings()
+            .iter()
+            .map(|ring| polygon_ring(ring.iter().map(|p| p.map(|x| x.as_f64()))))
+            .collect();
+        rings.extend(prism.circular_holes().iter().map(|hole| {
+            vec![Edge::Planar(normal_sweep::Edge::Circle {
+                center: hole.center().map(|x| x.as_f64()),
+                radius_mm: hole.radius().as_f64(),
+                clockwise: true,
+            })]
+        }));
+        let height = prism.height().as_f64();
+        let axis = if polygon.reverse_sweep {
+            [-height, 0.]
+        } else {
+            [0., height]
+        };
+        return Some(placed(
+            view,
+            polygon.frame,
+            vec![Band { rings, axis }],
+            solid,
+        ));
+    }
+    if let Some((linear, frame)) = solid.linear_body()
+        && let Some((profile, mut axis)) = linear.profile_stack_section()
+    {
+        axis.sort_by(f64::total_cmp);
+        let rings = profile
+            .iter()
+            .map(|ring| polygon_ring(ring.iter().copied()))
+            .collect();
+        return Some(placed(view, frame, vec![Band { rings, axis }], solid));
+    }
     if solid.rust_prism_frame().is_none()
         && solid.axial_cylinder_frame().is_none()
         && solid.annulus_body().is_none()
@@ -294,4 +344,76 @@ fn caps(edges: &[AnalyticGeometry], axis: [f64; 3], tolerance: f64) -> Option<Ca
         rings.push(ring.into_iter().map(Edge::Planar).collect());
     }
     Some((rings, [low, high], [x, y]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CurvedEdge2d, CurvedProfile};
+    use multicad_core::{document::EntityId, references::Origin};
+    use multicad_rust_kernel::{Rational, polygon::PolygonPrism};
+
+    #[test]
+    fn mixed_scene_profile_members_keep_holes_and_sweep_direction() {
+        let rings = [
+            [[0, 0], [12, 0], [12, 10], [0, 10]],
+            [[1, 1], [1, 3], [3, 3], [3, 1]],
+        ];
+        let feature = EntityId::new();
+        let origins: Vec<_> = (0..8)
+            .map(|i| Origin {
+                source: feature,
+                role: format!("edge/{i}"),
+            })
+            .collect();
+        let rational = |n: i32| Rational::new(n.into(), 1).unwrap();
+        let geometry = PolygonPrism::new(
+            rings
+                .iter()
+                .map(|ring| ring.iter().map(|p| p.map(rational)).collect())
+                .collect(),
+            rational(8),
+        )
+        .unwrap();
+        let frame = PlaneFrame::default();
+        let bottom = Solid::from_polygon_prism_sweep(
+            geometry,
+            frame,
+            true,
+            feature,
+            &origins,
+            &[false; 8],
+            GeometryPolicy::default(),
+        )
+        .unwrap();
+        let lines = |points: [[i32; 2]; 4]| {
+            points
+                .into_iter()
+                .zip(points.into_iter().cycle().skip(1))
+                .map(|(a, b)| CurvedEdge2d::Line {
+                    a: a.map(f64::from),
+                    b: b.map(f64::from),
+                })
+                .collect()
+        };
+        let profile = CurvedProfile {
+            frame,
+            outer: lines(rings[0]),
+            holes: vec![lines(rings[1])],
+        };
+        let top = Solid::rust_extrude_linear_named(
+            &profile,
+            [0., 0., 4.],
+            0.,
+            feature,
+            &origins,
+            GeometryPolicy::default(),
+        )
+        .unwrap();
+        for (solid, span) in [(&bottom, [-8., 0.]), (&top, [0., 4.])] {
+            let component = member(solid, &View::new(frame)).unwrap().unwrap();
+            assert!(component.sight([2., 2.]).unwrap().is_empty());
+            assert_eq!(component.sight([4., 2.]).unwrap(), vec![span]);
+        }
+    }
 }

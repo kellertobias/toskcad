@@ -634,7 +634,7 @@ impl LinearBody {
 
     /// Only a strictly normal, constant section with parallel cap planes is
     /// interchangeable with a stationary profile over one axial interval.
-    pub(super) fn profile_stack_section(&self) -> Option<(&[Vec<Point2>], [f64; 2])> {
+    pub(crate) fn profile_stack_section(&self) -> Option<(&[Vec<Point2>], [f64; 2])> {
         match &self.geometry {
             Geometry::Ruled(sweep) if sweep.base() == sweep.top() => {
                 Some((sweep.base(), [0., sweep.height_mm()]))

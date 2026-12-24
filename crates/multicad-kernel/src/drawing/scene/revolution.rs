@@ -1,10 +1,12 @@
-//! Orthographic projection of full, solid revolutions through their exact
+//! Orthographic projection of straight-profile revolutions through their exact
 //! circle rims, conical generators, and line-of-sight material intervals.
 use super::paths::{Lift, ProfilePath, Segment, add, dot3, scaled};
 use super::{profile::merge, *};
 use multicad_precision::PortableMath as _;
 use multicad_rust_kernel::{normal_sweep, spur_gear::Edge, step::supports_conical_revolution};
 use std::f64::consts::TAU;
+
+mod swept;
 
 const ANGULAR_TOLERANCE: f64 = 64. * f64::EPSILON;
 
@@ -17,10 +19,13 @@ struct Revolution {
 
 pub(super) fn member(solid: &Solid, view: &View) -> Option<Box<dyn Member>> {
     let (body, frame) = solid.revolution_body()?;
-    if solid.rust_cylindrical_blind_pocket_geometry().is_some()
-        || !supports_conical_revolution(&body.geometry, solid.geometry_policy().linear_tolerance_mm)
-    {
+    if solid.rust_cylindrical_blind_pocket_geometry().is_some() {
         return None;
+    }
+    let origin = view.point(frame.origin);
+    let axes = [frame.u, frame.v, frame.normal()].map(|axis| view.vector(axis));
+    if !supports_conical_revolution(&body.geometry, solid.geometry_policy().linear_tolerance_mm) {
+        return Some(Box::new(swept::Swept::new(&body.geometry, origin, axes)));
     }
     let [ring] = body.geometry.rings() else {
         unreachable!("certified solid meridian")
@@ -32,8 +37,8 @@ pub(super) fn member(solid: &Solid, view: &View) -> Option<Box<dyn Member>> {
         .collect();
     stations.sort_unstable_by(|a, b| a[1].total_cmp(&b[1]));
     Some(Box::new(Revolution {
-        origin: view.point(frame.origin),
-        axes: [frame.u, frame.v, frame.normal()].map(|axis| view.vector(axis)),
+        origin,
+        axes,
         maximum_radius: stations.iter().map(|p| p[0]).fold(0., f64::max),
         stations,
     }))
@@ -233,11 +238,24 @@ fn radial_intervals(x: P2, y: P2, r: P2) -> Vec<P2> {
     let product = |a: usize, b: usize| x[a].mul_add(x[b], y[a] * y[b]) - r[a] * r[b];
     let [a, b, c] = [product(1, 1), 2. * product(0, 1), product(0, 0)];
     let mut stops = vec![0., 1.];
-    let mut stop = |t| {
+    let stop = |t| {
         if 0. < t && t < 1. {
             stops.push(t);
         }
     };
+    quadratic_roots(a, b, c, stop);
+    stops.sort_unstable_by(f64::total_cmp);
+    stops
+        .windows(2)
+        .filter_map(|pair| {
+            let [from, to] = [pair[0], pair[1]];
+            let t = from.midpoint(to);
+            (to > from && a.mul_add(t, b).mul_add(t, c) < 0.).then_some([from, to])
+        })
+        .collect()
+}
+
+fn quadratic_roots(a: f64, b: f64, c: f64, mut stop: impl FnMut(f64)) {
     if a == 0. {
         if b != 0. {
             stop(-c / b);
@@ -252,15 +270,6 @@ fn radial_intervals(x: P2, y: P2, r: P2) -> Vec<P2> {
             stop(-0.5 * b / a);
         }
     }
-    stops.sort_unstable_by(f64::total_cmp);
-    stops
-        .windows(2)
-        .filter_map(|pair| {
-            let [from, to] = [pair[0], pair[1]];
-            let t = from.midpoint(to);
-            (to > from && a.mul_add(t, b).mul_add(t, c) < 0.).then_some([from, to])
-        })
-        .collect()
 }
 
 #[cfg(test)]

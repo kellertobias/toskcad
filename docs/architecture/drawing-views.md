@@ -32,7 +32,20 @@ consume a page. These records are derived data and do not enter canonical source
 
 ## Native projection and sections
 
-The adapter uses OCCT's B-rep hidden-line algorithm across the selected solids.
+For Rust solids, the [drawing providers](rust-drawing-matrix.md) and
+exact-curve scene engine use the source profiles and material intervals along
+each line of sight. Large assemblies use spatial indexes to find potential
+occluders and curve crossings. A bounding box can rule out a comparison.
+Suppressing an entire part requires proof from an actual opaque cell in
+front of it. Edge-on arcs are straight on paper, but their depth still
+follows the arc during visibility tests.
+
+Uncut views can combine polygonal prisms, parallel linear extrusions and
+partial or full revolutions of straight-sided profiles. The revolved
+profile retains its inner loops and angular limits. This support does not
+extend section cutting to those partial revolutions.
+
+The OCCT adapter uses its B-rep hidden-line algorithm across the selected solids.
 Visible edges, silhouettes and optional hidden/tangent edges remain vector
 curves. The [OCCT modeling algorithms guide](https://github.com/Open-Cascade-SAS/OCCT/blob/master/dox/user_guides/modeling_algos/modeling_algos.md)
 describes the underlying extraction filters; the repository pins OCCT 7.9.3.
