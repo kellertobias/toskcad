@@ -137,3 +137,84 @@ fn stale_invalid_and_unresolved_edits_leave_the_whole_drawing_unchanged() {
         3
     );
 }
+
+#[test]
+fn colored_isometric_tray_keeps_short_rails_and_patterned_insert() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Headless::new(
+        Workspace::new(Document::new("Tray").unwrap()).unwrap(),
+        Some(dir.path().to_owned()),
+        false,
+    );
+    let mut revision = 0;
+    let mut edit = |tool: &str, mut args: Value| {
+        args["expected_revision"] = json!(revision);
+        let result = dispatch(&host, &call(), tool, args).unwrap();
+        revision += 1;
+        result
+    };
+    for (name, thickness, pattern, color, parts) in [
+        (
+            "Birch",
+            8,
+            "solid",
+            [247, 204, 133],
+            vec![("Base", [0, 0, 0], 106, 52)],
+        ),
+        (
+            "Ash",
+            18,
+            "solid",
+            [86, 171, 166],
+            vec![
+                ("Left", [0, 0, 8], 10, 42),
+                ("Right", [96, 0, 8], 10, 42),
+                ("Back", [10, 42, 8], 86, 10),
+                ("Divider", [48, 0, 8], 10, 42),
+            ],
+        ),
+        (
+            "Felt",
+            6,
+            "lines",
+            [81, 103, 166],
+            vec![("Liner", [61, 3, 8], 32, 36)],
+        ),
+    ] {
+        let stock = edit(
+            "create_panel_stock",
+            json!({
+                "name":format!("{name} stock"),"material_name":name,"thickness_mm":thickness,
+                "sheet_length_mm":2500,"sheet_width_mm":1250
+            }),
+        );
+        edit(
+            "set_material_drawing_style",
+            json!({
+                "material":stock["material"],"drawing_surface":{"pattern":pattern,"color_rgb":color,"angle_deg":30,"spacing_mm":2}
+            }),
+        );
+        for (part, origin, length, width) in parts {
+            edit(
+                "create_panel",
+                json!({"name":part,"stock":stock["stock"],"plane":"xy","origin_mm":origin,
+            "length":{"value":length,"unit":"mm"},"width":{"value":width,"unit":"mm"}}),
+            );
+        }
+    }
+    let book = edit(
+        "set_drawing",
+        json!({"name":"Tray","pages":[{"views":[{"direction":"isometric","sources":"whole_model","position_mm":[140,100],"scale":[1,1]}]}]}),
+    );
+    dispatch(
+        &host,
+        &call(),
+        "export_drawing",
+        json!({"book":book["book"],"file_name":"tray.svg"}),
+    )
+    .unwrap();
+    let svg = std::fs::read_to_string(dir.path().join("tray.svg")).unwrap();
+    for color in ["#F7CC85", "#56ABA6", "#5167A6"] {
+        assert!(svg.contains(color), "{color}");
+    }
+}

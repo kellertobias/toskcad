@@ -4,12 +4,13 @@
 use super::{Request, ToolResult, commit, id, revision_guard, snapshot};
 use crate::{
     error::ToolError,
-    host::{Host, with},
+    host::{Host, Target, with},
 };
 use multicad_core::{
     document::EntityId,
     materials::{
-        self, Appearance, Assignment, LibraryDefinition, MaterialStyle, StockKind, StockPattern,
+        self, Appearance, Assignment, HatchPattern, HatchStyle, LibraryDefinition, MaterialStyle,
+        StockKind, StockPattern,
     },
     model::{self, Projection, RenderCamera, RenderDisplay, RenderLight, RenderScene},
 };
@@ -277,18 +278,109 @@ pub(super) fn set_stock_appearance(
         let (appearance, mut style) = materials::material_style(document, material)?
             .unwrap_or_else(|| (EntityId::new(), MaterialStyle::new(material)));
         style.stock_pattern = Some(args.pattern);
-        let entity =
-            LibraryDefinition::MaterialStyle(style).entity(appearance, "Material defaults")?;
-        let prepared = materials::prepare_library(
-            session,
-            args.expected_revision,
-            call.actor.clone(),
-            &[entity],
-        )?;
-        let revision = commit(target, &call, prepared)?;
+        let revision =
+            commit_material_style(target, &call, args.expected_revision, appearance, style)?;
         Ok(
             json!({ "revision": revision, "stock": stock, "material": material, "appearance": appearance, "pattern": args.pattern }),
         )
+    })?
+}
+
+fn commit_material_style(
+    target: &mut dyn Target,
+    call: &Request,
+    expected_revision: u64,
+    style_id: EntityId,
+    style: MaterialStyle,
+) -> Result<u64, ToolError> {
+    let session = target.session();
+    let mut entity =
+        LibraryDefinition::MaterialStyle(style).entity(style_id, "Material defaults")?;
+    if let Some(previous) = session.document().get(style_id) {
+        entity.name.clone_from(&previous.name);
+        entity.description.clone_from(&previous.description);
+    }
+    let prepared =
+        materials::prepare_library(session, expected_revision, call.actor.clone(), &[entity])?;
+    commit(target, call, prepared)
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DrawingFill {
+    /// none, solid, lines, cross, alternating, dots, small_crosses, brick, concrete, or grass.
+    #[schemars(with = "String")]
+    pattern: HatchPattern,
+    color_rgb: Option<[u8; 3]>,
+    /// Counterclockwise angle in degrees (default 45).
+    angle_deg: Option<f64>,
+    /// Positive spacing on paper in millimeters (default 3).
+    spacing_mm: Option<f64>,
+    /// Positive line width on paper up to the spacing (default 0.18 mm).
+    line_width_mm: Option<f64>,
+}
+
+impl From<DrawingFill> for HatchStyle {
+    fn from(fill: DrawingFill) -> Self {
+        let defaults = Self::default();
+        Self {
+            pattern: fill.pattern,
+            color_rgb: fill.color_rgb,
+            angle_deg: fill.angle_deg.unwrap_or(defaults.angle_deg),
+            spacing_mm: fill.spacing_mm.unwrap_or(defaults.spacing_mm),
+            line_width_mm: fill.line_width_mm.unwrap_or(defaults.line_width_mm),
+        }
+    }
+}
+
+// Missing fields use serde's default (no edit). Explicit null clears the style.
+fn drawing_edit<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<Option<HatchStyle>>, D::Error> {
+    Ok(Some(
+        Option::<DrawingFill>::deserialize(input)?.map(Into::into),
+    ))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialDrawingStyleArgs {
+    pub expected_revision: u64,
+    pub material: String,
+    /// Visible uncut faces. Null restores clear paper.
+    #[serde(default, deserialize_with = "drawing_edit")]
+    #[schemars(with = "Option<DrawingFill>")]
+    pub drawing_surface: Option<Option<HatchStyle>>,
+    /// Section faces. Null restores the material's linked or inline hatch.
+    #[serde(default, deserialize_with = "drawing_edit")]
+    #[schemars(with = "Option<DrawingFill>")]
+    pub drawing_cut: Option<Option<HatchStyle>>,
+}
+
+pub(super) fn set_material_drawing_style(
+    host: &dyn Host,
+    call: &Request,
+    args: MaterialDrawingStyleArgs,
+) -> ToolResult {
+    let material = id(&args.material)?;
+    let call = call.clone();
+    with(host, move |target| {
+        revision_guard(target, args.expected_revision)?;
+        if args.drawing_surface.is_none() && args.drawing_cut.is_none() {
+            return Err(ToolError::invalid("Supply drawing_surface or drawing_cut"));
+        }
+        let document = target.session().document();
+        let (style_id, mut style) = materials::material_style(document, material)?
+            .unwrap_or_else(|| (EntityId::new(), MaterialStyle::new(material)));
+        if let Some(surface) = args.drawing_surface {
+            style.drawing_surface = surface;
+        }
+        if let Some(cut) = args.drawing_cut {
+            style.drawing_cut = cut;
+        }
+        let revision =
+            commit_material_style(target, &call, args.expected_revision, style_id, style)?;
+        Ok(json!({ "revision": revision, "material": material, "style": style_id }))
     })?
 }
 

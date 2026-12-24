@@ -6,8 +6,8 @@ use multicad_core::{
     commands::{Actor, Channel},
     document::{Document, Entity, EntityData, EntityId, Mutation},
     materials::{
-        Appearance, Grain, HatchStyle, LibraryDefinition, LibraryRef, MaterialStyle, ProfileShape,
-        Resolver, Stock, StockAppearance, StockKind, StockPattern, material_style,
+        Appearance, Grain, HatchPattern, HatchStyle, LibraryDefinition, LibraryRef, MaterialStyle,
+        ProfileShape, Resolver, Stock, StockAppearance, StockKind, StockPattern, material_style,
     },
 };
 use multicad_mcp::{
@@ -159,6 +159,78 @@ fn stock_appearance_command_updates_the_shared_material_and_preserves_legacy_rec
             assert_eq!(document.get(entity.id), Some(entity));
         }
     }
+}
+
+#[test]
+fn material_drawing_styles_update_independently_and_validate_atomically() {
+    let material = Entity::new(
+        "Masonry",
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [210, 180, 130, 255],
+            section_hatch: None,
+        },
+    );
+    let document = Document::new("Drawing styles")
+        .unwrap()
+        .edited(&[Mutation::Insert(material.clone())])
+        .unwrap();
+    let host = Headless::new(Workspace::new(document).unwrap(), None, false);
+    let edit = |revision: u64, mut args: Value| {
+        args["material"] = json!(material.id);
+        args["expected_revision"] = json!(revision);
+        dispatch(&host, &call(), "set_material_drawing_style", args)
+    };
+    let result = edit(0, json!({
+        "drawing_surface": {"pattern":"solid", "color_rgb":[140,175,207]},
+        "drawing_cut": {"pattern":"brick", "color_rgb":[160,58,27], "angle_deg":0, "spacing_mm":4, "line_width_mm":0.3}
+    }))
+    .unwrap();
+    assert_eq!(result["revision"], 1);
+    let document = host.document();
+    let (style_id, style) = material_style(&document, material.id).unwrap().unwrap();
+    assert_eq!(result["style"], json!(style_id));
+    assert_eq!(
+        style.drawing_surface,
+        Some(HatchStyle {
+            pattern: HatchPattern::Solid,
+            color_rgb: Some([140, 175, 207]),
+            ..Default::default()
+        })
+    );
+    assert_eq!(
+        style.drawing_cut,
+        Some(HatchStyle {
+            pattern: HatchPattern::Brick,
+            color_rgb: Some([160, 58, 27]),
+            angle_deg: 0.,
+            spacing_mm: 4.,
+            line_width_mm: 0.3,
+        })
+    );
+
+    assert!(edit(1, json!({})).is_err());
+    assert!(edit(0, json!({"drawing_cut":null})).is_err());
+    assert!(
+        edit(
+            1,
+            json!({
+                "drawing_surface":null,
+                "drawing_cut":{"pattern":"lines","spacing_mm":1,"line_width_mm":2}
+            })
+        )
+        .is_err()
+    );
+    assert_eq!(host.document(), document);
+
+    let reset = edit(1, json!({"drawing_cut":null})).unwrap();
+    assert_eq!(reset["revision"], 2);
+    assert_eq!(reset["style"], json!(style_id));
+    let document = host.document();
+    let (_, updated) = material_style(&document, material.id).unwrap().unwrap();
+    assert_eq!(updated.drawing_surface, style.drawing_surface);
+    assert_eq!(updated.drawing_cut, None);
+    assert_eq!(document.get(material.id), Some(&material));
 }
 
 fn render_handoff(backend: GeometryBackend) {

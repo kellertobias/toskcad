@@ -176,12 +176,12 @@ pub use reference_repair::{
 };
 use reference_repair::{apply_reference_repairs, preview_reference_repairs, reference_candidates};
 pub use render::{
-    AssignAppearanceArgs, CreateAppearanceArgs, HandoffArgs, RenderExportArgs, RenderSceneArgs,
-    StockAppearanceArgs,
+    AssignAppearanceArgs, CreateAppearanceArgs, HandoffArgs, MaterialDrawingStyleArgs,
+    RenderExportArgs, RenderSceneArgs, StockAppearanceArgs,
 };
 use render::{
     assign_appearance, blender_handoff, create_appearance, export_render, list_render_scenes,
-    set_render_scene, set_stock_appearance,
+    set_material_drawing_style, set_render_scene, set_stock_appearance,
 };
 use schedules::schedule;
 pub use schedules::{ScheduleArgs, ScheduleKindArg};
@@ -704,6 +704,9 @@ tools! {
     "set_stock_appearance" => StockAppearanceArgs, "Set the stock material's appearance", false,
         "Set the 3D display pattern of the material assigned to the given panel, profile, or sheet stock. The pattern applies to all supported stock using that material. Returns the material ID and its appearance record ID.",
         set_stock_appearance;
+    "set_material_drawing_style" => MaterialDrawingStyleArgs, "Set material drawing styles", false,
+        "Set the fill for visible uncut faces (drawing_surface) and/or sections (drawing_cut) of a material from list_entities. Omit a style to keep it, pass null to restore the default, or use pattern none for no fill. Keeps 3D appearance, stock, and explicit part hatch overrides.",
+        set_material_drawing_style;
     "blender_handoff" => HandoffArgs, "Blender handoff", true,
         "Write a render scene's Parts as NAME.glb (glTF 2.0 in meters, assembly groups, shared instance meshes, appearances, the scene camera and KHR_lights_punctual lights) and NAME.render.json (scope, units, revision, lights in Blender units, excluded aids, notes) into the export folder, built from the current native model. Use export_render for a native PNG.",
         blender_handoff;
