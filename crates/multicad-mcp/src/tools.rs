@@ -39,6 +39,7 @@ use std::{
 
 mod architecture;
 mod solid_pairs;
+mod submodels;
 use solid_pairs::{InspectPartPairArgs, inspect_part_pair};
 mod cabinetry;
 mod paneling;
@@ -82,6 +83,7 @@ mod guides;
 mod helical_tube_cut;
 use helical_tube_cut::{HelicalTubeCutArgs, set_helical_tube_cut};
 mod imports;
+mod include;
 mod levels;
 mod mechanical_parts;
 mod plants;
@@ -98,6 +100,9 @@ use fences::{
 };
 mod reference_repair;
 mod render;
+mod submodel_export;
+pub use submodel_export::SubmodelExportArgs;
+use submodel_export::export_submodel_glb;
 mod schedules;
 mod sheet_metal;
 mod surface_placement;
@@ -339,6 +344,18 @@ macro_rules! tools {
 }
 
 tools! {
+    "list_submodels" => submodels::List, "List nested models", true,
+        "Browse groups, levels, assembly definitions, parts and instances. Filter by parent or kind and paginate.", submodels::list;
+    "evaluate_submodel" => submodels::Focus, "Evaluate one sub-model", true,
+        "Evaluate only the selected definition, group, level or occurrence and its dependencies. Returns feature IDs, physical counts and cache statistics.", submodels::evaluate;
+    "create_submodel" => submodels::Create, "Create a sub-model", false,
+        "Create a nested group, a box definition, or a reusable assembly of placed instances.", submodels::create;
+    "edit_submodel" => submodels::Edit, "Edit a sub-model", false,
+        "Move entries into a group, rename a model entry, replace assembly members or change a shared box or slab by feature ID.", submodels::edit;
+    "place_submodel" => submodels::Place, "Place a sub-model", false,
+        "Place a shared part or assembly definition as an instance, or move an existing instance by a relative rigid transform.", submodels::place;
+    "include_project" => include::Include, "Include an editable file", false,
+        "Copy all native contents and resources of another .tcd file in the headless exchange folder into an independent editable group. Never writes the source.", include::run;
     "document_info" => NoArgs, "Document information", true,
         "Name, identity and current revision of the controlled document, undo/redo availability, entity counts, geometry backend and access scope (project file, export folder, read-only, transport).",
         document_info;
@@ -506,6 +523,9 @@ tools! {
     "save_project" => RevisionArgs, "Save project", false,
         "Save the document to the project file in scope, if expected_revision is current. Never writes elsewhere.",
         save_project;
+    "export_submodel_glb" => SubmodelExportArgs, "Export sub-model GLB", true,
+        "Write an instanced GLB of one sub-model or the whole project to the export folder. Returns verified mesh counts. Does not overwrite files.",
+        export_submodel_glb;
     "export_step" => ExportStep, "Export STEP", true,
         "Write one current Part definition as a STEP B-rep into the export folder in scope (bare file name ending .step or .stp), including definition-only Parts of an Assembly. Uses definition coordinates; export sets with occurrence paths select posed members. Consumed Parts remain unavailable. The receipt distinguishes decoded boundary mass from complete source-known boundary verification: readback_volume_mm3 is null when file mass was not independently decoded, with source mass bounds reported separately. Does not change the document.",
         export_step;
@@ -2342,9 +2362,16 @@ fn undo(host: &dyn Host, call: &Request, args: RevisionArgs) -> ToolResult {
             let revision = queue(target, &call, "Undo".into(), PendingAction::Undo, vec![])?;
             return Ok(json!({ "revision": revision }));
         }
-        let change = target
-            .session_mut()
-            .undo(args.expected_revision, call.actor.clone())?;
+        let change = match target.session_with_resources() {
+            Some((session, resources)) => session.undo_with_resources(
+                args.expected_revision,
+                call.actor.clone(),
+                resources,
+            )?,
+            None => target
+                .session_mut()
+                .undo(args.expected_revision, call.actor.clone())?,
+        };
         Ok(json!({ "revision": change.revision, "changed": change.changed }))
     })?
 }
@@ -2362,9 +2389,16 @@ fn redo(host: &dyn Host, call: &Request, args: RevisionArgs) -> ToolResult {
             let revision = queue(target, &call, "Redo".into(), PendingAction::Redo, vec![])?;
             return Ok(json!({ "revision": revision }));
         }
-        let change = target
-            .session_mut()
-            .redo(args.expected_revision, call.actor.clone())?;
+        let change = match target.session_with_resources() {
+            Some((session, resources)) => session.redo_with_resources(
+                args.expected_revision,
+                call.actor.clone(),
+                resources,
+            )?,
+            None => target
+                .session_mut()
+                .redo(args.expected_revision, call.actor.clone())?,
+        };
         Ok(json!({ "revision": change.revision, "changed": change.changed }))
     })?
 }

@@ -29,6 +29,10 @@ pub trait SessionOwner {
     fn session(&self) -> &Session;
     fn session_mut(&mut self) -> &mut Session;
     fn resources(&self) -> &ProjectResources;
+    /// Owners that can atomically exchange native resources with document history.
+    fn session_with_resources(&mut self) -> Option<(&mut Session, &mut ProjectResources)> {
+        None
+    }
     fn project_path(&self) -> Option<&Path>;
     /// Why external edits must wait, such as an unapplied draft in the
     /// window. Inspection stays available; commits, Undo and Redo do not.

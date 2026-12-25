@@ -1414,6 +1414,122 @@ fn stdio_reopens_and_exports_saved_drawings_and_native_scenes() {
 }
 
 #[test]
+fn nested_submodels_and_independent_native_inclusion() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("room.tcd");
+    let destination = dir.path().join("ship.tcd");
+    let mut c = Client::start(&["--project", source.to_str().unwrap()]);
+    let size = [length(20.), length(30.), length(40.)];
+    let part = c.ok(
+        "create_submodel",
+        json!({"expected_revision":0,"name":"Cabinet","definition":{"kind":"box","size":size}}),
+    );
+    let body = &part["submodel"];
+    let feature = &part["features"][0]["feature"];
+    let first = c.ok(
+        "place_submodel",
+        json!({"expected_revision":1,"submodel":body}),
+    );
+    let second = c.ok(
+        "place_submodel",
+        json!({
+            "expected_revision":2,
+            "submodel":body,"translation":[length(60.),length(0.),length(0.)]
+        }),
+    );
+    let assembly=c.ok("create_submodel",json!({
+        "expected_revision":3,
+        "name":"Room","definition":{"kind":"assembly","members":[first["submodel"],second["submodel"]],"definition_parts":[body]}
+    }));
+    assert_eq!(assembly["leaves"], 2);
+    let room = c.ok(
+        "place_submodel",
+        json!({"expected_revision":4,"submodel":assembly["submodel"]}),
+    );
+    let group = c.ok(
+        "create_submodel",
+        json!({"expected_revision":5,"name":"Deck","definition":{"kind":"group"}}),
+    );
+    let deck = &group["submodel"];
+    c.ok(
+        "edit_submodel",
+        json!({
+            "expected_revision":6,
+            "submodel":deck,"change":{"kind":"move_here","entries":[room["submodel"]]}
+        }),
+    );
+    assert_eq!(c.ok("list_submodels", json!({"parent":deck}))["total"], 1);
+    c.fail(
+        "edit_submodel",
+        json!({
+            "expected_revision":7,
+            "submodel":deck,"change":{"kind":"box","feature":feature,"size":size}
+        }),
+    );
+    c.ok("edit_submodel",json!({
+        "expected_revision":7,
+        "submodel":body,"change":{"kind":"box","feature":feature,"size":[length(22.),length(30.),length(40.)]}
+    }));
+    let focused = c.ok("evaluate_submodel", json!({"submodel":deck}));
+    assert_eq!(focused["leaves"], 2);
+    assert_eq!(focused["features"][0]["occurrences"], 2);
+    assert_eq!(focused["features"][0]["part"], *body);
+    let warm = c.ok("evaluate_submodel", json!({"submodel":deck}));
+    assert_eq!(warm["evaluated"], 0);
+    assert_eq!(warm["composed"], 0);
+    let moved = c.ok(
+        "place_submodel",
+        json!({
+            "expected_revision":8, "move_existing":true, "submodel":room["submodel"],
+            "translation":[length(10.),length(0.),length(0.)]
+        }),
+    );
+    assert_eq!(moved["leaves"], 2);
+    c.ok("save_project", json!({"expected_revision":9}));
+    drop(c);
+    let original = std::fs::read(&source).unwrap();
+    let args = [
+        "--project",
+        destination.to_str().unwrap(),
+        "--export-dir",
+        dir.path().to_str().unwrap(),
+    ];
+    let mut host = Client::start(&args);
+    host.fail(
+        "include_project",
+        json!({"expected_revision":0,"file_name":"../room.tcd"}),
+    );
+    let included = host.ok(
+        "include_project",
+        json!({"expected_revision":0,"file_name":"room.tcd"}),
+    );
+    let copy = host.ok(
+        "include_project",
+        json!({
+            "expected_revision":1,
+            "file_name":"room.tcd","translation":[length(100.),length(0.),length(0.)]
+        }),
+    );
+    assert_ne!(copy["submodel"], included["submodel"]);
+    host.ok("undo", json!({"expected_revision":2}));
+    host.fail("evaluate_submodel", json!({"submodel":copy["submodel"]}));
+    host.ok("redo", json!({"expected_revision":3}));
+    host.ok("save_project", json!({"expected_revision":4}));
+    drop(host);
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    std::fs::remove_file(source).unwrap();
+    let mut reopened = Client::start(&args);
+    for model in [included, copy] {
+        let scene = reopened.ok("evaluate_submodel", json!({"submodel":model["submodel"]}));
+        assert_eq!(scene["leaves"], 2, "{scene}");
+    }
+    assert_eq!(
+        reopened.ok("list_submodels", json!({"kind":"part"}))["total"],
+        2
+    );
+}
+
+#[test]
 fn tool_discovery_is_complete_and_schemas_are_objects() {
     let mut client = Client::start(&[]);
     let tools = client.request("tools/list", json!({}));
@@ -1421,6 +1537,13 @@ fn tool_discovery_is_complete_and_schemas_are_objects() {
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     for expected in [
         "document_info",
+        "include_project",
+        "create_submodel",
+        "list_submodels",
+        "evaluate_submodel",
+        "edit_submodel",
+        "place_submodel",
+        "export_submodel_glb",
         "list_drawings",
         "set_drawing",
         "export_drawing",

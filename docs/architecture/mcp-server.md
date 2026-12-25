@@ -185,6 +185,13 @@ schema is generated from the Rust argument types with schemars and returned by
 | Tool | Mutates | Purpose |
 | --- | --- | --- |
 | `document_info` | no | Name, identity, revision, dirty state, undo/redo, entity counts, units and scope |
+| `list_submodels` | no | Browse levels, groups, parts, assemblies and instances by `kind`, `parent`, `offset` and `limit` |
+| `evaluate_submodel` | no | Evaluate one `submodel` UUID with paged producer counts and cache statistics |
+| `create_submodel` | yes | Create a group, box or reusable assembly |
+| `edit_submodel` | yes | Rename, regroup, change assembly membership or edit box and slab dimensions |
+| `place_submodel` | yes | Instantiate a shared definition or move an existing instance |
+| `include_project` | yes | Import a private editable copy from the headless exchange folder |
+| `export_submodel_glb` | yes | Write a GLB of one sub-model or the entire project |
 | `list_entities` | no | IDs, names, kinds and references, optionally filtered by kind |
 | `get_entity` | no | The complete canonical source record |
 | `import_symbol` | yes | Embed one pinned definition from a scoped `.tcd` Library |
@@ -303,6 +310,54 @@ schema is generated from the Rust argument types with schemars and returned by
 `evaluate_model` reports each part's producing feature, solid count, volume
 and bounds, and each placed instance's component, solid count, volume and
 bounds.
+
+### Nested models and independent copies
+
+Use `list_submodels` with `{"kind":"level"}` to find decks. Pass the chosen
+UUID as `submodel` to `evaluate_submodel`. Its `features` rows identify each
+producing feature, its part and its physical occurrence count. Use `offset`
+and `limit` for additional rows. Counts for `evaluated`, `reused`, `composed`
+and `placements_reused` cover the entire selected scope. Caches live on the
+native worker, so restarting the process starts cold. A level uses its
+architecture sources and horizontal sections identified by a slab on that
+level. A group follows the authored tree. A reusable definition opens in
+its local frame. An instance includes its transform.
+
+Every mutation below takes the current `expected_revision`. Read it again
+after review. For a reusable room, use these calls in order.
+
+1. Call `create_submodel` with `name` and `definition` containing
+   `{"kind":"box","size":[{"value":2,"unit":"m"},{"value":1,"unit":"m"},{"value":80,"unit":"mm"}]}`.
+   Save the returned `submodel` UUID as the part.
+2. Call `place_submodel` with that part UUID in `submodel`. Optionally supply
+   `translation` or `pivot` as three lengths, an `axis` vector and an `angle`
+   in degrees or radians. Reuse the part for each placement. To move a placed
+   copy, give its instance UUID and `move_existing:true` with the delta.
+3. Create a named `assembly` definition with `members` containing the
+   returned instance UUIDs and `definition_parts` containing the part UUIDs
+   that should only appear through placements. Place this assembly as often
+   as needed. Assemblies can contain instances of other assemblies.
+4. Create a `group` definition with an optional parent group UUID. Call
+   `edit_submodel` with the destination group as `submodel` and
+   `change: {"kind":"move_here","entries":["<instance UUID>"]}`.
+5. To resize the shared part, use `edit_submodel` with its part UUID and
+   `change` containing `kind:"box"`, the box `feature` UUID and the new
+   `size`. For a slab use `kind:"slab"`, `feature` and `thickness`.
+   Other changes include `rename` with `name` and `assembly` with the
+   complete new `members` and `definition_parts` arrays.
+
+With a headless `--export-dir`, `include_project` accepts a bare `file_name`
+such as `room.tcd` and an optional group `name`. It copies editable
+entities and resources into one undoable change. Save the destination with
+`save_project`. Each inclusion gets independent identities. An optional
+`translation` of three lengths and a unit quaternion `rotation_xyzw` place
+the solids together. Levels and drawings retain local coordinates. Files
+with unplaceable imported references require their original coordinates.
+In the desktop window choose **Relations → Include file**.
+
+Use `export_submodel_glb` with a new `file_name` ending in `.glb` and an
+optional `submodel` UUID. Omit the UUID for all placed geometry. The output
+uses the drawing and render folder shown by `document_info`.
 
 ### Export from a saved project
 

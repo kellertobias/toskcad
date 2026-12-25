@@ -112,6 +112,7 @@ pub(crate) fn source_inspection(name: &str) -> bool {
         name,
         "document_info"
             | "list_entities"
+            | "list_submodels"
             | "get_entity"
             | "list_parameters"
             | "activity"

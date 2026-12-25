@@ -74,6 +74,9 @@ impl Target for Workspace {
     fn resources(&self) -> &ProjectResources {
         &self.resources
     }
+    fn session_with_resources(&mut self) -> Option<(&mut Session, &mut ProjectResources)> {
+        Some((&mut self.session, &mut self.resources))
+    }
     fn project_path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
