@@ -2,6 +2,7 @@
 use crate::{
     document::{Document, DocumentError, EntityId, Mutation},
     parameters::{self, EvaluatedParameters, ParameterError},
+    project_file::ProjectResources,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -111,6 +112,9 @@ struct History {
     before: Document,
     after: Document,
     label: String,
+    // Opposite side of an atomic file inclusion. Swapping this instead of
+    // storing two copies keeps payloads shared and releases abandoned branches.
+    resources: Option<Box<ProjectResources>>,
 }
 /// An owned, attributable candidate. Dropping it cancels without side effects.
 #[derive(Clone, Debug)]
@@ -360,12 +364,38 @@ impl Session {
         self.prepare(request)
     }
     pub fn prepare(&self, request: Request) -> Result<Prepared, CommandError> {
+        self.prepare_bounded(request, MAX_TRANSACTION_EDITS)
+    }
+
+    /// A native file may contain more entities than an interactive edit. The
+    /// extended allowance applies only to inserting new sources and their tree.
+    pub fn prepare_inclusion(&self, request: Request) -> Result<Prepared, CommandError> {
+        const MAX_INCLUSION_EDITS: usize = 65_536;
+        self.check_revision(request.expected_revision)?;
+        if request.edits.len() > MAX_INCLUSION_EDITS
+            || !matches!(request.edits.split_last(),
+                Some((Mutation::SetHierarchy(_), inserts)) if !inserts.is_empty()
+                    && inserts.iter().all(|edit| matches!(edit, Mutation::Insert(_))))
+        {
+            return Err(CommandError::new(
+                ErrorCode::InvalidRequest,
+                "Include requires new entities followed by their hierarchy within 65,536 edits",
+            ));
+        }
+        self.prepare_bounded(request, MAX_INCLUSION_EDITS)
+    }
+
+    fn prepare_bounded(
+        &self,
+        request: Request,
+        max_edits: usize,
+    ) -> Result<Prepared, CommandError> {
         self.check_revision(request.expected_revision)?;
         if request.actor.id.trim().is_empty()
             || request.actor.id.len() > 256
             || request.label.trim().is_empty()
             || request.label.len() > 1024
-            || request.edits.len() > MAX_TRANSACTION_EDITS
+            || request.edits.len() > max_edits
         {
             return Err(CommandError::new(
                 ErrorCode::InvalidRequest,
@@ -394,7 +424,7 @@ impl Session {
             error
         })?;
         let derived = crate::model::reconcile_fence_sources(self.parameters(), &evaluated)?;
-        if request.edits.len() + derived.len() > MAX_TRANSACTION_EDITS {
+        if request.edits.len() + derived.len() > max_edits {
             return Err(CommandError::new(
                 ErrorCode::InvalidRequest,
                 "Source and derived fence members exceed the atomic transaction budget",
@@ -406,7 +436,7 @@ impl Session {
             evaluated.document = evaluated.document.edited(&derived)?;
         }
         let floors = crate::model::room_slab::reconcile_room_slabs(self.parameters(), &evaluated)?;
-        if request.edits.len() + derived.len() + floors.len() > MAX_TRANSACTION_EDITS {
+        if request.edits.len() + derived.len() + floors.len() > max_edits {
             return Err(CommandError::new(
                 ErrorCode::InvalidRequest,
                 "Source and automatic floor changes exceed the atomic transaction budget",
@@ -442,6 +472,7 @@ impl Session {
             before: self.document().clone(),
             after: preview.document().clone(),
             label: preview.label.clone(),
+            resources: None,
         });
         if self.undo.len() > 128 {
             self.undo.pop_front();
@@ -456,6 +487,32 @@ impl Session {
         });
         Ok(change)
     }
+    /// Commit an already checked inclusion and its resources together. Failed
+    /// validation never changes the resource owner or its history.
+    pub fn commit_with_resources(
+        &mut self,
+        preview: Prepared,
+        current: &mut ProjectResources,
+        updated: ProjectResources,
+    ) -> Result<Change, CommandError> {
+        self.validate_preview(&preview)?;
+        if preview.document() == self.document() && *current != updated {
+            return Err(CommandError::new(
+                ErrorCode::InvalidRequest,
+                "Changing project resources requires an accompanying source edit",
+            ));
+        }
+        let change = self.commit(preview)?;
+        if *current != updated {
+            let history = self
+                .undo
+                .back_mut()
+                .expect("a new commit owns a history entry");
+            history.resources = Some(Box::new(std::mem::replace(current, updated)));
+        }
+        Ok(change)
+    }
+
     /// Replace the file preview image (CAD-141 save-time capture) without an
     /// Undo entry. The preview is presentation state: it is written into the
     /// current source and into every Undo/Redo snapshot, so Undo and Redo never
@@ -501,6 +558,22 @@ impl Session {
         self.commit(prepared)
     }
     pub fn undo(&mut self, expected: u64, actor: Actor) -> Result<Change, CommandError> {
+        self.undo_inner(expected, actor, None)
+    }
+    pub fn undo_with_resources(
+        &mut self,
+        expected: u64,
+        actor: Actor,
+        current: &mut ProjectResources,
+    ) -> Result<Change, CommandError> {
+        self.undo_inner(expected, actor, Some(current))
+    }
+    fn undo_inner(
+        &mut self,
+        expected: u64,
+        actor: Actor,
+        current: Option<&mut ProjectResources>,
+    ) -> Result<Change, CommandError> {
         self.check_revision(expected)?;
         Self::validate_actor(&actor)?;
         let revision = self.next_revision()?;
@@ -508,9 +581,18 @@ impl Session {
             .undo
             .back()
             .ok_or_else(|| CommandError::new(ErrorCode::NoHistory, "Nothing to undo"))?;
+        if history.resources.is_some() && current.is_none() {
+            return Err(CommandError::new(
+                ErrorCode::InvalidRequest,
+                "This edit also requires the project resources",
+            ));
+        }
         let evaluated = parameters::evaluate(&history.before)?;
         let change = difference(self.document(), &evaluated.document, revision)?;
-        let history = self.undo.pop_back().unwrap();
+        let mut history = self.undo.pop_back().unwrap();
+        if let (Some(saved), Some(current)) = (history.resources.as_deref_mut(), current) {
+            std::mem::swap(saved, current);
+        }
         let label = format!("Undo: {}", history.label);
         self.redo.push_back(history);
         self.replace_current(evaluated, revision);
@@ -523,6 +605,22 @@ impl Session {
         Ok(change)
     }
     pub fn redo(&mut self, expected: u64, actor: Actor) -> Result<Change, CommandError> {
+        self.redo_inner(expected, actor, None)
+    }
+    pub fn redo_with_resources(
+        &mut self,
+        expected: u64,
+        actor: Actor,
+        current: &mut ProjectResources,
+    ) -> Result<Change, CommandError> {
+        self.redo_inner(expected, actor, Some(current))
+    }
+    fn redo_inner(
+        &mut self,
+        expected: u64,
+        actor: Actor,
+        current: Option<&mut ProjectResources>,
+    ) -> Result<Change, CommandError> {
         self.check_revision(expected)?;
         Self::validate_actor(&actor)?;
         let revision = self.next_revision()?;
@@ -530,9 +628,18 @@ impl Session {
             .redo
             .back()
             .ok_or_else(|| CommandError::new(ErrorCode::NoHistory, "Nothing to redo"))?;
+        if history.resources.is_some() && current.is_none() {
+            return Err(CommandError::new(
+                ErrorCode::InvalidRequest,
+                "This edit also requires the project resources",
+            ));
+        }
         let evaluated = parameters::evaluate(&history.after)?;
         let change = difference(self.document(), &evaluated.document, revision)?;
-        let history = self.redo.pop_back().unwrap();
+        let mut history = self.redo.pop_back().unwrap();
+        if let (Some(saved), Some(current)) = (history.resources.as_deref_mut(), current) {
+            std::mem::swap(saved, current);
+        }
         let label = format!("Redo: {}", history.label);
         self.undo.push_back(history);
         self.replace_current(evaluated, revision);
@@ -563,7 +670,7 @@ impl Session {
             return Err(stale());
         }
         let history = self.undo.back().ok_or_else(stale)?;
-        if &history.after != self.document() {
+        if history.resources.is_some() || &history.after != self.document() {
             return Err(stale());
         }
         let revision = self.next_revision()?;

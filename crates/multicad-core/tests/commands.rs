@@ -504,3 +504,78 @@ fn retract_withdraws_only_the_latest_unchanged_commit_and_restores_both_stacks()
     );
     assert!(session.activity().any(|a| a.label.starts_with("Cancel: ")));
 }
+
+#[test]
+fn inclusion_expands_only_the_insert_and_hierarchy_budget() {
+    let owner = Session::new(Document::new("Container").unwrap()).unwrap();
+    let mut edits = (0..MAX_TRANSACTION_EDITS)
+        .map(|i| Mutation::Insert(Entity::new(format!("Deck {i}"), EntityData::Group {})))
+        .collect::<Vec<_>>();
+    edits.push(Mutation::SetHierarchy(Default::default()));
+    let mut input = request(0, Channel::Ui, edits);
+    assert_eq!(
+        owner.prepare(input.clone()).unwrap_err().code,
+        ErrorCode::InvalidRequest
+    );
+    let output = owner.prepare_inclusion(input.clone()).unwrap();
+    assert_eq!(
+        output.document().entities().count(),
+        owner.document().entities().count() + MAX_TRANSACTION_EDITS
+    );
+    input.edits[1] = Mutation::RenameDocument("Other".into());
+    assert_eq!(
+        owner.prepare_inclusion(input).unwrap_err().code,
+        ErrorCode::InvalidRequest
+    );
+}
+
+#[test]
+fn inclusion_undo_redo_is_atomic_across_source_and_resources() {
+    use multicad_core::project_file::ProjectResources;
+    let document = Document::new("Assembly").unwrap();
+    let mut owner = Session::new(document.clone()).unwrap();
+    let mut current = ProjectResources::default();
+    let mut updated = current.clone();
+    updated.metadata.insert("included".into(), json!("Deck"));
+    let actor = || Actor::local(Channel::Ui);
+    let edit = owner
+        .prepare_inclusion(request(
+            0,
+            Channel::Ui,
+            vec![
+                Mutation::Insert(parameter("width", "80")),
+                Mutation::SetHierarchy(Default::default()),
+            ],
+        ))
+        .unwrap();
+    owner
+        .commit_with_resources(edit.clone(), &mut current, updated.clone())
+        .unwrap();
+    let included = owner.document().clone();
+    assert!(
+        owner
+            .commit_with_resources(edit, &mut current, ProjectResources::default())
+            .is_err()
+    );
+    assert!(owner.undo(1, actor()).is_err());
+    assert!(owner.retract(1, actor()).is_err());
+    assert_eq!(current, updated);
+    assert_eq!(owner.document(), &included);
+    owner.undo_with_resources(1, actor(), &mut current).unwrap();
+    assert_eq!(owner.document(), &document);
+    assert_eq!(current, ProjectResources::default());
+    assert!(owner.redo(2, actor()).is_err());
+    owner.redo_with_resources(2, actor(), &mut current).unwrap();
+    assert_eq!(owner.document(), &included);
+    assert_eq!(current, updated);
+    owner.undo_with_resources(3, actor(), &mut current).unwrap();
+    owner
+        .apply(request(
+            4,
+            Channel::Ui,
+            vec![Mutation::RenameDocument("Replacement".into())],
+        ))
+        .unwrap();
+    assert!(!owner.can_redo());
+    assert_eq!(current, ProjectResources::default());
+}
