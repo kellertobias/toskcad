@@ -166,6 +166,9 @@ pub(crate) fn scene(
         .with_reference_aliases(model.body_sources.clone())?;
         let scene = match &model.scope {
             multicad_model::EvaluationScope::Full => scene,
+            multicad_model::EvaluationScope::Submodel(focus) => {
+                scene.with_submodel_scope(*focus)?
+            }
             multicad_model::EvaluationScope::Sources(roots) => {
                 scene.with_source_scope(roots.clone())?
             }
@@ -260,6 +263,24 @@ impl SceneBackend for NativeBackend {
         let generation =
             self.runtime
                 .request_evaluation(document, stamp.revision, stamp.generation, options)?;
+        self.expected = Some((generation, stamp));
+        Ok(())
+    }
+    fn request_submodel(
+        &mut self,
+        document: &Document,
+        _resources: &ProjectResources,
+        stamp: SceneStamp,
+        focus: multicad_core::document::EntityId,
+        options: &EvaluationOptions,
+    ) -> Result<(), String> {
+        let generation = self.runtime.request_submodel(
+            document,
+            stamp.revision,
+            stamp.generation,
+            focus,
+            options,
+        )?;
         self.expected = Some((generation, stamp));
         Ok(())
     }

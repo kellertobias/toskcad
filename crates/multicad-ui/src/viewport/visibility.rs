@@ -15,9 +15,23 @@ pub(crate) fn source_visible(
     index: &Index<'_>,
     entry: EntityId,
 ) -> Result<bool, String> {
+    visible_in_focus(document, index, entry, None)
+}
+
+fn visible_in_focus(
+    document: &Document,
+    index: &Index<'_>,
+    entry: EntityId,
+    focus: Option<EntityId>,
+) -> Result<bool, String> {
     let mut pending = vec![entry];
     let mut seen = BTreeSet::new();
     while let Some(id) = pending.pop() {
+        // Opening a hidden definition starts a new visibility root. Explicitly
+        // hidden children remain hidden and the source is never mutated.
+        if Some(id) == focus {
+            return Ok(true);
+        }
         if !seen.insert(id) || document.hierarchy().hidden.contains(&id) {
             continue;
         }
@@ -64,16 +78,20 @@ impl VisibilityFilter {
             return Ok(scene.clone());
         }
         let index = Index::new(document).map_err(|error| error.to_string())?;
+        let focus = match scene.scope() {
+            super::SceneScope::Submodel(id) => Some(*id),
+            _ => None,
+        };
         let mut visible = BTreeSet::new();
         for instance in scene.reference_instances() {
             let source = document
                 .get(instance.id)
                 .ok_or("Display instance has no canonical source entry")?;
-            if !source_visible(document, &index, instance.id)? {
+            if !visible_in_focus(document, &index, instance.id, focus)? {
                 continue;
             }
             if let EntityData::Instance { component, .. } = source.data
-                && !source_visible(document, &index, component)?
+                && !visible_in_focus(document, &index, component, focus)?
             {
                 continue;
             }
@@ -214,6 +232,33 @@ mod tests {
             .unwrap(),
         )
     }
+    #[test]
+    fn submodel_opens_hidden_definition_without_unhiding_its_children() {
+        let (doc, source, _, group, component, first) = fixture();
+        let scoped = Arc::new(
+            Arc::try_unwrap(source)
+                .ok()
+                .unwrap()
+                .with_submodel_scope(group)
+                .unwrap(),
+        );
+        let mut hidden = doc.hierarchy().clone();
+        hidden.hidden.extend([component, group]);
+        let document = doc
+            .edited(&[Mutation::SetHierarchy(hidden.clone())])
+            .unwrap();
+        let view = VisibilityFilter::default()
+            .apply(&scoped, &document, 0)
+            .unwrap();
+        assert!(view.displays_instance(first));
+        hidden.hidden.insert(first);
+        let document = doc.edited(&[Mutation::SetHierarchy(hidden)]).unwrap();
+        let view = VisibilityFilter::default()
+            .apply(&scoped, &document, 0)
+            .unwrap();
+        assert!(!view.displays_instance(first));
+    }
+
     #[test]
     fn ancestor_visibility_filters_draw_pick_and_bounds_but_retains_semantic_sources() {
         let (doc, scene, _, group, _, first) = fixture();

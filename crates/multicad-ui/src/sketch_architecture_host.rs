@@ -101,6 +101,7 @@ impl SketchEditor {
         let can_view =
             (!self.has_pending_edits() || self.model.active()) && !self.measurement.active();
         let mut active = self.architecture.recall.level;
+        let mut focus_level = None;
         let mut selected = None;
         let mut edit = false;
         let mut edit_level = None;
@@ -164,7 +165,23 @@ impl SketchEditor {
                                     can_view,
                                     egui::Button::selectable(is_active, label),
                                 );
+                                if let Some(id) = level.id
+                                    && can_change
+                                {
+                                    response.context_menu(|ui| {
+                                        if ui
+                                            .button(crate::localization::text("Focus submodel"))
+                                            .clicked()
+                                        {
+                                            focus_level = Some(id);
+                                            ui.close();
+                                        }
+                                    });
+                                }
                                 if response.clicked() {
+                                    if self.focused_level(session.document()) && can_change {
+                                        focus_level = level.id;
+                                    }
                                     active = level.id;
                                 }
                                 response.on_hover_text(
@@ -240,6 +257,9 @@ impl SketchEditor {
                     }
                 }
             });
+        if let Some(id) = focus_level {
+            self.queue_submodel(ui, Some(id));
+        }
         if active != self.architecture.recall.level {
             self.architecture.recall.level = active;
             if self.architecture.planar() {

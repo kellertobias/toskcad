@@ -4249,3 +4249,150 @@ fn curtain_wall_has_real_glazing_faces_and_live_plan_sections() {
             .any(|v| v.source == body && v.role == multicad_core::drawings::VectorRole::Section)
     );
 }
+
+#[test]
+fn submodel_worker_keeps_display_and_edit_proof_scoped_then_returns_to_full() {
+    let (mut session, first) = box_session();
+    let second = PrimitiveRequest::new(
+        "Other",
+        PrimitiveParameters::Box {
+            size: [length(1.), length(2.), length(3.)],
+            frame: Default::default(),
+        },
+    );
+    let candidate = model::prepare_primitive(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        &second,
+    )
+    .unwrap();
+    session.commit(candidate.prepared).unwrap();
+    let mut backend = Backend::new();
+    let mut stamp = SceneStamp {
+        document: session.document().id(),
+        revision: session.revision(),
+        generation: 1,
+    };
+    for part in [first.body, second.body] {
+        backend
+            .request_submodel(
+                session.document(),
+                &Default::default(),
+                stamp,
+                part,
+                &Default::default(),
+            )
+            .unwrap();
+        let scene = receive(&mut backend).result.unwrap();
+        assert_eq!(scene.scope(), &viewport::SceneScope::Submodel(part));
+        assert!(scene.is_editable_model());
+        assert!(!scene.is_full_model());
+        assert_eq!(scene.reference_instances().len(), 1);
+        assert!(scene.displays_instance(part));
+        assert!(scene.assembly_evaluation().is_none());
+        assert!(scene.native_instance_bounds(part).is_some());
+        assert_eq!(
+            scene
+                .architecture_plan()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .source_hash,
+            scene.model_evaluation().unwrap().source_hash
+        );
+        stamp.generation += 1;
+    }
+    let edited = model::prepare_primitive_edit(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        second.feature,
+        &PrimitiveParameters::Box {
+            size: [length(41.), length(20.), length(30.)],
+            frame: Default::default(),
+        },
+    )
+    .unwrap();
+    backend
+        .request_submodel(
+            edited.prepared.document(),
+            &Default::default(),
+            stamp,
+            second.body,
+            &Default::default(),
+        )
+        .unwrap();
+    let edit_scene = receive(&mut backend).result.unwrap();
+    assert_eq!(edit_scene.reference_instances().len(), 1);
+    assert!((edit_scene.world_bounds().unwrap()[1][0] - 41.).abs() < 1e-5);
+    session.commit(edited.prepared).unwrap();
+    stamp.generation += 1;
+    stamp.revision = session.revision();
+    backend.request(session.document(), stamp).unwrap();
+    let scene = receive(&mut backend).result.unwrap();
+    assert!(scene.is_full_model());
+    assert_eq!(scene.reference_instances().len(), 2);
+    assert_eq!(scene.assembly_evaluation().unwrap().leaves.len(), 2);
+}
+
+#[test]
+#[ignore = "requires a private unified Horizon project fixture"]
+fn horizon_submodel_desktop_benchmark() {
+    use multicad_ui::application::DocumentStorage;
+    let input = std::env::var_os("TOSKCAD_HORIZON_FIXTURE").unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let mut store = crate::files::ProjectStore::new(scratch.path().join("recovery"));
+    let project = store.open_project(std::path::Path::new(&input)).unwrap();
+    let document = &project.file.document;
+    let mut levels: Vec<_> = model::levels(document).collect();
+    levels.sort_by_key(|e| (&e.name, e.id));
+    assert_eq!(levels.len(), 31);
+    let mut worker = Backend::factory(GeometryBackend::Rust).unwrap()();
+    for (i, focus) in [
+        Some(levels[0].id),
+        Some(levels[1].id),
+        Some(levels[0].id),
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let start = Instant::now();
+        let stamp = SceneStamp {
+            document: document.id(),
+            revision: 0,
+            generation: i as u64 + 1,
+        };
+        if let Some(id) = focus {
+            worker
+                .request_submodel(
+                    document,
+                    &project.file.resources,
+                    stamp,
+                    id,
+                    &Default::default(),
+                )
+                .unwrap();
+        } else {
+            worker.request(document, stamp).unwrap();
+        }
+        let scene = wait_for_scene_with_timeout(&mut *worker, Duration::from_secs(420))
+            .result
+            .unwrap();
+        eprintln!(
+            "scope {focus:?}: {:?}, {} geometries, {} instances, plan {:?}",
+            start.elapsed(),
+            scene.geometries().len(),
+            scene.instances().len(),
+            scene
+                .architecture_plan()
+                .map(|plan| plan.as_ref().map(|p| p.sources.len()))
+        );
+        assert!(scene.world_bounds().is_some());
+        assert_eq!(scene.is_full_model(), focus.is_none());
+        if focus.is_none() {
+            assert_eq!(scene.assembly_evaluation().unwrap().leaves.len(), 77904);
+        }
+    }
+}

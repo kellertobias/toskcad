@@ -64,6 +64,18 @@ pub trait SceneBackend {
         }
         self.request_project(document, resources, stamp)
     }
+    /// Evaluate only this editable definition and its dependencies. A backend
+    /// that cannot isolate geometry must not silently evaluate the whole model.
+    fn request_submodel(
+        &mut self,
+        _document: &Document,
+        _resources: &ProjectResources,
+        _stamp: SceneStamp,
+        _focus: EntityId,
+        _options: &multicad_core::model::EvaluationOptions,
+    ) -> Result<(), String> {
+        Err("This display provider does not support submodels".into())
+    }
     /// Separate current-source inspection. The returned Scene must be marked
     /// Sources and must never enter the canonical display/Apply publication lane.
     fn request_sources(
@@ -91,6 +103,7 @@ pub trait SceneBackend {
 pub type BackendFactory = Arc<dyn Fn() -> Box<dyn SceneBackend>>;
 #[derive(Default)]
 pub struct SceneFeed {
+    focus: Option<EntityId>,
     backend: Option<Box<dyn SceneBackend>>,
     store: SceneStore,
     last_source: Option<(EntityId, u64)>,
@@ -109,6 +122,21 @@ pub struct SceneFeed {
     reference_gate: ReferenceGate<Arc<Scene>>,
 }
 impl SceneFeed {
+    pub(crate) fn set_focus(&mut self, focus: Option<EntityId>) {
+        if self.focus != focus {
+            if let Some(backend) = &mut self.backend {
+                backend.cancel();
+            }
+            // Keep the worker's geometry cache and monotonic request counter,
+            // never a scene or reference report from the previous scope.
+            *self = Self {
+                focus,
+                generation: self.generation,
+                backend: self.backend.take(),
+                ..Self::default()
+            };
+        }
+    }
     pub fn set_backend(&mut self, backend: Box<dyn SceneBackend>) {
         self.backend = Some(backend);
         self.last_source = None;
@@ -195,7 +223,8 @@ impl SceneFeed {
     ) -> Option<()> {
         let identity = (document.id(), revision);
         let previous = preview.stamp();
-        if self.last_source == Some(identity)
+        if !preview.matches_focus(self.focus)
+            || self.last_source == Some(identity)
             || previous.document != identity.0
             || previous.revision.checked_add(1) != Some(revision)
         {
@@ -325,11 +354,12 @@ impl SceneFeed {
                     return;
                 }
             }
-            if let Err(error) = self
-                .store
-                .begin(stamp)
-                .and_then(|()| backend.request_project(document, resources, stamp))
-            {
+            if let Err(error) = self.store.begin(stamp).and_then(|()| match self.focus {
+                Some(focus) => {
+                    backend.request_submodel(document, resources, stamp, focus, &Default::default())
+                }
+                None => backend.request_project(document, resources, stamp),
+            }) {
                 self.error = Some(error);
                 self.pending = false;
                 return;
@@ -387,7 +417,7 @@ impl SceneFeed {
             trace::set(&mut accept, "ok", reply.result.is_ok());
             self.pending = false;
             match reply.result {
-                Ok(scene) if scene.stamp() == reply.stamp && scene.is_full_model() => {
+                Ok(scene) if scene.stamp() == reply.stamp && scene.matches_focus(self.focus) => {
                     let source = match multicad_core::project_file::ContentHash::document(document)
                     {
                         Ok(source) => source,

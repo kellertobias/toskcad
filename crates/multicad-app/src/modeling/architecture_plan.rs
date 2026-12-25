@@ -10,25 +10,26 @@ use multicad_model::{DrawingProviders, Model};
 use multicad_ui::viewport::ArchitecturePlan;
 use std::sync::Arc;
 
+type PlanResult = Arc<Result<ArchitecturePlan, String>>;
+
 #[derive(Default)]
-pub(super) struct Cache(Option<Arc<Result<ArchitecturePlan, String>>>);
+pub(super) struct Cache(Option<(multicad_model::EvaluationScope, PlanResult)>);
 
 impl Cache {
-    pub(super) fn plan(
-        &mut self,
-        document: &Document,
-        model: &Model,
-    ) -> Arc<Result<ArchitecturePlan, String>> {
+    pub(super) fn plan(&mut self, document: &Document, model: &Model) -> PlanResult {
         let source = model.snapshot().stamp.source_hash;
         // The plan is derived from the canonical source, independent of
         // publication generation and per-request modeling probes.
-        if let Some(cached) = &self.0
+        if let Some((scope, cached)) = &self.0
+            && *scope == model.snapshot().scope
             && matches!(cached.as_ref(), Ok(plan) if plan.source_hash == source)
         {
             return Arc::clone(cached);
         }
         let plan = Arc::new(build(document, model));
-        self.0 = plan.is_ok().then(|| Arc::clone(&plan));
+        self.0 = plan
+            .is_ok()
+            .then(|| (model.snapshot().scope.clone(), Arc::clone(&plan)));
         plan
     }
 }

@@ -41,6 +41,7 @@ mod command_targets;
 mod curvature;
 mod cutout_outline;
 mod developed_sheet;
+mod submodel;
 pub(crate) mod surface;
 use surface::Surface;
 #[path = "sketch_draw_modes.rs"]
@@ -264,6 +265,7 @@ mod generator;
 mod reference_image;
 mod spatial;
 pub struct SketchEditor {
+    submodel: submodel::Focus,
     pub(crate) generator: Option<generator::Editor>,
     spatial: Option<spatial::Draft>,
     spatial_return: Option<Box<spatial::WorkplaneEdit>>,
@@ -527,6 +529,7 @@ impl Default for SketchEditor {
             measurement: Default::default(),
             measure_pin_allowed: true,
             initial_fit: Default::default(),
+            submodel: Default::default(),
             home_requested: false,
             sketch_normal: None,
             tree: Default::default(),
@@ -4615,6 +4618,9 @@ impl SketchEditor {
                 // CAD-415: while a sketch is open, Model and Sketch tabs;
                 // the Sketch tab opens with the sketch.
                 let tab = self.sidebar_tabs(ui);
+                if tab == sketch_tree::SidebarTab::Model {
+                    self.submodel_bar(ui, session);
+                }
                 self.architecture_panel(ui, session, resources, feed, scene.as_deref());
                 if tab == sketch_tree::SidebarTab::Sketch {
                     self.sketch_tree(ui, session);
@@ -4627,7 +4633,8 @@ impl SketchEditor {
                 if let Some(info) = scene
                     .as_ref()
                     .filter(|scene| {
-                        scene.is_full_model() && scene.stamp().document == session.document().id()
+                        scene.is_editable_model()
+                            && scene.stamp().document == session.document().id()
                     })
                     .and_then(|scene| scene.model_evaluation())
                 {
@@ -4646,6 +4653,9 @@ impl SketchEditor {
                 } else {
                     self.tree.show(ui, session, &self.tree_selection, options)
                 };
+                if let Some(id) = events.focus {
+                    self.queue_submodel(ui, Some(id));
+                }
                 let edit_joint = events.edit_joint;
                 self.handle_tree_events(session, scene.as_deref(), events);
                 if let Some(joint) = edit_joint

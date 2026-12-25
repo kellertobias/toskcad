@@ -686,6 +686,8 @@ pub struct SceneStamp {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SceneScope {
     Full,
+    /// Complete editable geometry for this definition only. Never a whole-project proof.
+    Submodel(EntityId),
     Sources(Vec<EntityId>),
     /// Source-neutral presentation, never a model preview or geometry proof.
     Presentation,
@@ -836,7 +838,7 @@ impl Scene {
         let source = self
             .model_evaluation
             .as_ref()
-            .filter(|_| self.is_full_model())
+            .filter(|_| self.is_editable_model())
             .ok_or("Native plan needs a complete current model receipt")?
             .source_hash;
         let plan = plan.into();
@@ -854,7 +856,7 @@ impl Scene {
         Ok(())
     }
     pub fn architecture_plan(&self) -> Option<&Result<super::ArchitecturePlan, String>> {
-        self.is_full_model()
+        self.is_editable_model()
             .then_some(self.architecture_plan.as_deref())
             .flatten()
     }
@@ -863,7 +865,7 @@ impl Scene {
         geometries: Vec<Arc<Geometry>>,
         instances: Vec<Instance>,
     ) -> Result<Self, String> {
-        if stamp.document.is_nil() || geometries.len() > 4096 || instances.len() > 100_000 {
+        if stamp.document.is_nil() || geometries.len() > 32_768 || instances.len() > 100_000 {
             return Err("Invalid display scene identity or budget".into());
         }
         let mut map = BTreeMap::new();
@@ -994,16 +996,18 @@ impl Scene {
         info: Arc<multicad_core::model::AssemblyEvaluationInfo>,
     ) -> Result<Self, String> {
         info.validate().map_err(|error| error.to_string())?;
+        let roots: BTreeSet<_> = self
+            .reference_instances
+            .iter()
+            .map(|instance| instance.id)
+            .collect();
         if !self.is_full_model()
             || self
                 .model_evaluation
                 .as_ref()
                 .is_none_or(|model| model.source_hash != info.source_hash)
             || info.leaves.iter().any(|leaf| {
-                !self
-                    .reference_instances
-                    .iter()
-                    .any(|instance| instance.id == leaf.path.root)
+                !roots.contains(&leaf.path.root)
                     || !self.geometries.contains_key(&leaf.producer)
                     || self.reference_aliases.get(&leaf.component) != Some(&leaf.producer)
             })
@@ -1311,7 +1315,8 @@ impl Scene {
     /// Source-inspection views never authorize placement defaults.
     pub fn native_instance_bounds(&self, id: EntityId) -> Option<[Point; 2]> {
         let bounds = self.native_bounds.as_ref()?;
-        if !self.is_full_model() || self.model_evaluation.as_ref()?.source_hash != bounds.source {
+        if !self.is_editable_model() || self.model_evaluation.as_ref()?.source_hash != bounds.source
+        {
             return None;
         }
         bounds.entities.get(&id).copied()
@@ -1332,6 +1337,19 @@ impl Scene {
     }
     pub fn scope(&self) -> &SceneScope {
         &self.scope
+    }
+    pub fn with_submodel_scope(mut self, focus: EntityId) -> Result<Self, String> {
+        if focus.is_nil() || !self.is_full_model() {
+            return Err("Submodel requires a valid editable definition".into());
+        }
+        self.scope = SceneScope::Submodel(focus);
+        Ok(self)
+    }
+    pub fn is_editable_model(&self) -> bool {
+        matches!(self.scope, SceneScope::Full | SceneScope::Submodel(_))
+    }
+    pub(crate) fn matches_focus(&self, focus: Option<EntityId>) -> bool {
+        self.scope == focus.map_or(SceneScope::Full, SceneScope::Submodel)
     }
     pub fn is_full_model(&self) -> bool {
         self.scope == SceneScope::Full
@@ -1965,7 +1983,7 @@ impl Scene {
             .clone();
         let mut view = Self::new(self.stamp, vec![geometry], vec![instance])?;
         view.scope = match &self.scope {
-            SceneScope::Full => SceneScope::Sources(vec![source]),
+            SceneScope::Full | SceneScope::Submodel(_) => SceneScope::Sources(vec![source]),
             other => other.clone(),
         };
         Ok(Arc::new(view))
@@ -2361,7 +2379,7 @@ impl SceneStore {
         Ok(())
     }
     pub fn publish(&mut self, scene: Arc<Scene>) -> Result<(), String> {
-        if !scene.is_full_model() {
+        if !scene.is_editable_model() {
             return Err("Incomplete source inspection cannot replace the canonical scene".into());
         }
         if self.wanted != Some(scene.stamp) {

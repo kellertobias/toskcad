@@ -71,7 +71,7 @@ impl Backend {
                     generation,
                     &mut display.borrow_mut(),
                 )?;
-                if published.is_full_model() {
+                if published.is_editable_model() {
                     let plan = architecture.borrow_mut().plan(document, model);
                     let published = Arc::get_mut(&mut published)
                         .expect("publication is not shared before return");
@@ -192,6 +192,23 @@ impl SceneBackend for Backend {
         options: &EvaluationOptions,
     ) -> Result<(), String> {
         self.evaluate(document, stamp, options)
+    }
+    fn request_submodel(
+        &mut self,
+        document: &Document,
+        _resources: &ProjectResources,
+        stamp: SceneStamp,
+        focus: EntityId,
+        options: &EvaluationOptions,
+    ) -> Result<(), String> {
+        if stamp.document != document.id() {
+            return Err("Submodel belongs to another document".into());
+        }
+        let runtime = self.runtime.as_mut().map_err(|e| e.clone())?;
+        let generation =
+            runtime.request_submodel(document, stamp.revision, stamp.generation, focus, options)?;
+        self.expected = Some((generation, stamp));
+        Ok(())
     }
     fn request_sources(
         &mut self,
@@ -760,6 +777,7 @@ fn scene_with_display_cache(
     viewport::Scene::new(stamp, geometries, instances)
         .and_then(|scene| match &model.scope {
             multicad_model::EvaluationScope::Full => Ok(scene),
+            multicad_model::EvaluationScope::Submodel(focus) => scene.with_submodel_scope(*focus),
             multicad_model::EvaluationScope::Sources(roots) => {
                 scene.with_source_scope(roots.clone())
             }

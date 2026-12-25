@@ -1886,6 +1886,7 @@ Length end	Längsende
 Length or =$parameter	Länge oder =$parameter
 Length start	Längsanfang
 Level	Geschoss
+Group or level	Gruppe oder Geschoss
 Level · change its source dimensions, then Preview and Apply	Geschoss · Ausgangsmaße ändern, Vorschau prüfen und übernehmen
 Levels	Ebenen
 Levels above	Geschosse darüber
@@ -6226,3 +6227,9 @@ The leaves slide past each other on separate tracks.	Die Flügel gleiten auf get
 The roll is on the left looking from wall start to end.	Vom Wandanfang zum Wandende gesehen liegt die Rolle links.
 The roll is on the right looking from wall start to end.	Vom Wandanfang zum Wandende gesehen liegt die Rolle rechts.
 The panels rise and travel overhead on the inside.	Die Sektionen fahren an der Innenseite nach oben und unter die Decke.
+Working view	Arbeitsansicht
+Show whole project	Gesamtes Projekt anzeigen
+Focus submodel	Teilmodell fokussieren
+Focus shared definition	Gemeinsame Definition fokussieren
+Edits to this definition affect all its placements.	Änderungen an dieser Definition wirken sich auf alle Platzierungen aus.
+Evaluate only this submodel and its dependencies. The whole project stays editable.	Nur dieses Teilmodell und seine Abhängigkeiten berechnen. Das gesamte Projekt bleibt bearbeitbar.

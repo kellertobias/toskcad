@@ -365,3 +365,67 @@ impl Harness {
         self.app.current().sketch.model_active()
     }
 }
+
+#[test]
+fn submodel_tree_focus_and_show_whole_project_are_view_local() {
+    use multicad_core::{
+        document::{Entity, EntityData, Mutation},
+        model,
+    };
+
+    let mut session = Session::new(Document::new("Ship").unwrap()).unwrap();
+    let mut parts = Vec::new();
+    for name in ["Bridge", "Stern"] {
+        let request = model::PrimitiveRequest::new(
+            name,
+            model::PrimitiveParameters::Box {
+                size: [45., 30., 12.].map(model::length),
+                frame: Default::default(),
+            },
+        );
+        let prepared = model::prepare_primitive(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            &request,
+        )
+        .unwrap();
+        session.commit(prepared.prepared).unwrap();
+        parts.push(request.body);
+    }
+    let deck = Entity::new("Deck one", EntityData::Group {});
+    let mut hierarchy = session.document().hierarchy().clone();
+    hierarchy.members.insert(deck.id, vec![parts[0]]);
+    let document = session
+        .document()
+        .edited(&[
+            Mutation::Insert(deck.clone()),
+            Mutation::SetHierarchy(hierarchy),
+        ])
+        .unwrap();
+    let mut h = Harness::new(document.clone());
+    h.click_label("Deck one");
+    h.click_label("Focus submodel");
+    h.until("focused deck", |app| {
+        app.current()
+            .scene
+            .visible()
+            .is_some_and(|s| s.matches_focus(Some(deck.id)))
+    });
+    let scoped = h.app.current().scene.visible().unwrap();
+    assert!(scoped.displays_instance(parts[0]));
+    assert!(!scoped.displays_instance(parts[1]));
+    h.click_label("Show whole project");
+    h.until("whole ship", |app| {
+        app.current()
+            .scene
+            .visible()
+            .is_some_and(|s| s.is_full_model())
+    });
+    assert_eq!(
+        h.app.current().scene.visible().unwrap().instances().len(),
+        2
+    );
+    assert_eq!(h.app.current().session.document(), &document);
+    assert_eq!(h.app.current().session.revision(), 0);
+}

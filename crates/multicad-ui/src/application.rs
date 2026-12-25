@@ -4127,7 +4127,11 @@ impl Application {
             }
         }
         {
+            let whole_model = matches!(self.mode, Mode::Motion | Mode::Render | Mode::Export);
             let project = self.current_mut();
+            project
+                .sketch
+                .sync_submodel(&project.session, &mut project.scene, whole_model);
             if let Some(preview) = project
                 .sketch
                 .committed_model_preview(&project.session, &project.resources)

@@ -127,6 +127,7 @@ struct Handoff {
 type FacePlane = ([f64; 3], [f64; 3]);
 #[derive(Default)]
 pub struct ModelToolController {
+    pub(crate) submodel: Option<EntityId>,
     architecture_level: Option<Option<EntityId>>,
     form: Option<ModelForm>,
     stock_editor: Option<(
@@ -3015,10 +3016,21 @@ impl ModelToolController {
             },
             ..Default::default()
         };
-        self.backend
+        let backend = self
+            .backend
             .as_mut()
-            .ok_or("The native modeling preview provider is unavailable")?
-            .request_evaluation(prepared.prepared.document(), resources, stamp, &options)?;
+            .ok_or("The native modeling preview provider is unavailable")?;
+        if let Some(focus) = self.submodel {
+            backend.request_submodel(
+                prepared.prepared.document(),
+                resources,
+                stamp,
+                focus,
+                &options,
+            )?;
+        } else {
+            backend.request_evaluation(prepared.prepared.document(), resources, stamp, &options)?;
+        }
         multicad_core::response_trace::mark("model-preview-request", |record| {
             record.insert("revision".into(), stamp.revision.into());
             record.insert("generation".into(), stamp.generation.into());
@@ -3195,7 +3207,7 @@ impl ModelToolController {
                     return Err("Modeling candidate changed; preview it again".into());
                 }
                 let scene = reply.result?;
-                if !scene.is_full_model() {
+                if !scene.matches_focus(self.submodel) {
                     return Err(
                         "A source-only inspection scene cannot authorize modeling Apply".into(),
                     );

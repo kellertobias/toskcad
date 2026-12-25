@@ -61,6 +61,7 @@ impl Default for TreeOptions {
 }
 #[derive(Default)]
 pub struct TreeEvents {
+    pub(crate) focus: Option<EntityId>,
     pub selection: Option<BTreeSet<EntityId>>,
     pub open_sketch: Option<EntityId>,
     pub edit_joint: Option<EntityId>,
@@ -1355,6 +1356,18 @@ impl ModelTree {
                                     return;
                                 }
                                 ui.add_enabled_ui(mutations_enabled && row.available, |ui| {
+                                    if session.document().get(row.id).is_some_and(multicad_core::model::is_submodel) {
+                                        if ui.button(crate::localization::text("Focus submodel")).clicked() {
+                                            events.focus = Some(row.id);
+                                            ui.close();
+                                        }
+                                        if let Some(EntityData::Instance { component, .. }) = session.document().get(row.id).map(|e| &e.data)
+                                            && ui.button(crate::localization::text("Focus shared definition")).on_hover_text(crate::localization::text("Edits to this definition affect all its placements.")).clicked()
+                                        {
+                                            events.focus = Some(*component);
+                                            ui.close();
+                                        }
+                                    }
                                     if matches!(row.kind, NodeKind::Root | NodeKind::Component)
                                         && ui.button(crate::localization::text("Activate modeling scope")).clicked() {
                                         action = Some(Action::SetActive { component: if row.kind == NodeKind::Root { None } else { Some(row.id) } });
