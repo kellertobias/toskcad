@@ -555,15 +555,30 @@ pub(in crate::symbols) fn show_library(
             {
                 action = Some(SymbolAction::ImportLibrary);
             }
-            if !browser.hardware_only()
-                && ui
-                    .add_enabled(
-                        feedback.can_place_project,
-                        egui::Button::new(crate::localization::text("Place project")),
-                    )
-                    .clicked()
-            {
-                action = Some(SymbolAction::PlaceProject);
+            if !browser.hardware_only() {
+                for (title, help, command) in [
+                    (
+                        "Place project",
+                        "Place a pinned project reference.",
+                        SymbolAction::PlaceProject,
+                    ),
+                    (
+                        "Include file",
+                        "Copy the contents into an editable group.",
+                        SymbolAction::IncludeFile,
+                    ),
+                ] {
+                    if ui
+                        .add_enabled(
+                            feedback.can_place_project,
+                            egui::Button::new(crate::localization::text(title)),
+                        )
+                        .on_hover_text(crate::localization::text(help))
+                        .clicked()
+                    {
+                        action = Some(command);
+                    }
+                }
             }
         })
     });

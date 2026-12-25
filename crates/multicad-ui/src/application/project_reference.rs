@@ -12,7 +12,7 @@ impl Application {
             && self.current().sketch.mesh_placement_ready()
     }
 
-    fn project_reference_target_ready(&self) -> bool {
+    pub(super) fn project_reference_target_ready(&self) -> bool {
         self.mode == Mode::Model && self.project_reference_document_ready()
     }
 
@@ -24,31 +24,41 @@ impl Application {
         self.mode == Mode::Model && self.project_reference_from_library_ready()
     }
 
-    pub(super) fn place_project_from_library(&mut self) -> Result<(), String> {
+    pub(super) fn place_project_from_library(&mut self, command: Command) -> Result<(), String> {
         if !self.project_reference_from_library_ready() {
             return Err("Finish the active edit before placing a project".into());
         }
         if self.mode != Mode::Model {
             self.invoke(Command::Mode(Mode::Model), &[], Channel::Ui)?;
         }
-        self.invoke(Command::Extension("place-project"), &[], Channel::Ui)?;
+        self.invoke(command, &[], Channel::Ui)?;
         self.current_mut().sketch.close_symbol_browser();
         Ok(())
     }
 
-    pub(super) fn open_project_reference_picker(&mut self, channel: Channel) -> Result<(), String> {
+    pub(super) fn open_project_reference_picker(
+        &mut self,
+        action: FileAction,
+    ) -> Result<(), String> {
         if !self.project_reference_picker_ready() {
             return Err("Open Model and finish the active edit before placing a project".into());
         }
-        self.file_action = Some(FileAction::PlaceProject(channel));
+        self.file_action = Some(action);
         self.file_document = Some(self.current().local_id);
         self.file_path.clear();
         self.picker_started = false;
         self.replacement = None;
-        self.message = crate::localization::localized_format!(
-            "Choose a native ToskCAD project to place",
-            "Ein natives ToskCAD-Projekt zum Platzieren auswählen",
-        );
+        self.message = if matches!(action, FileAction::IncludeFile(_)) {
+            crate::localization::localized_format!(
+                "Choose a ToskCAD project to copy into this document",
+                "ToskCAD-Projekt zum Kopieren in dieses Dokument auswählen"
+            )
+        } else {
+            crate::localization::localized_format!(
+                "Choose a native ToskCAD project to place",
+                "Ein natives ToskCAD-Projekt zum Platzieren auswählen"
+            )
+        };
         self.message_error = false;
         Ok(())
     }

@@ -54,6 +54,7 @@ pub enum SymbolAction {
     },
     ImportLibrary,
     PlaceProject,
+    IncludeFile,
     RetryLibraryCatalogue,
     OpenInstalled(std::path::PathBuf),
     OpenInstalledForPlace(std::path::PathBuf),

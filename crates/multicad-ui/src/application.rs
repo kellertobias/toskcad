@@ -34,6 +34,7 @@ mod files;
 mod generator_tests;
 mod global_actions;
 mod ground;
+mod include_file;
 mod library;
 mod mechanical_imports;
 mod mesh_files;
@@ -232,6 +233,7 @@ enum FileAction {
     PlaceMesh,
     ReferenceImage,
     PlaceProject(Channel),
+    IncludeFile(Channel),
     PreviewImage,
     SurfaceHeightMap(crate::modeling::FormStamp),
     Mechanical(crate::mechanical_import::SourceKind, Option<EntityId>),
@@ -287,6 +289,7 @@ pub struct Application {
     file_picker: Option<Box<dyn crate::file_picker::FilePicker>>,
     viewport_png: viewport_png::State,
     picker_scope: Option<native_picker::PickerScope>,
+    include_draft: Option<include_file::Draft>,
     picker_started: bool,
     picker_generation: u64,
     document_opens: std::collections::VecDeque<PathBuf>,
@@ -379,6 +382,7 @@ impl Application {
             file_picker: None,
             viewport_png: Default::default(),
             picker_scope: None,
+            include_draft: None,
             picker_started: false,
             picker_generation: 0,
             document_opens: Default::default(),
@@ -796,6 +800,7 @@ impl Application {
                             | "place-from-file"
                             | "reference-image"
                             | "place-project"
+                            | "include-file"
                             | "open-sketch"
                             | "pick"
                             | "edit-feature"
@@ -1567,9 +1572,11 @@ impl Application {
                 let p = self.current_mut();
                 let rev = p.session.revision();
                 if command == Command::Undo {
-                    p.session.undo(rev, Actor::local(channel))
+                    p.session
+                        .undo_with_resources(rev, Actor::local(channel), &mut p.resources)
                 } else {
-                    p.session.redo(rev, Actor::local(channel))
+                    p.session
+                        .redo_with_resources(rev, Actor::local(channel), &mut p.resources)
                 }
                 .map_err(|e| e.to_string())?;
                 p.editor.reload(&p.session);
@@ -1667,7 +1674,14 @@ impl Application {
                 self.picker_started = false;
                 self.replacement = None;
             }
-            Command::Extension("place-project") => self.open_project_reference_picker(channel)?,
+            Command::Extension("place-project" | "include-file") => self
+                .open_project_reference_picker(
+                    if command == Command::Extension("include-file") {
+                        FileAction::IncludeFile(channel)
+                    } else {
+                        FileAction::PlaceProject(channel)
+                    },
+                )?,
             Command::Open | Command::ImportSource => {
                 self.picker_started = false;
                 self.file_document = None;
@@ -2500,7 +2514,9 @@ impl Application {
                     && self.file_action.is_none()
                     && self.current().sketch.mesh_placement_ready()
             }
-            Command::Extension("place-project") => self.project_reference_picker_ready(),
+            Command::Extension("place-project" | "include-file") => {
+                self.project_reference_picker_ready()
+            }
             Command::FinishCurve => {
                 let sketch = &self.current().sketch;
                 self.mode == Mode::Sketch
@@ -3521,6 +3537,7 @@ impl Application {
                 }
             } else if self.file_action.is_some() {
                 if !self.file_busy() {
+                    self.include_draft = None;
                     self.file_action = None;
                     self.file_document = None;
                 }

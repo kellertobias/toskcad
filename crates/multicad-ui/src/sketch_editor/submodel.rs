@@ -174,3 +174,21 @@ impl SketchEditor {
         });
     }
 }
+
+impl SketchEditor {
+    pub(crate) fn accept_inclusion(&mut self, doc: &Document, group: EntityId) {
+        self.accept_model_outputs(Vec::new(), "Include file", true);
+        self.tree_selection.insert(group);
+        self.tree.reveal_row(doc, group);
+        self.tree.set_expanded(group, true);
+        if self.submodel.active.is_some() {
+            self.submodel.requested =
+                Some(model::submodel_roots(doc, group).is_ok().then_some(group));
+        } else if !self.submodel.large
+            && let Some(level) = initial_focus(doc)
+        {
+            self.submodel.large = true;
+            self.submodel.requested = Some(Some(level));
+        }
+    }
+}

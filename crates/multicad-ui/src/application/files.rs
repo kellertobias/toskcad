@@ -13,6 +13,7 @@ pub(super) enum PendingFile {
     ViewportPng {
         path: PathBuf,
     },
+    Include(Box<include_file::Target>),
     ProjectReference {
         local: EntityId,
         session: multicad_core::commands::SessionStamp,
@@ -307,6 +308,7 @@ impl Application {
                 Ok(())
             }
             FileAction::PlaceMesh => self.begin_mesh_import(path),
+            FileAction::IncludeFile(channel) => self.inspect_include(path, channel),
             FileAction::PlaceProject(channel) => self.begin_project_reference(path, channel),
             FileAction::Mechanical(kind, target) => {
                 self.begin_mechanical_import(kind, target, path)?;
@@ -363,6 +365,12 @@ impl Application {
     }
     fn accept_file_reply(&mut self, pending: PendingFile, reply: FileResult) -> Result<(), String> {
         match (pending, reply) {
+            (PendingFile::Include(target), FileResult::IncludeSource(result)) => {
+                self.begin_inclusion(*target, result?)?;
+            }
+            (PendingFile::Include(target), FileResult::Included(result)) => {
+                self.finish_inclusion(*target, *result?)?;
+            }
             (PendingFile::ImportPreferences, FileResult::ImportedPreferences(result)) => {
                 let outcome = result.map(|preferences| {
                     self.apply_preferences(preferences);

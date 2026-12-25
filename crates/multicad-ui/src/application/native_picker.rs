@@ -54,9 +54,10 @@ impl Application {
                 FileAction::ScriptEditor => Kind::ScriptEditor,
                 FileAction::ImportPreferences => Kind::ImportPreferences,
                 FileAction::ExportPreferences => Kind::ExportPreferences,
-                FileAction::Open | FileAction::SymbolOpen | FileAction::PlaceProject(_) => {
-                    Kind::OpenProject
-                }
+                FileAction::Open
+                | FileAction::SymbolOpen
+                | FileAction::PlaceProject(_)
+                | FileAction::IncludeFile(_) => Kind::OpenProject,
                 FileAction::Save | FileAction::SymbolSave(_) => Kind::SaveProject,
                 FileAction::Import => Kind::ImportSource,
                 FileAction::Artwork => Kind::ImportArtwork,
@@ -184,6 +185,10 @@ impl Application {
             self.accept_picker_reply(reply);
         }
         if self.file_action.is_none() {
+            return;
+        }
+        if self.include_draft.is_some() {
+            self.include_window(ctx);
             return;
         }
         // Preview capture must contain the document rather than the file

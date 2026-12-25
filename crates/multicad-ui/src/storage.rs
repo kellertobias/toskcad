@@ -86,6 +86,12 @@ pub trait DocumentStorage: Send {
             "Native project opening is unavailable in this storage adapter".into(),
         ))
     }
+    fn include_placement_available(&self, _document: &Document) -> bool {
+        false
+    }
+    fn prepare_include(&mut self, _request: IncludeRequest) -> Result<IncludedFile, String> {
+        Err("Including an editable project is unavailable in this storage adapter".into())
+    }
     fn prepare_project_reference(
         &mut self,
         _session: &multicad_core::commands::Session,
@@ -138,7 +144,22 @@ pub trait DocumentStorage: Send {
         ))
     }
 }
+pub struct IncludeRequest {
+    pub session: multicad_core::commands::PreparationSnapshot,
+    pub actor: multicad_core::commands::Actor,
+    pub resources: multicad_core::project_file::ProjectResources,
+    pub source: ProjectFile,
+    pub name: String,
+    pub placement: multicad_core::document::Placement,
+}
+pub struct IncludedFile {
+    pub prepared: multicad_core::commands::Prepared,
+    pub resources: multicad_core::project_file::ProjectResources,
+    pub group: EntityId,
+}
 pub enum FileRequest {
+    InspectInclude(PathBuf),
+    Include(Box<IncludeRequest>),
     ImportPreferences(PathBuf),
     ExportPreferences(PathBuf, crate::preferences::Preferences),
     PlaceProject {
@@ -171,6 +192,8 @@ pub enum FileRequest {
     Restore(EntityId),
 }
 pub enum FileResult {
+    IncludeSource(Result<(Box<ProjectFile>, bool), String>),
+    Included(Result<Box<IncludedFile>, String>),
     ImportedPreferences(Result<crate::preferences::Preferences, String>),
     ExportedPreferences(Result<(), String>),
     ViewportPng(Result<(), String>),
@@ -201,6 +224,19 @@ impl FileWorker {
             .spawn(move || {
                 while let Ok((id, request)) = receive.recv() {
                     let result = match request {
+                        FileRequest::InspectInclude(path) => FileResult::IncludeSource(
+                            storage
+                                .open_project(&path)
+                                .map(|loaded| {
+                                    let movable =
+                                        storage.include_placement_available(&loaded.file.document);
+                                    (Box::new(loaded.file), movable)
+                                })
+                                .map_err(|error| error.to_string()),
+                        ),
+                        FileRequest::Include(request) => {
+                            FileResult::Included(storage.prepare_include(*request).map(Box::new))
+                        }
                         FileRequest::PlaceProject {
                             source,
                             destination,

@@ -140,6 +140,7 @@ To refresh the inventory, run `cargo run --locked -p multicad-ui --example proje
 | [import-source](../website/manual.html#feature-import-source) | Model | Yes | `import-source [ABSOLUTE_PATH]` |  | `import-source /tmp/Guide.multicad` | 0 |
 | [import-step](../website/manual.html#feature-import-step) | Model | Yes | `import-step [ABSOLUTE_PATH]` |  | `import-step /tmp/Bracket.step` | 0 |
 | [import-update](../website/manual.html#feature-import-update) | Model | Yes | `import-update [ABSOLUTE_PATH]` |  | `import-update /tmp/Bracket.step` | 0 |
+| include-file | Model | Yes | `include-file [ABSOLUTE_PATH]` | Copy an existing project into an editable group. Changes stay in this document. |  | 0 |
 | [interference](../website/manual.html#feature-interference) | Simulation | No | `interference · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `interference` | 2 |
 | [intersect-reference](../website/manual.html#feature-intersect-reference) | Sketch | No | `intersect-reference` |  | `intersect-reference` | 5 |
 | [joint](../website/manual.html#feature-joint) | Model | No | `joint · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires solid rectangular battens or compatible rectangular panel pairs, native modeling, and no pending edits. | `joint` | 2 |

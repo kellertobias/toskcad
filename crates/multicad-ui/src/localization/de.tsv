@@ -6233,3 +6233,16 @@ Focus submodel	Teilmodell fokussieren
 Focus shared definition	Gemeinsame Definition fokussieren
 Edits to this definition affect all its placements.	Änderungen an dieser Definition wirken sich auf alle Platzierungen aus.
 Evaluate only this submodel and its dependencies. The whole project stays editable.	Nur dieses Teilmodell und seine Abhängigkeiten berechnen. Das gesamte Projekt bleibt bearbeitbar.
+Include file	Datei einfügen
+Include copy	Kopie einfügen
+Place a pinned project reference.	Fixierte Projektreferenz platzieren.
+Copy the contents into an editable group.	Inhalt in eine bearbeitbare Gruppe kopieren.
+Copy the contents into an editable group. The original file stays unchanged.	Inhalt in eine bearbeitbare Gruppe kopieren. Die Originaldatei bleibt unverändert.
+Group name	Gruppenname
+Offset from the source position	Versatz zur ursprünglichen Position
+Rotate around Z	Um Z drehen
+Offsets move the whole assembly. Levels and drawings keep their local coordinates.	Der Versatz bewegt die gesamte Baugruppe. Ebenen und Zeichnungen behalten ihre lokalen Koordinaten.
+These contents can only be included at their original coordinates.	Diese Inhalte können nur an ihren ursprünglichen Koordinaten eingefügt werden.
+Reading the project to include…	Einzufügendes Projekt wird gelesen …
+Cancelled	Abgebrochen
+Checking the editable copy…	Bearbeitbare Kopie wird geprüft …

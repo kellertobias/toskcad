@@ -381,6 +381,7 @@ fn implemented(command: Command) -> bool {
             | "place-hardware"
             | "place-from-file"
             | "place-project"
+            | "include-file"
             | "materials"
             | "cut-list"
             | "drawing-pdf"

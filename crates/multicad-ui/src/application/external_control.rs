@@ -54,6 +54,9 @@ impl SessionOwner for ProjectOwner<'_> {
     fn session_mut(&mut self) -> &mut Session {
         &mut self.project.session
     }
+    fn session_with_resources(&mut self) -> Option<(&mut Session, &mut ProjectResources)> {
+        Some((&mut self.project.session, &mut self.project.resources))
+    }
     fn resources(&self) -> &ProjectResources {
         &self.project.resources
     }

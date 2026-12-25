@@ -15,8 +15,16 @@ impl Application {
             self.retry_library_catalogue();
             return;
         }
-        if action == SymbolAction::PlaceProject {
-            if let Err(error) = self.place_project_from_library() {
+        if matches!(
+            action,
+            SymbolAction::PlaceProject | SymbolAction::IncludeFile
+        ) {
+            let command = if action == SymbolAction::IncludeFile {
+                Command::Extension("include-file")
+            } else {
+                Command::Extension("place-project")
+            };
+            if let Err(error) = self.place_project_from_library(command) {
                 self.message = error;
                 self.message_error = true;
             }
@@ -73,6 +81,7 @@ impl Application {
             SymbolAction::OpenInstalled(_)
             | SymbolAction::OpenInstalledForPlace(_)
             | SymbolAction::PlaceProject
+            | SymbolAction::IncludeFile
             | SymbolAction::RetryLibraryCatalogue
             | SymbolAction::DrawConstruction { .. }
             | SymbolAction::EditSharedGeometry(_) => {

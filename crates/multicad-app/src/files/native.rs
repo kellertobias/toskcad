@@ -273,6 +273,30 @@ impl DocumentStorage for ProjectStore {
     fn open_project(&mut self, path: &Path) -> Result<LoadedProject, StorageError> {
         self.open(path, false)
     }
+    fn include_placement_available(&self, document: &multicad_core::document::Document) -> bool {
+        multicad_model::project_references::supports_include_placement(document)
+    }
+    fn prepare_include(
+        &mut self,
+        request: multicad_ui::storage::IncludeRequest,
+    ) -> Result<multicad_ui::storage::IncludedFile, String> {
+        let session = request.session.session();
+        let included = multicad_model::project_references::prepare_include_project(
+            session,
+            session.revision(),
+            request.actor,
+            &request.resources,
+            &request.source,
+            request.name,
+            request.placement,
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(multicad_ui::storage::IncludedFile {
+            group: included.group,
+            prepared: included.prepared,
+            resources: included.resources,
+        })
+    }
     fn prepare_project_reference(
         &mut self,
         session: &multicad_core::commands::Session,

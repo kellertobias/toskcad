@@ -16,6 +16,7 @@ impl Command {
                 | Self::Extension(
                     "place-from-file"
                         | "place-project"
+                        | "include-file"
                         | "import-step"
                         | "import-kicad"
                         | "import-update"
@@ -73,6 +74,9 @@ impl Tool {
             }
             Command::Extension("constrain") => {
                 "Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard."
+            }
+            Command::Extension("include-file") => {
+                "Copy an existing project into an editable group. Changes stay in this document."
             }
             Command::Extension("cutaway") => {
                 "Model in 3D. New and edit save a plane immediately. Use list planes and list all. Only takes comma-separated part, group, instance or assembly names or IDs. Reverse and off affect the display only."
