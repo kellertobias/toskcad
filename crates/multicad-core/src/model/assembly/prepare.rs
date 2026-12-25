@@ -341,11 +341,15 @@ fn assembly(
         },
     );
     entity.id = request.assembly;
+    let previous = match doc.get(request.metadata).map(|e| &e.data) {
+        Some(EntityData::Extension { inputs, .. }) => inputs.as_slice(),
+        _ => &[],
+    };
     let metadata = extension(
         request.metadata,
         "Reusable component definition",
         source.definition()?,
-        source.inputs()?,
+        source.inputs_for_owner(previous)?,
     );
     let mut state = doc.hierarchy().clone();
     for children in state.members.values_mut() {

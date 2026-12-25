@@ -260,6 +260,13 @@ impl AssemblyDefinition {
     pub fn included_project_inputs(&self) -> Result<Vec<Link>, DocumentError> {
         self.inputs_with_role(INCLUDED_ASSEMBLY)
     }
+    pub(super) fn inputs_for_owner(&self, previous: &[Link]) -> Result<Vec<Link>, DocumentError> {
+        if previous.iter().any(|link| link.role == INCLUDED_ASSEMBLY) {
+            self.included_project_inputs()
+        } else {
+            self.inputs()
+        }
+    }
     fn inputs_with_role(&self, role: &str) -> Result<Vec<Link>, DocumentError> {
         self.definition()?;
         Ok(std::iter::once(Link::new(self.assembly, role))
@@ -277,12 +284,7 @@ pub fn read_assembly(
 ) -> Result<AssemblyDefinition, DocumentError> {
     let (d, links) = extension(document, id)?;
     let source: AssemblyDefinition = decode(d, ASSEMBLY_TYPE)?;
-    let expected = if links.iter().any(|link| link.role == INCLUDED_ASSEMBLY) {
-        source.included_project_inputs()?
-    } else {
-        source.inputs()?
-    };
-    exact_links(links, &expected)?;
+    exact_links(links, &source.inputs_for_owner(links)?)?;
     if !matches!(
         document.get(source.assembly).map(|e| &e.data),
         Some(EntityData::Assembly { .. })

@@ -1381,6 +1381,17 @@ fn included_front_panel_preserves_local_views_after_outer_translation_and_rotati
     .unwrap();
     host.commit_with_resources(copy.prepared, &mut resources, copy.resources)
         .unwrap();
+
+    let members = model::included_project_members(host.document());
+    let wrapper = host.document().entities().find(|e| {
+        matches!(&e.data, EntityData::Assembly { instances } if instances.iter().any(|id| members.contains(id)))
+    }).unwrap().id;
+    let mut request = model::AssemblyRequest::existing(host.document(), wrapper).unwrap();
+    request.name = "Renamed panel assembly".into();
+    let edit = model::prepare_assembly_edit(&host, host.revision(), actor(), &request).unwrap();
+    host.commit(edit.prepared).unwrap();
+    assert_eq!(model::included_project_members(host.document()), members);
+
     let project =
         project_file::ProjectFile::with_resources(host.document().clone(), resources).unwrap();
     let mut bytes = vec![];
