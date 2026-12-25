@@ -46,7 +46,7 @@ impl CachedLeaves {
     pub fn estimated_bytes(&self) -> usize {
         self.snapshots
             .values()
-            .map(|leaf| leaf.topology.elements.len().saturating_mul(1280))
+            .map(|leaf| leaf.topology.elements.estimated_storage_bytes())
             .sum()
     }
 }
@@ -211,9 +211,10 @@ impl LeafStore {
                 let solid = source
                     .transformed(rigid(occurrence.pose))
                     .map_err(|e| error(Some(occurrence.instance), e))?;
-                let topology = solid
+                let mut topology = solid
                     .topology_snapshot(occurrence.instance, revision)
                     .map_err(|e| error(Some(occurrence.instance), e))?;
+                topology.elements.share_provenance(&leaf.topology.elements);
                 (solid, topology)
             };
             let path = OccurrencePath {

@@ -8,6 +8,7 @@ use crate::{
 use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
 mod analytic;
 mod dependency;
 pub use analytic::AnalyticGeometry;
@@ -213,33 +214,132 @@ pub struct TopologySnapshot {
 /// every owner observes exactly the values it would hold with its own copy.
 /// Re-stamping or re-owning a snapshot therefore no longer copies elements.
 /// Serialized exactly like a plain list.
-#[derive(Clone, Default, PartialEq)]
-pub struct TopologyElements(std::sync::Arc<Vec<TopologyElement>>);
+#[derive(Clone, Default)]
+pub struct TopologyElements(Arc<ElementList>);
+
+/// Repeated instances keep the exact world geometry computed by the kernel.
+/// Their unchanged ancestry and boundary sets stay on the definition until
+/// a caller actually needs to enumerate the placed elements.
+#[derive(Default)]
+struct ElementList {
+    elements: OnceLock<Vec<TopologyElement>>,
+    placement: Option<PlacedElements>,
+}
+struct PlacedElements {
+    definition: TopologyElements,
+    geometry: Vec<Option<AnalyticGeometry>>,
+    frames: Vec<ReferenceFrame>,
+}
+impl ElementList {
+    fn values(&self) -> &Vec<TopologyElement> {
+        self.elements.get_or_init(|| {
+            let Some(placed) = &self.placement else {
+                return Vec::new();
+            };
+            let mut elements = placed.definition.to_vec();
+            for (element, geometry) in elements.iter_mut().zip(&placed.geometry) {
+                element.geometry = *geometry;
+            }
+            for (frame, world) in elements
+                .iter_mut()
+                .flat_map(|e| &mut e.frames)
+                .zip(&placed.frames)
+            {
+                frame.frame = *world;
+            }
+            elements
+        })
+    }
+}
+impl Clone for ElementList {
+    fn clone(&self) -> Self {
+        Self {
+            elements: OnceLock::from(self.values().clone()),
+            placement: None,
+        }
+    }
+}
 impl TopologyElements {
+    /// Share only identical topology. Preserve the actual transformed analytic
+    /// descriptors and frames verbatim, including kernel rounding.
+    pub fn share_provenance(&mut self, definition: &Self) {
+        if self.len() != definition.len()
+            || self.is_empty()
+            || self.iter().zip(definition).any(|(a, b)| {
+                a.key != b.key
+                    || a.origins != b.origins
+                    || a.boundary != b.boundary
+                    || !a
+                        .frames
+                        .iter()
+                        .map(|f| &f.origin)
+                        .eq(b.frames.iter().map(|f| &f.origin))
+            })
+        {
+            return;
+        }
+        let placement = PlacedElements {
+            definition: definition.clone(),
+            geometry: self.iter().map(|e| e.geometry).collect(),
+            frames: self
+                .iter()
+                .flat_map(|e| e.frames.iter().map(|f| f.frame))
+                .collect(),
+        };
+        self.0 = Arc::new(ElementList {
+            elements: OnceLock::new(),
+            placement: Some(placement),
+        });
+    }
+    /// Count without allocating element lists for inactive components.
+    pub fn len(&self) -> usize {
+        self.0
+            .placement
+            .as_ref()
+            .map_or_else(|| self.0.values().len(), |p| p.geometry.len())
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
     /// The owned list, copied only when it is still shared.
     pub fn into_vec(self) -> Vec<TopologyElement> {
-        std::sync::Arc::unwrap_or_clone(self.0)
+        self.0.values();
+        Arc::unwrap_or_clone(self.0)
+            .elements
+            .into_inner()
+            .expect("materialized elements")
+    }
+}
+impl PartialEq for TopologyElements {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
     }
 }
 impl std::fmt::Debug for TopologyElements {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.as_slice().fmt(f)
+        self.as_slice().fmt(f)
     }
 }
 impl std::ops::Deref for TopologyElements {
     type Target = Vec<TopologyElement>;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        self.0.values()
     }
 }
 impl std::ops::DerefMut for TopologyElements {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        std::sync::Arc::make_mut(&mut self.0)
+        let list = Arc::make_mut(&mut self.0);
+        list.values();
+        list.placement = None;
+        list.elements.get_mut().expect("materialized elements")
     }
 }
 impl From<Vec<TopologyElement>> for TopologyElements {
     fn from(elements: Vec<TopologyElement>) -> Self {
-        Self(std::sync::Arc::new(elements))
+        Self(Arc::new(ElementList {
+            elements: OnceLock::from(elements),
+            placement: None,
+        }))
     }
 }
 impl From<TopologyElements> for Vec<TopologyElement> {
@@ -268,7 +368,7 @@ impl<'a> IntoIterator for &'a TopologyElements {
     type Item = &'a TopologyElement;
     type IntoIter = std::slice::Iter<'a, TopologyElement>;
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+        self.iter()
     }
 }
 impl<'a> IntoIterator for &'a mut TopologyElements {
@@ -280,7 +380,7 @@ impl<'a> IntoIterator for &'a mut TopologyElements {
 }
 impl Serialize for TopologyElements {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.as_slice().serialize(serializer)
+        self.as_slice().serialize(serializer)
     }
 }
 impl<'de> Deserialize<'de> for TopologyElements {

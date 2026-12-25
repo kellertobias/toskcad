@@ -295,7 +295,7 @@ pub(crate) fn place(
                 translation_mm: pose.translation_mm,
             })
             .map_err(|e| error(Some(instance), e))?;
-        let actual = solid
+        let mut actual = solid
             .topology_snapshot(instance, revision)
             .map_err(|e| error(Some(instance), e))?;
         // A rigid transform must preserve the identity of each element.
@@ -338,6 +338,7 @@ pub(crate) fn place(
                 ));
             }
             actual.validate().map_err(|e| error(Some(instance), e))?;
+            actual.elements.share_provenance(&source_topology.elements);
             actual
         } else {
             // OpenCascade creates a new B-rep during a transform. Retain the

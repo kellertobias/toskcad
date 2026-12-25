@@ -43,6 +43,48 @@ fn face(ordinal: u32, origin: &Origin, z: f64) -> TopologyElement {
         }],
     }
 }
+#[test]
+fn shared_placement_preserves_exact_world_descriptors_and_isolates_edits() {
+    let source = origin(EntityId::new(), "cap.end");
+    let mut definition: TopologyElements = vec![face(1, &source, 0.)].into();
+    let mut world = face(1, &source, 23.45);
+    world.geometry = Some(AnalyticGeometry::Plane { frame: frame(25.) });
+    let expected = vec![world];
+    let mut placed: TopologyElements = expected.clone().into();
+    placed.share_provenance(&definition);
+    definition[0].origins.clear();
+    assert_eq!(placed.len(), 1);
+    let mut edited = placed.clone();
+    edited[0].frames[0].frame = frame(3.);
+    assert_eq!(
+        serde_json::to_vec(&placed).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+    assert_eq!(placed.into_vec(), expected);
+    assert_eq!(edited[0].frames[0].frame, frame(3.));
+    edited.clear();
+    assert!(edited.is_empty());
+}
+
+#[test]
+fn placement_does_not_replace_distinct_topology_with_definition_provenance() {
+    let source = origin(EntityId::new(), "cap.end");
+    let definition: TopologyElements = vec![face(1, &source, 0.)].into();
+    for change in 0..4 {
+        let mut world = face(1, &source, 3.);
+        let other = origin(EntityId::new(), "other");
+        match change {
+            0 => world.key.ordinal += 1,
+            1 => world.origins = BTreeSet::from([other]),
+            2 => world.boundary = BTreeSet::from([other]),
+            _ => world.frames[0].origin = other,
+        }
+        let mut placed: TopologyElements = vec![world.clone()].into();
+        placed.share_provenance(&definition);
+        assert_eq!(placed.into_vec(), vec![world]);
+    }
+}
+
 fn attached(snapshot: &TopologySnapshot) -> GeometryIntent {
     let mut intent = GeometryIntent::capture(snapshot, snapshot.elements[0].key).unwrap();
     intent.attachment = Some(Attachment {
