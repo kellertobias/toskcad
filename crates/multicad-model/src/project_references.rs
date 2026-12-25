@@ -213,7 +213,7 @@ pub fn set_embedded_example_dir(directory: PathBuf) -> Result<(), PathBuf> {
 }
 
 /// Where an installation keeps its bundled example projects, relative to
-/// the executable: `MultiCAD.app/Contents/Resources/examples` on macOS and
+/// the executable: `ToskCAD.app/Contents/Resources/examples` on macOS and
 /// `resources/examples` next to the executable in the Windows and Linux
 /// archive layout (`tools/native-package.mjs`). Never a source checkout.
 pub fn installed_example_dirs(executable: &Path) -> Vec<PathBuf> {

@@ -12,8 +12,8 @@ use crate::{
 mod tests;
 const MAPPED_HEADER: &str = concat!(
     "ISO-10303-21;\nHEADER;\n",
-    "FILE_DESCRIPTION(('MultiCAD actual clipped head mapped candidate'),'2;1');\n",
-    "FILE_NAME('MultiCAD','1970-01-01T00:00:00',(''),(''),'MultiCAD','MultiCAD','');\n",
+    "FILE_DESCRIPTION(('ToskCAD actual clipped head mapped candidate'),'2;1');\n",
+    "FILE_NAME('ToskCAD','1970-01-01T00:00:00',(''),(''),'ToskCAD','ToskCAD','');\n",
     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n"
 );
 const EDIT_BYTES: usize = 32 * 1024;

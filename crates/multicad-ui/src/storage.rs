@@ -197,7 +197,7 @@ impl FileWorker {
         let (send, receive) = mpsc::sync_channel::<(u64, FileRequest)>(4);
         let (reply, replies) = mpsc::sync_channel(4);
         std::thread::Builder::new()
-            .name("multicad-files".into())
+            .name("toskcad-files".into())
             .spawn(move || {
                 while let Ok((id, request)) = receive.recv() {
                     let result = match request {

@@ -1,4 +1,4 @@
-//! Protocol evidence for `multicad --mcp`: an independent newline-delimited
+//! Protocol evidence for `toskcad --mcp`: an independent newline-delimited
 //! JSON-RPC client (no MCP SDK) drives the real executable over stdio.
 use multicad_precision::PortableMath as _;
 use serde_json::{Value, json};
@@ -215,7 +215,7 @@ impl Client {
         Self::start_with_model_timings(arguments, None)
     }
     fn start_with_model_timings(arguments: &[&str], timings: Option<&Path>) -> Self {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_multicad"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_toskcad"));
         if let Some(path) = timings {
             command.env("MULTICAD_MODEL_TIMINGS_JSONL", path);
         }
@@ -226,7 +226,7 @@ impl Client {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
-            .expect("start multicad --mcp");
+            .expect("start toskcad --mcp");
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let mut client = Self {
@@ -243,7 +243,7 @@ impl Client {
                 "clientInfo": { "name": "protocol-test", "version": "1.0" }
             }),
         );
-        assert_eq!(init["result"]["serverInfo"]["name"], "multicad");
+        assert_eq!(init["result"]["serverInfo"]["name"], "toskcad");
         assert!(init["result"]["capabilities"]["tools"].is_object());
         assert!(
             init["result"]["instructions"]
@@ -1245,7 +1245,7 @@ fn direct_drawing_cli_lists_and_exports_saved_sheets_without_overwriting_files()
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("desk.tcd");
     let invoke = |args: &[&str], success: bool| {
-        let output = Command::new(env!("CARGO_BIN_EXE_multicad"))
+        let output = Command::new(env!("CARGO_BIN_EXE_toskcad"))
             .current_dir(dir.path())
             .args(args)
             .args(["--project", "desk.tcd"])
@@ -1770,7 +1770,7 @@ fn app_bridge_relays_stdio_to_a_listening_window_and_fails_clearly_without_one()
     use std::sync::Arc;
     let directory = tempfile::tempdir().unwrap();
     let socket = directory.path().join("private").join("app.sock");
-    let missing = Command::new(env!("CARGO_BIN_EXE_multicad"))
+    let missing = Command::new(env!("CARGO_BIN_EXE_toskcad"))
         .args(["--mcp", "--app", "--socket"])
         .arg(&socket)
         .stdin(Stdio::null())

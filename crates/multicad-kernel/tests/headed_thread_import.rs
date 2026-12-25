@@ -94,7 +94,7 @@ fn independent_hex_screw_import_retains_physical_boundary_identity_and_native_ge
             )
             .unwrap();
             let reread =
-                Solid::import_rust_step(&text.replace("MultiCAD", "renamed"), owner, policy)
+                Solid::import_rust_step(&text.replace("ToskCAD", "renamed"), owner, policy)
                     .unwrap();
             let after = reread.topology_snapshot(owner, 1).unwrap();
             assert!(matches!(
@@ -241,7 +241,7 @@ fn independent_socket_head_import_keeps_recess_geometry_references_mesh_and_nati
                 .unwrap();
             let intent = GeometryIntent::capture(&before, face.key).unwrap();
             let same =
-                Solid::import_rust_step(&text.replace("MultiCAD", "other header"), owner, policy)
+                Solid::import_rust_step(&text.replace("ToskCAD", "other header"), owner, policy)
                     .unwrap();
             assert!(matches!(
                 resolve(&intent, &same.topology_snapshot(owner, 1).unwrap(), 1),
@@ -361,7 +361,7 @@ fn independent_partial_socket_import_keeps_retained_thread_frame_tangency_and_me
                     .unwrap();
                 let intent = GeometryIntent::capture(&before, face.key).unwrap();
                 let reread = Solid::import_rust_step(
-                    &text.replace("MultiCAD", "independent source"),
+                    &text.replace("ToskCAD", "independent source"),
                     owner,
                     policy,
                 )

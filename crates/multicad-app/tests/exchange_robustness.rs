@@ -499,7 +499,7 @@ fn damaged_projects_refuse_to_open_and_leave_the_valid_project_intact() {
     let run = |project: &Path, request: Value, save: bool| {
         let request_path = directory.path().join("request.json");
         std::fs::write(&request_path, request.to_string()).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_multicad"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_toskcad"));
         command
             .arg("--command")
             .arg(&request_path)
@@ -513,7 +513,7 @@ fn damaged_projects_refuse_to_open_and_leave_the_valid_project_intact() {
     };
     // `--command` has no export folder; seed the project through MCP instead.
     let host_project = {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_multicad"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_toskcad"))
             .args(["--mcp", "--rust-model", "--project"])
             .arg(&project)
             .arg("--export-dir")

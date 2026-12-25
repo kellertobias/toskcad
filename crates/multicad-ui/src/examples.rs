@@ -76,7 +76,7 @@ pub fn candidates(executable: &Path) -> Vec<PathBuf> {
         return vec![];
     };
     let mut found = vec![
-        // macOS: MultiCAD.app/Contents/MacOS/multicad → Contents/Resources.
+        // macOS: ToskCAD.app/Contents/MacOS/toskcad → Contents/Resources.
         directory.join("../Resources/examples"),
         // Windows and Linux archives: resources/ beside the executable.
         directory.join("resources/examples"),
@@ -737,11 +737,11 @@ mod tests {
     #[test]
     fn located_folders_follow_each_package_layout() {
         let dir = TempDir::new("examples-locate");
-        let mac = dir.path().join("MultiCAD.app/Contents");
+        let mac = dir.path().join("ToskCAD.app/Contents");
         fs::create_dir_all(mac.join("MacOS")).unwrap();
         fs::create_dir_all(mac.join("Resources/examples")).unwrap();
         fs::write(mac.join("Resources/examples").join(MANIFEST), b"{}").unwrap();
-        let (found, _) = locate(&mac.join("MacOS/multicad"));
+        let (found, _) = locate(&mac.join("MacOS/toskcad"));
         assert_eq!(
             found.unwrap(),
             mac.join("Resources/examples").canonicalize().unwrap()
@@ -749,7 +749,7 @@ mod tests {
         let archive = dir.path().join("archive");
         fs::create_dir_all(archive.join("resources/examples")).unwrap();
         fs::write(archive.join("resources/examples").join(MANIFEST), b"{}").unwrap();
-        let (found, _) = locate(&archive.join("multicad.exe"));
+        let (found, _) = locate(&archive.join("toskcad.exe"));
         assert_eq!(
             found.unwrap(),
             archive.join("resources/examples").canonicalize().unwrap()
@@ -758,7 +758,7 @@ mod tests {
         // example binaries and must never be mistaken for the bundle.
         let target = dir.path().join("target/debug");
         fs::create_dir_all(target.join("examples")).unwrap();
-        let (found, searched) = locate(&target.join("multicad"));
+        let (found, searched) = locate(&target.join("toskcad"));
         assert!(!searched.contains(&target.join("examples")));
         // Debug test builds fall back to the repository folder.
         assert_eq!(

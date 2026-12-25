@@ -191,7 +191,7 @@ impl Worker {
         let (jobs, requests) = mpsc::sync_channel::<Job>(1);
         let (finished, replies) = mpsc::sync_channel(1);
         std::thread::Builder::new()
-            .name("multicad-exact-sketch-edit".into())
+            .name("toskcad-exact-sketch-edit".into())
             .spawn(move || {
                 while let Ok(job) = requests.recv() {
                     let cancelled = || desired.load(Ordering::Acquire) != job.stamp.generation;

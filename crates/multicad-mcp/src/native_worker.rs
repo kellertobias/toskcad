@@ -30,7 +30,7 @@ impl NativeWorker {
         let pair_proofs = host.pair_cycle_proofs().unwrap_or_default();
         let (sender, receiver) = mpsc::sync_channel::<Job>(MAX_QUEUED);
         let started = std::thread::Builder::new()
-            .name("multicad-mcp-native".into())
+            .name("toskcad-mcp-native".into())
             .spawn(move || {
                 multicad_model::with_pair_cycle_proofs(pair_proofs, || {
                     multicad_model::with_evaluation_cache(|| {

@@ -340,9 +340,7 @@ fn external_replacement_during_serialization_is_preserved_and_cannot_be_acknowle
 fn retained_lock_alias_release(inject_error: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("retained-lock.multicad");
-    let lock_path = dir
-        .path()
-        .join(".retained-lock.multicad.multicad-save.lock");
+    let lock_path = dir.path().join(".retained-lock.multicad.toskcad-save.lock");
     let mut store = ProjectStore::new(dir.path().join("recovery"));
     let mut file = ProjectFile::new(Document::new("Original source").unwrap()).unwrap();
     let saved = store.save_project(&path, &file, SaveMode::Create).unwrap();
@@ -426,10 +424,7 @@ fn serialization_failure_preserves_source_and_releases_before_another_save() {
     let next = OpenOptions::new()
         .read(true)
         .write(true)
-        .open(
-            dir.path()
-                .join(".serialization.multicad.multicad-save.lock"),
-        )
+        .open(dir.path().join(".serialization.multicad.toskcad-save.lock"))
         .unwrap();
     next.try_lock()
         .expect("Serialization errors must release the acquired save lock");
@@ -579,4 +574,29 @@ fn tcd_is_the_native_extension_and_legacy_multicad_projects_reopen_unrenamed() {
         );
         assert!(!dir.path().join(rejected).exists());
     }
+}
+
+#[test]
+fn new_project_lock_and_preexisting_legacy_lock_both_exclude_other_writers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.tcd");
+    let file = project();
+    let mut store = ProjectStore::new(dir.path().join("recovery"));
+    let saved = store.save_project(&path, &file, SaveMode::Create).unwrap();
+    let current = dir.path().join(".shared.tcd.toskcad-save.lock");
+    let legacy = dir.path().join(".shared.tcd.multicad-save.lock");
+    assert!(current.is_file());
+    assert!(!legacy.exists());
+    for name in [&current, &legacy] {
+        let guard = acquire_lock(name).unwrap();
+        assert!(
+            store
+                .save_project(&path, &file, SaveMode::Replace(saved.stamp))
+                .is_err()
+        );
+        drop(guard);
+    }
+    store
+        .save_project(&path, &file, SaveMode::Replace(saved.stamp))
+        .unwrap();
 }

@@ -570,15 +570,15 @@ fn reference_paths_are_portable_and_never_absolute() {
         Some("../../x/y.tcd")
     );
     let dirs = installed_example_dirs(Path::new(
-        "/Applications/MultiCAD.app/Contents/MacOS/multicad",
+        "/Applications/ToskCAD.app/Contents/MacOS/toskcad",
     ));
     assert_eq!(
         dirs[0],
-        Path::new("/Applications/MultiCAD.app/Contents/MacOS/../Resources/examples")
+        Path::new("/Applications/ToskCAD.app/Contents/MacOS/../Resources/examples")
     );
     assert_eq!(
         dirs[1],
-        Path::new("/Applications/MultiCAD.app/Contents/MacOS/resources/examples")
+        Path::new("/Applications/ToskCAD.app/Contents/MacOS/resources/examples")
     );
     // Unsaved projects record the file name only.
     assert_eq!(

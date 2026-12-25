@@ -381,7 +381,7 @@ fn anchored_multiline_cantarell_text_extrudes_and_rebuilds_after_anchor_edits() 
 
     let added = run(
         "sketch_add_text",
-        json!({ "expected_revision": 1, "sketch": sketch, "text": "MultiCAD\nlabel",
+        json!({ "expected_revision": 1, "sketch": sketch, "text": "ToskCAD\nlabel",
             "height_mm": 6, "position_mm": [10, 5], "anchor": "center",
             "alignment": "center" }),
     )
@@ -429,7 +429,7 @@ fn anchored_multiline_cantarell_text_extrudes_and_rebuilds_after_anchor_edits() 
     run(
         "sketch_edit_text",
         json!({ "expected_revision": 3, "sketch": sketch, "text_id": text_id,
-            "style": { "text": "MultiCAD\nlabel", "height_mm": 6, "position_mm": [10, 5],
+            "style": { "text": "ToskCAD\nlabel", "height_mm": 6, "position_mm": [10, 5],
                        "anchor": "top_left", "alignment": "right" } }),
     )
     .unwrap();

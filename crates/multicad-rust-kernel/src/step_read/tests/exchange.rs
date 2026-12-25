@@ -72,8 +72,8 @@ fn before_end(step: &str, record: &str) -> String {
 #[test]
 fn readback_measures_actual_geometry() {
     let source = box_step()
-        .replace("MultiCAD analytic solid", "misleading text")
-        .replace("MultiCAD", "another implementation");
+        .replace("ToskCAD analytic solid", "misleading text")
+        .replace("ToskCAD", "another implementation");
     let read = read_planar_solid(&source, TOLERANCE).unwrap();
     assert_eq!(read.bounds_mm, [[10., 20., 30.], [22., 28., 34.]]);
     assert_eq!(read.volume_mm3, 384.);

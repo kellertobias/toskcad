@@ -167,7 +167,7 @@ fn rust_smoke(directory: &Path) -> Result<(), Error> {
     verify(&imported)?;
     std::fs::write(
         directory.join("native-smoke.txt"),
-        "MultiCAD Rust; valid solid; Boolean cut; tessellation; STEP round-trip: passed\n",
+        "ToskCAD Rust; valid solid; Boolean cut; tessellation; STEP round-trip: passed\n",
     )?;
     Ok(())
 }

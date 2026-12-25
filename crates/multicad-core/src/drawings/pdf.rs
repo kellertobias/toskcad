@@ -242,7 +242,7 @@ fn write_pdf(pages: &[PageRender], title: &str, steps: f64) -> Vec<u8> {
     objects.push(
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>".to_vec(),
     );
-    let mut info = b"<< /Producer (MultiCAD) /Title ".to_vec();
+    let mut info = b"<< /Producer (ToskCAD) /Title ".to_vec();
     info.extend(literal(title));
     info.extend(b" >>");
     objects.push(info);

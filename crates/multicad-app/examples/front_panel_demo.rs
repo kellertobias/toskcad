@@ -1035,7 +1035,7 @@ pub const SIDE: ReferenceFrame = ReferenceFrame {
 fn info(title: &str) -> DrawingInfo {
     DrawingInfo {
         title: title.into(),
-        author: "MultiCAD".into(),
+        author: "ToskCAD".into(),
         project: PROJECT_NAME.into(),
         revision: "A".into(),
         checker: "Pending human review".into(),

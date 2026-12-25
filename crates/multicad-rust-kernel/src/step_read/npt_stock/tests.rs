@@ -197,7 +197,7 @@ fn rejected(text: &str) -> Error {
 fn actual_header_labels_are_irrelevant_and_equivalent_decimal_formats_remain_equal() {
     let text = fixture(false);
     let renamed = text
-        .replace("MultiCAD", "Different CAD 8172")
+        .replace("ToskCAD", "Different CAD 8172")
         .replace("2D SPACE", "Other parameter space");
     let point = text
         .lines()

@@ -97,7 +97,7 @@ impl FilePicker for NativePicker {
         };
         let (tx, rx) = mpsc::sync_channel(1);
         std::thread::Builder::new()
-            .name("multicad-file-picker".into())
+            .name("toskcad-file-picker".into())
             .spawn(move || {
                 let picked = pollster::block_on(future).map(|file| {
                     let mut path = file.path().to_path_buf();

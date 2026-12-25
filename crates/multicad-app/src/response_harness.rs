@@ -8,7 +8,7 @@
 //!
 //! ```sh
 //! HOME=$ISOLATED MULTICAD_RESPONSE_TRACE=$TRACE CAD347_PROJECT=examples/toolcase.tcd \
-//!   cargo test -p multicad-app --release --bin multicad response_harness -- --ignored --nocapture
+//!   cargo test -p multicad-app --release --bin toskcad response_harness -- --ignored --nocapture
 //! ```
 //! Optional: `CAD347_PARAMETER=name` and `CAD347_VALUES=a,b,...` edit one
 //! parameter per value; `CAD347_TOOLS=thread,gear` preview, cancel and preview

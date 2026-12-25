@@ -287,7 +287,7 @@ impl Schedule {
     /// notes. Cells starting with formula characters are quoted.
     pub fn csv(&self) -> String {
         let mut out = format!(
-            "# MultiCAD {} schedule\n# revision {}\n# source {}\n",
+            "# ToskCAD {} schedule\n# revision {}\n# source {}\n",
             self.kind, self.revision, self.source
         );
         for n in &self.notes {
@@ -796,7 +796,7 @@ mod tests {
             ],
         };
         let (comments, records) = read_csv(&schedule.csv()).unwrap();
-        assert_eq!(comments[0], "MultiCAD bom schedule");
+        assert_eq!(comments[0], "ToskCAD bom schedule");
         assert_eq!(comments[1], "revision 7");
         assert_eq!(comments[3], "Note, with comma");
         assert_eq!(records[0], schedule.columns);

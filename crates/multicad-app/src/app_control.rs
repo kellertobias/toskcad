@@ -97,7 +97,7 @@ impl Host for WindowHost {
                 connection: self.connection,
                 job,
             })
-            .map_err(|_| "The MultiCAD window closed")?;
+            .map_err(|_| "The ToskCAD window closed")?;
         self.wake.request_repaint();
         Ok(())
     }
@@ -225,7 +225,7 @@ impl WindowControl {
     }
     #[cfg(not(unix))]
     fn start(&mut self) -> Result<(), String> {
-        Err("Window control is available on macOS and Linux. On this platform, use multicad --mcp for a headless document.".into())
+        Err("Window control is available on macOS and Linux. On this platform, use toskcad --mcp for a headless document.".into())
     }
     fn enabled(&self) -> bool {
         #[cfg(unix)]

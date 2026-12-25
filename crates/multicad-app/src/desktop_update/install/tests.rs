@@ -28,7 +28,14 @@ fn linux_runtime(layout: Layout) -> (tempfile::TempDir, Installation) {
         serde_json::to_vec(&identity("1.0.0", layout.target())).unwrap(),
     )
     .unwrap();
-    (scratch, Installation { layout, root })
+    (
+        scratch,
+        Installation {
+            layout,
+            root,
+            brand: Brand::Legacy,
+        },
+    )
 }
 
 fn identity(version: &str, target: &str) -> serde_json::Value {
@@ -45,13 +52,40 @@ fn identity(version: &str, target: &str) -> serde_json::Value {
 #[test]
 fn staged_candidate_preserves_current_release_until_replacement() {
     for layout in [Layout::LinuxArchive, Layout::LinuxArm64Archive] {
-        check_staged_candidate(layout);
+        for brand in [Brand::Legacy, Brand::ToskCad] {
+            check_staged_candidate(layout, brand);
+        }
     }
 }
 
-fn check_staged_candidate(layout: Layout) {
-    let (scratch, installation) = linux_runtime(layout);
-    validate_installation(layout, &installation.root, "1.0.0", Some(COMMIT)).unwrap();
+fn check_staged_candidate(layout: Layout, brand: Brand) {
+    let (scratch, current) = linux_runtime(layout);
+    let executable = layout.executable(&current.root, brand);
+    if brand == Brand::ToskCad {
+        fs::rename(current.executable(), &executable).unwrap();
+        fs::write(current.executable(), "unrelated file").unwrap();
+        assert!(archive::check_owned_tree(&current.root, layout, brand).is_err());
+        fs::write(current.executable(), LINUX_LAUNCHER).unwrap();
+    }
+    fs::write(
+        current.root.join(format!("{}.desktop", brand.stem())),
+        "launcher",
+    )
+    .unwrap();
+    let build = BuildInfo {
+        version: "1.0.0",
+        target_os: "linux",
+        target_arch: if layout == Layout::LinuxArchive {
+            "x86_64"
+        } else {
+            "aarch64"
+        },
+        commit: Some(COMMIT),
+        ..BuildInfo::current()
+    };
+    let installation = Installation::detect_build(&executable, build).unwrap();
+    assert_eq!(installation.brand, brand);
+    assert_eq!(installation.layout, layout);
     let other_linux_layout = if layout == Layout::LinuxArchive {
         Layout::LinuxArm64Archive
     } else {
@@ -60,6 +94,7 @@ fn check_staged_candidate(layout: Layout) {
     assert!(
         validate_installation(
             other_linux_layout,
+            brand,
             &installation.root,
             "1.0.0",
             Some(COMMIT)
@@ -72,12 +107,12 @@ fn check_staged_candidate(layout: Layout) {
     let marker = serde_json::to_vec(&identity("2.0.0", layout.target())).unwrap();
     for (name, value) in [
         ("BUILD-IDENTITY.json", marker.as_slice()),
-        ("multicad", b"new executable"),
+        ("toskcad", b"new executable"),
         ("resources/library/library.json", b"{}"),
         ("resources/examples/examples.json", b"{}"),
     ] {
         zip.start_file(
-            format!("multicad-2.0.0-{}/{name}", layout.target()),
+            format!("toskcad-2.0.0-{}/{name}", layout.target()),
             SimpleFileOptions::default().unix_permissions(0o755),
         )
         .unwrap();
@@ -106,13 +141,14 @@ fn check_staged_candidate(layout: Layout) {
         .is_err()
     );
     let update = prepare(&installation, &release, "2.0.0", &checksum, Some(COMMIT)).unwrap();
+    assert_eq!(update.plan.original_brand, brand);
     let candidate = update.stage.path().join(INCOMING);
     assert_eq!(
         fs::read(installation.executable()).unwrap(),
         b"old executable"
     );
     assert_eq!(
-        fs::read(candidate.join("multicad")).unwrap(),
+        fs::read(candidate.join("toskcad")).unwrap(),
         b"new executable"
     );
     let backup = update.stage.path().join(BACKUP);
@@ -120,10 +156,15 @@ fn check_staged_candidate(layout: Layout) {
         &installation.root,
         &candidate,
         &backup,
-        |_| Ok(()),
+        |old| {
+            check_hash(
+                &layout.executable(old, update.plan.original_brand),
+                &update.plan.original_sha256,
+            )
+        },
         || {
             assert_eq!(
-                fs::read(installation.executable()).unwrap(),
+                fs::read(layout.executable(&installation.root, Brand::ToskCad)).unwrap(),
                 b"new executable"
             );
             Ok(())
@@ -131,7 +172,7 @@ fn check_staged_candidate(layout: Layout) {
     )
     .unwrap();
     assert_eq!(
-        fs::read(backup.join("multicad")).unwrap(),
+        fs::read(backup.join(brand.stem())).unwrap(),
         b"old executable"
     );
 }
@@ -217,26 +258,27 @@ fn another_update_holds_the_same_installation_lock_until_exit() {
 
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "requires a previously downloaded v0.16.0 macOS ARM64 release ZIP"]
+#[ignore = "requires a downloaded ToskCAD macOS ARM64 release ZIP and verified release metadata"]
 fn authentic_macos_release_stages_its_signed_bundle_beside_an_isolated_installation() {
-    let archive = PathBuf::from(
-        std::env::var_os("MULTICAD_TEST_MAC_UPDATE_ZIP").expect("path to v0.16.0 ZIP"),
-    );
-    let checksum = "f42bc65b2779dbb896df520a6371f819ae0502af242ba0d84cf2de6721470ef9";
+    let archive = PathBuf::from(std::env::var_os("TOSKCAD_TEST_MAC_UPDATE_ZIP").unwrap());
+    let checksum = std::env::var("TOSKCAD_TEST_MAC_UPDATE_SHA256").unwrap();
+    let version = std::env::var("TOSKCAD_TEST_MAC_UPDATE_VERSION").unwrap();
+    let commit = std::env::var("TOSKCAD_TEST_MAC_UPDATE_COMMIT").unwrap();
     let scratch = tempfile::tempdir().unwrap();
     let old = scratch.path().join("Existing MultiCAD.app");
-    let old_file = Layout::MacBundle.executable(&old);
+    let old_file = Layout::MacBundle.executable(&old, Brand::Legacy);
     fs::create_dir_all(old_file.parent().unwrap()).unwrap();
     fs::write(&old_file, "test original, never executed").unwrap();
     let installation = Installation {
         layout: Layout::MacBundle,
+        brand: Brand::Legacy,
         root: old.clone(),
     };
-    let update = prepare(&installation, &archive, "0.16.0", checksum, Some(COMMIT)).unwrap();
+    let update = prepare(&installation, &archive, &version, &checksum, Some(&commit)).unwrap();
     let incoming = update.stage.path().join(INCOMING);
     assert_eq!(update.stage.path().parent(), old.parent());
     verify_macos_bundle(&incoming).unwrap();
-    let executable = Layout::MacBundle.executable(&incoming);
+    let executable = Layout::MacBundle.executable(&incoming, Brand::ToskCad);
     assert_ne!(sha256(&executable).unwrap(), sha256(&old_file).unwrap());
     assert_eq!(
         fs::read(&old_file).unwrap(),
@@ -252,4 +294,80 @@ fn authentic_macos_release_stages_its_signed_bundle_beside_an_isolated_installat
             .join("Contents/Resources/examples/examples.json")
             .is_file()
     );
+}
+
+#[test]
+fn package_manager_locations_are_excluded_from_directory_replacement() {
+    for directory in ["/usr/lib/toskcad", "/opt/toskcad/bin"] {
+        assert!(system_package(Path::new(directory)));
+    }
+    for directory in ["/usr/lib/toskcad-custom", "/home/alex/toskcad"] {
+        assert!(!system_package(Path::new(directory)));
+    }
+}
+
+#[test]
+fn mac_installation_requires_matching_executable_and_bundle_identity() {
+    let scratch = tempfile::tempdir().unwrap();
+    let bundle = scratch.path().join("Custom name.app");
+    let contents = bundle.join("Contents");
+    fs::create_dir_all(contents.join("MacOS")).unwrap();
+    for folder in ["examples", "library"] {
+        let directory = contents.join("Resources").join(folder);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join(format!("{folder}.json")), "{}").unwrap();
+    }
+    let build = BuildInfo {
+        version: "2.0.0",
+        target_os: "macos",
+        target_arch: "aarch64",
+        commit: Some(COMMIT),
+        ..BuildInfo::current()
+    };
+    for brand in [Brand::Legacy, Brand::ToskCad] {
+        let stem = brand.stem();
+        let executable = Layout::MacBundle.executable(&bundle, brand);
+        fs::write(&executable, "runtime").unwrap();
+        fs::write(
+            contents.join("Info.plist"),
+            format!(
+                "<key>CFBundleIdentifier</key><string>de.tokenet.{stem}</string>\
+             <key>CFBundleExecutable</key><string>{stem}</string>\
+             <key>CFBundleShortVersionString</key><string>2.0.0</string>"
+            ),
+        )
+        .unwrap();
+        let detected = Installation::detect_build(&executable, build).unwrap();
+        assert_eq!(detected.brand, brand);
+        assert_eq!(detected.layout, Layout::MacBundle);
+    }
+    // A compatibility launcher is not the bundle's primary executable.
+    let alias = Layout::MacBundle.executable(&bundle, Brand::Legacy);
+    assert!(Installation::detect_build(&alias, build).is_none());
+}
+
+#[test]
+fn windows_archive_and_its_compatibility_copy_are_one_installation() {
+    let (_scratch, current) = linux_runtime(Layout::WindowsArchive);
+    let canonical = current.layout.executable(&current.root, Brand::ToskCad);
+    let alias = current.executable();
+    fs::rename(current.root.join("multicad"), &alias).unwrap();
+    let build = BuildInfo {
+        version: "1.0.0",
+        commit: Some(COMMIT),
+        target_os: "windows",
+        target_arch: "x86_64",
+        ..BuildInfo::current()
+    };
+    let legacy = Installation::detect_build(&alias, build).unwrap();
+    legacy.check_can_replace().unwrap();
+    fs::copy(&alias, &canonical).unwrap();
+    for executable in [&canonical, &alias] {
+        let installation = Installation::detect_build(executable, build).unwrap();
+        assert_eq!(installation.format(), PackageFormat::Archive);
+        assert_eq!(installation.root, legacy.root);
+        installation.check_can_replace().unwrap();
+    }
+    fs::write(&alias, "foreign executable").unwrap();
+    assert!(legacy.check_can_replace().is_err());
 }

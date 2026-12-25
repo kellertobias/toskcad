@@ -14,7 +14,7 @@ use std::{
 };
 
 const MAX_BYTES: usize = 128 * 1024;
-const APPLICATION: &str = "multicad.recent-projects";
+const APPLICATION: &str = "toskcad.recent-projects";
 
 pub struct RecentFileStore {
     path: PathBuf,
@@ -67,7 +67,11 @@ fn decode(bytes: &[u8]) -> Result<Vec<RecentProject>, String> {
     let value: Value = serde_json::from_slice(bytes).map_err(invalid)?;
     fields(&value, &["application", "version", "projects"])?;
     let version = value["version"].as_u64();
-    if value["application"].as_str() != Some(APPLICATION) || !matches!(version, Some(1..=3)) {
+    if !matches!(
+        value["application"].as_str(),
+        Some(APPLICATION | "multicad.recent-projects")
+    ) || !matches!(version, Some(1..=3))
+    {
         return Err(invalid("foreign application or unsupported version"));
     }
     let projects = value["projects"]

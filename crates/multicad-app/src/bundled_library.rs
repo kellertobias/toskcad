@@ -484,10 +484,10 @@ mod tests {
     fn catalog_follows_macos_and_portable_layouts_before_development_fallback() {
         for (executable, relative) in [
             (
-                "MultiCAD.app/Contents/MacOS/multicad",
-                "MultiCAD.app/Contents/Resources/library",
+                "ToskCAD.app/Contents/MacOS/toskcad",
+                "ToskCAD.app/Contents/Resources/library",
             ),
-            ("multicad.exe", "resources/library"),
+            ("toskcad.exe", "resources/library"),
         ] {
             let dir = tempfile::tempdir().unwrap();
             std::fs::create_dir_all(dir.path().join(executable).parent().unwrap()).unwrap();

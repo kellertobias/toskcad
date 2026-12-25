@@ -230,7 +230,7 @@ fn main() -> ReviewResult<()> {
     )?;
     let source_hash = ContentHash::document(&source.project.document)?;
     let bundle = &arguments[1];
-    let manifest_bytes = fs::read(bundle.join("multicad-export.json"))?;
+    let manifest_bytes = fs::read(bundle.join("toskcad-export.json"))?;
     let manifest: Value = serde_json::from_slice(&manifest_bytes)?;
     require(manifest["schema"] == 1, "Unsupported receipt schema")?;
     let saved_hash: ContentHash = serde_json::from_value(manifest["source_hash"].clone())?;

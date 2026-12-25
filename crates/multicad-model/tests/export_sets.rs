@@ -156,6 +156,12 @@ fn real_step_bundle_rebuilds_exact_geometry_and_reuses_identical_reopened_source
     let preview = Exporter::default()
         .preview(&reopened.project.document, 0, f.set, &actor(), None)
         .unwrap();
+    let bundle = std::path::Path::new(&receipt.directory);
+    std::fs::rename(
+        bundle.join("toskcad-export.json"),
+        bundle.join("multicad-export.json"),
+    )
+    .unwrap();
     let reused = Exporter::default()
         .run(
             &reopened.project.document,
@@ -480,7 +486,7 @@ fn rust_worker_requires_its_own_current_preview_and_attributes_each_run() {
         assert_eq!(run.actor, run_actor);
         assert_eq!(run.reused, reused);
         let manifest =
-            std::fs::read(Path::new(&run.directory).join("multicad-export.json")).unwrap();
+            std::fs::read(Path::new(&run.directory).join("toskcad-export.json")).unwrap();
         let manifest: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
         // The bundle manifest remains attributed to its original publication.
         assert_eq!(manifest["actor"], serde_json::to_value(actor()).unwrap());
@@ -826,7 +832,7 @@ fn duplicate_part_names_get_short_suffixes_on_disk_with_identities_in_the_manife
     assert_eq!(volumes, [6000, 12000], "each name holds its own Part");
     // The manifest binds each file name to its Part identity.
     let manifest: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(Path::new(&receipt.directory).join("multicad-export.json")).unwrap(),
+        &std::fs::read(Path::new(&receipt.directory).join("toskcad-export.json")).unwrap(),
     )
     .unwrap();
     let text = manifest.to_string();

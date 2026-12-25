@@ -1,6 +1,6 @@
 [package]
 name = "multicad-mcp"
-description = "Local Model Context Protocol server over the shared MultiCAD command API"
+description = "Local Model Context Protocol server over the shared ToskCAD command API"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

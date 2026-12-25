@@ -187,7 +187,7 @@ impl LibraryWorker {
         let (tx, jobs) = mpsc::channel();
         let (results, rx) = mpsc::channel();
         std::thread::Builder::new()
-            .name("multicad-library".into())
+            .name("toskcad-library".into())
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
                     let event = match job {
@@ -352,7 +352,7 @@ impl ThumbnailWorker {
         let (tx, jobs) = mpsc::sync_channel::<(ContentHash, PreviewImage)>(6);
         let (results, rx) = mpsc::channel();
         std::thread::Builder::new()
-            .name("multicad-library-thumbnails".into())
+            .name("toskcad-library-thumbnails".into())
             .spawn(move || {
                 while let Ok((key, image)) = jobs.recv() {
                     if results

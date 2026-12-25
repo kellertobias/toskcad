@@ -238,7 +238,7 @@ impl Worker {
         let shared = Arc::new(Shared::default());
         let thread = shared.clone();
         std::thread::Builder::new()
-            .name("multicad-sketch-references".into())
+            .name("toskcad-sketch-references".into())
             .spawn(move || {
                 let _exit = Exit(thread.clone());
                 let mut process = factory();

@@ -117,7 +117,7 @@ impl ImportController {
     pub fn begin(&mut self, path: PathBuf, target: Option<EntityId>) {
         let (tx, rx) = mpsc::sync_channel(1);
         let spawned = std::thread::Builder::new()
-            .name("multicad-artwork-read".into())
+            .name("toskcad-artwork-read".into())
             .spawn(move || {
                 let _ = tx.send(read_bounded(&path));
             });

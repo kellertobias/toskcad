@@ -145,7 +145,7 @@ impl MeasurementWorker {
         let thread = shared.clone();
         let pair_proofs = crate::current_pair_cycle_proofs();
         std::thread::Builder::new()
-            .name("multicad-measurements".into())
+            .name("toskcad-measurements".into())
             .spawn(move || {
                 let _proof_owner = crate::pair_cycle_proofs::ProofOwner::enter(pair_proofs);
                 let _exit = Exit(thread.clone()); // Native processor/cache drops before Exit on unwind.

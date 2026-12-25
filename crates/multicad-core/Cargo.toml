@@ -1,6 +1,6 @@
 [package]
 name = "multicad-core"
-description = "Canonical MultiCAD document and dependency graph, independent of UI/kernel"
+description = "Canonical ToskCAD document and dependency graph, independent of UI/kernel"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

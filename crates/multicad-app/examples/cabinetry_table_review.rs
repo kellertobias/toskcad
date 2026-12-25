@@ -310,7 +310,7 @@ fn a3(number: &str, title: &str) -> Page {
     };
     page.info = DrawingInfo {
         title: title.into(),
-        author: "MultiCAD".into(),
+        author: "ToskCAD".into(),
         project: "Workshop table".into(),
         revision: "A".into(),
         checker: "Pending human review".into(),

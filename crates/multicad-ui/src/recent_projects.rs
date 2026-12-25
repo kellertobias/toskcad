@@ -117,7 +117,7 @@ impl RecentWorker {
         let (tx, jobs) = mpsc::sync_channel(16);
         let (results, rx) = mpsc::channel();
         std::thread::Builder::new()
-            .name("multicad-recents".into())
+            .name("toskcad-recents".into())
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
                     let record = matches!(job, Job::Record(_));

@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(bundles.len(), backends.len());
         let mut rust_outputs = 0;
         for bundle in bundles {
-            let manifest = std::fs::read(bundle.join("multicad-export.json")).unwrap();
+            let manifest = std::fs::read(bundle.join("toskcad-export.json")).unwrap();
             let manifest: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
             let provider = manifest["provider"].as_str().unwrap();
             let step = std::fs::read_dir(&bundle)
@@ -179,7 +179,7 @@ mod tests {
                 rust_outputs += 1;
                 assert!(!provider.contains("occt:"));
                 assert!(text.contains("MANIFOLD_SOLID_BREP"));
-                assert!(text.contains("MultiCAD analytic solid"));
+                assert!(text.contains("ToskCAD analytic solid"));
                 assert!(!text.contains("Open CASCADE STEP processor"));
                 let readback =
                     multicad_kernel::rust_kernel::step_read::read_analytic_solid(&text, 1e-7)

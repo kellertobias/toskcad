@@ -1117,7 +1117,7 @@ pub fn build() -> Result<Scenario, Error> {
     page.settings.paper = PaperSize::A3;
     page.info = DrawingInfo {
         title: "Tool case side panels".into(),
-        author: "MultiCAD".into(),
+        author: "ToskCAD".into(),
         project: "Rolling tool case".into(),
         revision: "A".into(),
         checker: "Pending human review".into(),

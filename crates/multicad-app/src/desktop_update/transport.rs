@@ -45,7 +45,7 @@ impl Package {
         } else {
             "zip"
         };
-        format!("multicad-{version}-{}.{extension}", self.target())
+        format!("toskcad-{version}-{}.{extension}", self.target())
     }
 }
 

@@ -366,7 +366,7 @@ impl GeometryWorker {
         let state = Arc::new(Mutex::new(Publication::default()));
         let publication = Arc::clone(&state);
         let thread = std::thread::Builder::new()
-            .name("MultiCAD geometry".into())
+            .name("ToskCAD geometry".into())
             .spawn(move || run(id, receiver, publication))
             .map_err(|e| error(GeometryErrorKind::Native, e.to_string()))?;
         Ok(Self {

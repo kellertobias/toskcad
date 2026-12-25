@@ -66,10 +66,7 @@ impl SessionOwner for ProjectOwner<'_> {
         })
     }
     fn save(&mut self) -> Result<std::path::PathBuf, String> {
-        Err(
-            "Save from the MultiCAD window; application control does not write project files"
-                .into(),
-        )
+        Err("Save from the ToskCAD window; application control does not write project files".into())
     }
     fn review_policy(&self, actor: &Actor) -> ReviewPolicy {
         if self.trusted.contains(&actor.id) {
@@ -312,7 +309,7 @@ impl Application {
         let mut enabled = status.enabled;
         if ui
             .checkbox(&mut enabled, crate::localization::text("Allow local MCP connections"))
-            .on_hover_text(crate::localization::text("Same-user local clients connect with `multicad --mcp --app`. No network port is opened."))
+            .on_hover_text(crate::localization::text("Same-user local clients connect with `toskcad --mcp --app`. No network port is opened."))
             .changed()
             && let Some(control) = self.external_control.as_mut()
             && let Err(error) = control.set_enabled(enabled)
@@ -653,7 +650,7 @@ mod tests {
             owner
                 .save()
                 .unwrap_err()
-                .contains("Save from the MultiCAD window")
+                .contains("Save from the ToskCAD window")
         );
     }
 

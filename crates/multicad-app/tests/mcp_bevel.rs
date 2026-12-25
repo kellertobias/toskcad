@@ -1,4 +1,4 @@
-//! Rust-only `multicad --mcp` evidence for spherical bevel gear pairs.
+//! Rust-only `toskcad --mcp` evidence for spherical bevel gear pairs.
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -14,14 +14,14 @@ struct Client {
 
 impl Client {
     fn start(arguments: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_multicad"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_toskcad"))
             .arg("--mcp")
             .args(arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
-            .expect("start multicad --mcp");
+            .expect("start toskcad --mcp");
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let mut client = Self {
@@ -38,7 +38,7 @@ impl Client {
                 "clientInfo": { "name": "bevel-protocol-test", "version": "1.0" }
             }),
         );
-        assert_eq!(init["result"]["serverInfo"]["name"], "multicad");
+        assert_eq!(init["result"]["serverInfo"]["name"], "toskcad");
         client.send(json!({"jsonrpc":"2.0","method":"notifications/initialized","params":{}}));
         client
     }

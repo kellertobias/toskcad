@@ -20,7 +20,7 @@ fn invoke(
         serde_json::to_vec(&json!({"tool":tool,"arguments":arguments})).unwrap(),
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_multicad"))
+    let output = Command::new(env!("CARGO_BIN_EXE_toskcad"))
         .arg("--command")
         .arg(command)
         .arg("--project")

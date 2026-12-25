@@ -96,7 +96,7 @@ fn reordered_declarations_and_members_preserve_physical_proof_without_header_aut
     let frame = [[4., 5., 6.], [0.8, 0.6, 0.], [-0.36, 0.48, 0.8]];
     let original = write_rounded_thread(&t, frame[0], frame[1], frame[2], 1e-7).unwrap();
     let reordered = reverse_faces(&original).replace(
-        "MultiCAD analytic solid",
+        "ToskCAD analytic solid",
         "Foreign physical geometry without source recipe",
     );
     let entities = reordered

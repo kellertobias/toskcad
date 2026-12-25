@@ -13,7 +13,7 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-const MANIFEST: &str = "multicad-export.json";
+const MANIFEST: &str = "toskcad-export.json";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepVerificationMethod {
@@ -1647,7 +1647,13 @@ fn reuse(
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err(io("Existing export destination is not an owned directory"));
     }
-    let manifest_path = directory.join(MANIFEST);
+    // Reuse pre-rename exports only after the same ownership, file and
+    // checksum checks. A bundle with both names is ambiguous and rejected.
+    let manifest_name = match fs::symlink_metadata(directory.join(MANIFEST)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "multicad-export.json",
+        _ => MANIFEST,
+    };
+    let manifest_path = directory.join(manifest_name);
     let metadata = fs::symlink_metadata(&manifest_path).map_err(|_| {
         io("Existing export destination has no ownership manifest; choose another destination")
     })?;
@@ -1673,7 +1679,7 @@ fn reuse(
         .artifacts
         .iter()
         .map(|a| a.output.filename.as_str())
-        .chain(std::iter::once(MANIFEST))
+        .chain(std::iter::once(manifest_name))
         .collect();
     let entries: Vec<_> = fs::read_dir(directory)
         .map_err(io)?
@@ -1788,13 +1794,19 @@ pub(super) fn run(
         &ContentHash::of(preview.provider.as_bytes()).to_string()[..8]
     );
     let directory = root.join(&name);
-    let lock_path = root.join(format!(".multicad-{}.lock", preview.key.set));
+    let lock_path = root.join(format!(".toskcad-{}.lock", preview.key.set));
     let _lock = BundleLock::acquire(&lock_path)?;
+    let legacy = root.join(format!(".multicad-{}.lock", preview.key.set));
+    let _legacy_lock = if legacy.try_exists().map_err(io)? {
+        Some(BundleLock::acquire(&legacy)?)
+    } else {
+        None
+    };
     if fs::symlink_metadata(&directory).is_ok() {
         return reuse(exporter, built, &directory, actor, interrupt);
     }
     let staging = tempfile::Builder::new()
-        .prefix(".multicad-export-")
+        .prefix(".toskcad-export-")
         .tempdir_in(root)
         .map_err(io)?;
     let model = built.model.as_ref().ok_or_else(|| {
@@ -1875,9 +1887,10 @@ pub(super) fn run(
 fn verify_csv(written: &[u8], evidence: &ScheduleEvidence) -> Result<(), String> {
     let text = std::str::from_utf8(written).map_err(|_| "Schedule CSV is not UTF-8")?;
     let (comments, records) = crate::schedules::read_csv(text)?;
-    let kind = format!("MultiCAD {} schedule", evidence.spec.kind.token());
+    let kind = format!("ToskCAD {} schedule", evidence.spec.kind.token());
     let revision = format!("revision {}", evidence.revision);
-    if comments.first() != Some(&kind)
+    let legacy = format!("MultiCAD {} schedule", evidence.spec.kind.token());
+    if (comments.first() != Some(&kind) && comments.first() != Some(&legacy))
         || comments.get(1) != Some(&revision)
         || records.len() != evidence.rows + 1
         || records.iter().any(|r| r.len() != evidence.columns)

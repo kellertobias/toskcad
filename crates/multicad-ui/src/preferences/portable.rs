@@ -11,7 +11,7 @@ use std::{
     path::Path,
 };
 pub const MAX_BYTES: usize = 64 * 1024;
-const APPLICATION: &str = "multicad.preferences";
+const APPLICATION: &str = "toskcad.preferences";
 const VERSION: u64 = 1;
 
 pub fn invalid(message: impl std::fmt::Display) -> String {
@@ -51,8 +51,10 @@ pub fn decode(bytes: &[u8]) -> Result<Preferences, String> {
         expected.push("hide_model_start_guide");
     }
     fields(&value, &expected)?;
-    if value["application"].as_str() != Some(APPLICATION)
-        || value["version"].as_u64() != Some(VERSION)
+    if !matches!(
+        value["application"].as_str(),
+        Some(APPLICATION | "multicad.preferences")
+    ) || value["version"].as_u64() != Some(VERSION)
     {
         return Err(invalid("foreign application or unsupported version"));
     }

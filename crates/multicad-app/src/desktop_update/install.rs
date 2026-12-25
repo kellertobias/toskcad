@@ -1,6 +1,6 @@
 //! Stages an update beside its installation and hands replacement to a
 //! private copy of the running executable after the window has closed.
-use super::PackageFormat;
+use super::{INSTALL_ERROR, PackageFormat};
 use multicad_core::{BuildInfo, project_file::ContentHash};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -17,10 +17,30 @@ mod archive;
 const STAGE_PREFIX: &str = ".toskcad-update-";
 const HELPER_PREFIX: &str = "toskcad-updater-";
 const PLAN_FILE: &str = "handoff.json";
+const LINUX_LAUNCHER: &[u8] = br#"#!/bin/sh
+exec "$(dirname "$0")/toskcad" "$@"
+"#;
 const INCOMING: &str = "incoming";
 const BACKUP: &str = "previous";
-const ERROR_ENV: &str = "MULTICAD_UPDATE_ERROR";
-const CLEANUP_ENV: &str = "MULTICAD_UPDATE_CLEANUP";
+const CLEANUP_ENV: &str = "TOSKCAD_UPDATE_CLEANUP";
+
+/// Releases before the rename can install a transition package under
+/// the old filenames. Keep that identity through rollback and handoff.
+/// Downloads selected by this updater always use ToskCAD names.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+enum Brand {
+    ToskCad,
+    Legacy,
+}
+
+impl Brand {
+    fn stem(self) -> &'static str {
+        match self {
+            Self::ToskCad => "toskcad",
+            Self::Legacy => "multicad",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 enum Layout {
@@ -41,11 +61,12 @@ impl Layout {
         }
     }
 
-    fn executable(self, root: &Path) -> PathBuf {
+    fn executable(self, root: &Path, brand: Brand) -> PathBuf {
+        let stem = brand.stem();
         match self {
-            Self::MacBundle => root.join("Contents/MacOS/multicad"),
-            Self::LinuxArchive | Self::LinuxArm64Archive => root.join("multicad"),
-            Self::WindowsArchive => root.join("multicad.exe"),
+            Self::MacBundle => root.join("Contents/MacOS").join(stem),
+            Self::LinuxArchive | Self::LinuxArm64Archive => root.join(stem),
+            Self::WindowsArchive => root.join(format!("{stem}.exe")),
             Self::WindowsExecutable => root.to_owned(),
         }
     }
@@ -61,18 +82,27 @@ impl Layout {
 #[derive(Clone, Debug)]
 pub(super) struct Installation {
     layout: Layout,
+    brand: Brand,
     root: PathBuf,
 }
 
 impl Installation {
     pub(super) fn detect(executable: &Path) -> Option<Self> {
-        let build = BuildInfo::current();
+        Self::detect_build(executable, BuildInfo::current())
+    }
+
+    fn detect_build(executable: &Path, build: BuildInfo) -> Option<Self> {
         let commit = build.commit?;
         if !valid_sha256_fragment(commit, 40) || semver::Version::parse(build.version).is_err() {
             return None;
         }
         let executable = executable.canonicalize().ok()?;
         let directory = executable.parent()?;
+        // System packages are owned by dpkg, even when the process has
+        // write access to the package directory.
+        if build.target_os == "linux" && system_package(directory) {
+            return None;
+        }
         let (layout, root) = match (build.target_os, build.target_arch) {
             ("macos", "aarch64") => {
                 let root = directory.parent()?.parent()?;
@@ -84,14 +114,8 @@ impl Installation {
             ("linux", "x86_64") => (Layout::LinuxArchive, directory),
             ("linux", "aarch64") => (Layout::LinuxArm64Archive, directory),
             ("windows", "x86_64")
-                if Layout::WindowsArchive.executable(directory) == executable
-                    && validate_installation(
-                        Layout::WindowsArchive,
-                        directory,
-                        build.version,
-                        Some(commit),
-                    )
-                    .is_ok() =>
+                if has_catalogs(&directory.join("resources"))
+                    && regular_file(&directory.join("BUILD-IDENTITY.json")) =>
             {
                 (Layout::WindowsArchive, directory)
             }
@@ -100,12 +124,13 @@ impl Installation {
             }
             _ => return None,
         };
-        if layout.executable(root) != executable {
-            return None;
-        }
-        validate_installation(layout, root, build.version, Some(commit)).ok()?;
+        let brand = [Brand::ToskCad, Brand::Legacy]
+            .into_iter()
+            .find(|&brand| layout.executable(root, brand) == executable)?;
+        validate_installation(layout, brand, root, build.version, Some(commit)).ok()?;
         Some(Self {
             layout,
+            brand,
             root: root.to_owned(),
         })
     }
@@ -123,21 +148,28 @@ impl Installation {
     }
 
     fn executable(&self) -> PathBuf {
-        self.layout.executable(&self.root)
+        self.layout.executable(&self.root, self.brand)
     }
 
     pub(super) fn check_can_replace(&self) -> Result<(), String> {
         if self.layout.is_managed_directory() {
-            archive::check_owned_tree(&self.root, self.layout)?;
+            archive::check_owned_tree(&self.root, self.layout, self.brand)?;
         }
         Ok(())
     }
+}
+
+fn system_package(directory: &Path) -> bool {
+    ["/usr/lib/toskcad", "/opt/toskcad"]
+        .iter()
+        .any(|base| directory.starts_with(base))
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
     layout: Layout,
+    original_brand: Brand,
     destination: PathBuf,
     original_sha256: String,
     incoming_sha256: String,
@@ -191,16 +223,23 @@ pub(super) fn prepare(
             verified_sha256,
             commit,
         )?;
-        validate_installation(installation.layout, &incoming, version, commit)?;
+        validate_installation(
+            installation.layout,
+            Brand::ToskCad,
+            &incoming,
+            version,
+            commit,
+        )?;
         if installation.layout == Layout::MacBundle {
             verify_macos_bundle(&incoming)?;
         }
     }
     let plan = Plan {
         layout: installation.layout,
+        original_brand: installation.brand,
         destination: installation.root.clone(),
         original_sha256: sha256(&installation.executable())?,
-        incoming_sha256: sha256(&installation.layout.executable(&incoming))?,
+        incoming_sha256: sha256(&installation.layout.executable(&incoming, Brand::ToskCad))?,
         version: version.into(),
         commit: commit.map(str::to_owned),
     };
@@ -225,8 +264,13 @@ impl PreparedUpdate {
             .tempdir()
             .map_err(|error| format!("Cannot prepare a private update helper: {error}"))?;
         let helper = helper_dir.path().join(helper_name());
-        fs::copy(self.plan.layout.executable(&self.plan.destination), &helper)
-            .map_err(|error| format!("Cannot prepare the update helper: {error}"))?;
+        fs::copy(
+            self.plan
+                .layout
+                .executable(&self.plan.destination, self.plan.original_brand),
+            &helper,
+        )
+        .map_err(|error| format!("Cannot prepare the update helper: {error}"))?;
         check_hash(&helper, &self.plan.original_sha256)?;
 
         let mut command = Command::new(helper);
@@ -276,11 +320,14 @@ fn finish(plan: &Plan, stage: &Path, helper: &Path) -> Result<(), String> {
         .map_err(|error| format!("Cannot wait for the desktop application to exit: {error}"))?;
     let original = Installation {
         layout: plan.layout,
+        brand: plan.original_brand,
         root: plan.destination.clone(),
     };
-    let Some(installation) = Installation::detect(&original.executable())
-        .filter(|found| found.layout == original.layout && found.root == original.root)
-    else {
+    let Some(installation) = Installation::detect(&original.executable()).filter(|found| {
+        found.layout == original.layout
+            && found.brand == original.brand
+            && found.root == original.root
+    }) else {
         let error = "The original installation changed before the update could start.";
         restart_previous(&original, plan, helper, error);
         let _ = fs::remove_dir_all(stage);
@@ -305,11 +352,15 @@ fn finish(plan: &Plan, stage: &Path, helper: &Path) -> Result<(), String> {
         installation.check_can_replace()?;
         validate_installation(
             plan.layout,
+            Brand::ToskCad,
             &incoming,
             &plan.version,
             plan.commit.as_deref(),
         )?;
-        check_hash(&plan.layout.executable(&incoming), &plan.incoming_sha256)?;
+        check_hash(
+            &plan.layout.executable(&incoming, Brand::ToskCad),
+            &plan.incoming_sha256,
+        )?;
         if plan.layout == Layout::MacBundle {
             verify_macos_bundle(&incoming)?;
         }
@@ -318,13 +369,25 @@ fn finish(plan: &Plan, stage: &Path, helper: &Path) -> Result<(), String> {
             &incoming,
             &backup,
             |previous| {
-                check_hash(&plan.layout.executable(previous), &plan.original_sha256)?;
+                check_hash(
+                    &plan.layout.executable(previous, plan.original_brand),
+                    &plan.original_sha256,
+                )?;
                 if plan.layout.is_managed_directory() {
-                    archive::check_owned_tree(previous, plan.layout)?;
+                    archive::check_owned_tree(previous, plan.layout, plan.original_brand)?;
                 }
                 Ok(())
             },
-            || restart(&installation, None, helper),
+            || {
+                restart(
+                    &Installation {
+                        brand: Brand::ToskCad,
+                        ..installation.clone()
+                    },
+                    None,
+                    helper,
+                )
+            },
         )
     };
     let result = apply();
@@ -407,7 +470,10 @@ fn has_prefix(path: &Path, prefix: &str) -> bool {
 /// Only remove a single updater image from the private OS temporary location.
 /// A leftover helper is harmless if the previous process has not exited yet.
 pub(super) fn clean_previous_helper() {
-    let Some(path) = std::env::var_os(CLEANUP_ENV).map(PathBuf::from) else {
+    let Some(path) = std::env::var_os(CLEANUP_ENV)
+        .or_else(|| std::env::var_os("MULTICAD_UPDATE_CLEANUP"))
+        .map(PathBuf::from)
+    else {
         return;
     };
     let Some(directory) = path.parent() else {
@@ -515,7 +581,7 @@ fn restart(installation: &Installation, error: Option<&str>, helper: &Path) -> R
         let mut command = Command::new("/usr/bin/open");
         command.arg("-n");
         if let Some(error) = error {
-            command.arg("--env").arg(format!("{ERROR_ENV}={error}"));
+            command.arg("--env").arg(format!("{INSTALL_ERROR}={error}"));
         }
         let output = command
             .arg(&installation.root)
@@ -543,7 +609,7 @@ fn restart(installation: &Installation, error: Option<&str>, helper: &Path) -> R
             command.env(CLEANUP_ENV, helper);
         }
         if let Some(error) = error {
-            command.env(ERROR_ENV, error);
+            command.env(INSTALL_ERROR, error);
         }
         command
             .spawn()
@@ -554,12 +620,13 @@ fn restart(installation: &Installation, error: Option<&str>, helper: &Path) -> R
 
 fn validate_installation(
     layout: Layout,
+    brand: Brand,
     root: &Path,
     version: &str,
     commit: Option<&str>,
 ) -> Result<(), String> {
     let invalid = "The installation does not match the published package layout.";
-    if !regular_file(&layout.executable(root)) {
+    if !regular_file(&layout.executable(root, brand)) {
         return Err(invalid.into());
     }
     match layout {
@@ -567,17 +634,19 @@ fn validate_installation(
             let plist = read_small(&root.join("Contents/Info.plist"), 65_536)?;
             let plist = String::from_utf8_lossy(&plist);
             let bundle_version = version.split(['-', '+']).next().ok_or(invalid)?;
-            if !plist.contains("<key>CFBundleIdentifier</key><string>de.tokenet.multicad</string>")
-                || !plist.contains("<key>CFBundleExecutable</key><string>multicad</string>")
-                || !plist.contains(&format!(
-                    "<key>CFBundleShortVersionString</key><string>{bundle_version}</string>"
-                ))
-                || !has_catalogs(&root.join("Contents/Resources"))
+            let stem = brand.stem();
+            if !plist.contains(&format!(
+                "<key>CFBundleIdentifier</key><string>de.tokenet.{stem}</string>"
+            )) || !plist.contains(&format!(
+                "<key>CFBundleExecutable</key><string>{stem}</string>"
+            )) || !plist.contains(&format!(
+                "<key>CFBundleShortVersionString</key><string>{bundle_version}</string>"
+            )) || !has_catalogs(&root.join("Contents/Resources"))
             {
                 return Err(invalid.into());
             }
         }
-        Layout::WindowsExecutable => check_pe(&layout.executable(root))?,
+        Layout::WindowsExecutable => check_pe(&layout.executable(root, brand))?,
         Layout::LinuxArchive | Layout::LinuxArm64Archive | Layout::WindowsArchive => {
             if !has_catalogs(&root.join("resources")) {
                 return Err(invalid.into());

@@ -695,7 +695,7 @@ pub fn build() -> Result<Scenario, Error> {
     page.number = "A-101".into();
     page.info = DrawingInfo {
         title: "Makerspace floor plan".into(),
-        author: "MultiCAD".into(),
+        author: "ToskCAD".into(),
         project: "Makerspace".into(),
         revision: "A".into(),
         checker: "Pending human review".into(),

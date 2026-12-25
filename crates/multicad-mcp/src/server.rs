@@ -18,7 +18,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-const INSTRUCTIONS: &str = "MultiCAD controls one canonical parametric document. Lengths are explicit unit-bearing values; coordinates are millimeters. Read the current revision with document_info and pass it as expected_revision to every mutating tool; a stale revision is refused and nothing changes. Each mutation commits one undoable transaction attributed to this client. Formulas start with '=' and reference parameters with '$'. Region indices from inspect_sketch are valid only at the revision they were reported for.";
+const INSTRUCTIONS: &str = "ToskCAD controls one canonical parametric document. Lengths are explicit unit-bearing values; coordinates are millimeters. Read the current revision with document_info and pass it as expected_revision to every mutating tool; a stale revision is refused and nothing changes. Each mutation commits one undoable transaction attributed to this client. Formulas start with '=' and reference parameters with '$'. Region indices from inspect_sketch are valid only at the revision they were reported for.";
 
 #[derive(Clone)]
 pub struct Server {
@@ -54,8 +54,9 @@ impl Server {
 
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
-        let mut implementation = Implementation::new("multicad", env!("CARGO_PKG_VERSION"));
-        implementation.title = Some("MultiCAD".into());
+        let mut implementation =
+            Implementation::new("toskcad", multicad_core::BuildInfo::current().version);
+        implementation.title = Some("ToskCAD".into());
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(implementation)
             .with_instructions(INSTRUCTIONS)

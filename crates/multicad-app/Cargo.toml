@@ -1,7 +1,7 @@
 [package]
 name = "multicad-app"
-description = "Native MultiCAD application entry point"
-default-run = "multicad"
+description = "Native ToskCAD application entry point"
+default-run = "toskcad"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 autotests = false
 
 [[bin]]
-name = "multicad"
+name = "toskcad"
 path = "src/main.rs"
 
 [features]

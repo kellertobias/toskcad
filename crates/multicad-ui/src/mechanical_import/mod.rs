@@ -320,7 +320,7 @@ fn read(
     min_hole_mm: f64,
 ) -> Result<Job<ReadFile>, String> {
     let backend = Arc::clone(backend);
-    spawn("multicad-import-read", move || match kind {
+    spawn("toskcad-import-read", move || match kind {
         SourceKind::Step => backend.read_step(&path).map(ReadFile::Step),
         SourceKind::Kicad => backend.read_kicad(&path, min_hole_mm).map(ReadFile::Kicad),
     })
@@ -730,7 +730,7 @@ impl Ready {
             ReadFile::Kicad(k) => Some(self.kicad_import(k)),
             ReadFile::Step(_) => None,
         };
-        spawn("multicad-import-check", move || {
+        spawn("toskcad-import-check", move || {
             let session = snapshot.session();
             let revision = session.revision();
             let actor = Actor::local(channel);

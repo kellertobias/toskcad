@@ -1,4 +1,4 @@
-//! `multicad --mcp`: a headless MCP server over stdio for one scoped project.
+//! `toskcad --mcp`: a headless MCP server over stdio for one scoped project.
 use multicad_core::project_file::ProjectFile;
 use multicad_mcp::{Headless, Storage, Workspace};
 use multicad_model::GeometryBackend;

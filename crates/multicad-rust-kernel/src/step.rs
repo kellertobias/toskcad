@@ -863,8 +863,8 @@ impl StepFile {
     fn new() -> Self {
         let data = concat!(
             "ISO-10303-21;\nHEADER;\n",
-            "FILE_DESCRIPTION(('MultiCAD analytic solid'),'2;1');\n",
-            "FILE_NAME('MultiCAD','1970-01-01T00:00:00',(''),(''),'MultiCAD','MultiCAD','');\n",
+            "FILE_DESCRIPTION(('ToskCAD analytic solid'),'2;1');\n",
+            "FILE_NAME('ToskCAD','1970-01-01T00:00:00',(''),(''),'ToskCAD','ToskCAD','');\n",
             "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n",
             "ENDSEC;\nDATA;\n"
         );
@@ -995,7 +995,7 @@ impl StepFile {
         let product_context =
             self.entity(format_args!("PRODUCT_CONTEXT('',{context},'mechanical')"));
         let product = self.entity(format_args!(
-            "PRODUCT('MultiCAD','MultiCAD','',({product_context}))"
+            "PRODUCT('ToskCAD','ToskCAD','',({product_context}))"
         ));
         let formation = self.entity(format_args!(
             "PRODUCT_DEFINITION_FORMATION('','',{product})"

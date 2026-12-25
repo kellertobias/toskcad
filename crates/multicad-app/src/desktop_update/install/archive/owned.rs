@@ -1,5 +1,6 @@
 //! Recognizes the runtime package's managed files before rotating a whole
 //! extracted directory. User projects and extra folders cause a safe refusal.
+use super::super::{Brand, LINUX_LAUNCHER, check_hash, sha256};
 use super::{Layout, read_small, safe_component};
 use std::{
     collections::BTreeSet,
@@ -10,7 +11,11 @@ use std::{
 const CATALOG_LIMIT: u64 = 1024 * 1024;
 const RESOURCE: &str = "resources";
 
-pub(in super::super) fn check_owned_tree(root: &Path, layout: Layout) -> Result<(), String> {
+pub(in super::super) fn check_owned_tree(
+    root: &Path,
+    layout: Layout,
+    brand: Brand,
+) -> Result<(), String> {
     let mut owned: BTreeSet<PathBuf> = [
         "BUILD-IDENTITY.json",
         "BUILD-IDENTITY.txt",
@@ -24,23 +29,32 @@ pub(in super::super) fn check_owned_tree(root: &Path, layout: Layout) -> Result<
     .map(PathBuf::from)
     .collect();
     if matches!(layout, Layout::LinuxArchive | Layout::LinuxArm64Archive) {
-        owned.extend(
-            [
-                "multicad",
-                "multicad.desktop",
-                "resources/AppIcon.png",
-                "share/icons/hicolor/512x512/apps/multicad.png",
-                "share/mime/packages/toskcad.xml",
-            ]
-            .into_iter()
-            .map(PathBuf::from),
-        );
+        let stem = brand.stem();
+        owned.insert(PathBuf::from(format!("{stem}.desktop")));
+        owned.insert(PathBuf::from(format!(
+            "share/icons/hicolor/512x512/apps/{stem}.png"
+        )));
+        owned.insert(PathBuf::from("resources/AppIcon.png"));
+        owned.insert(PathBuf::from("share/mime/packages/toskcad.xml"));
+        owned.insert(PathBuf::from(stem));
+        // The current ZIP also ships a launcher for existing MCP configurations.
+        let alias = root.join("multicad");
+        if brand == Brand::ToskCad
+            && alias.exists()
+            && read_small(&alias, LINUX_LAUNCHER.len() as u64)? != LINUX_LAUNCHER
+        {
+            return Err(unmanaged(&alias));
+        }
+        owned.insert(PathBuf::from("multicad"));
     } else {
-        owned.extend(
-            ["multicad.exe", "resources/AppIcon.ico"]
-                .into_iter()
-                .map(PathBuf::from),
-        );
+        owned.insert(PathBuf::from("resources/AppIcon.ico"));
+        owned.insert(PathBuf::from("toskcad.exe"));
+        owned.insert(PathBuf::from("multicad.exe"));
+        let canonical = root.join("toskcad.exe");
+        let alias = root.join("multicad.exe");
+        if canonical.exists() && alias.exists() {
+            check_hash(&alias, &sha256(&canonical)?)?;
+        }
     }
 
     let resources = root.join(RESOURCE);

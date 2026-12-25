@@ -3,7 +3,7 @@ Cantarell Regular, version 0.05 (Cantarell-Regular.ttf)
 Copyright (c) 2009-2011, Understanding Limited (dave@understandinglimited.com),
 Copyright (c) 2010-2011, Jakub Steiner (jimmac@gmail.com).
 
-MultiCAD bundles this font unmodified for sketch text outlines. The file is
+ToskCAD bundles this font unmodified for sketch text outlines. The file is
 byte-identical to src/title/Cantarell-Regular.ttf in the sctk-adwaita 0.10.1
 crate (SHA-256 d15f25bcdaba2e25f54c32d4e29e68fedeb1b7a1d8fbc83f7c4475916e93b55f).
 The font's name table states the licence below.

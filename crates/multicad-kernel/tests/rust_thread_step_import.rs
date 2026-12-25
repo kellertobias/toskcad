@@ -144,7 +144,7 @@ fn rounded_root_and_mixed_compound_import_keep_exact_geometry_and_conservative_r
     near(source.volume_mm3().unwrap(), imported.volume_mm3().unwrap());
     let before = imported.topology_snapshot(id, 0).unwrap();
     let again = Solid::import_rust_step(
-        &text.replace("MultiCAD", "untrusted metadata"),
+        &text.replace("ToskCAD", "untrusted metadata"),
         id,
         Default::default(),
     )

@@ -16,7 +16,7 @@ fn invoke(project: &Path, command: &Path, tool: &str, arguments: Value, save: bo
         serde_json::to_vec(&json!({"tool":tool,"arguments":arguments})).unwrap(),
     )
     .unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_multicad"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_toskcad"));
     child.args([
         "--command",
         command.to_str().unwrap(),
@@ -46,7 +46,7 @@ fn mm(value: f64) -> Value {
     json!({"value":value,"unit":"mm"})
 }
 fn export_via_stdio(project: &Path, exports: &Path, part: &Value) -> Value {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_multicad"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_toskcad"))
         .args([
             "--mcp",
             "--project",

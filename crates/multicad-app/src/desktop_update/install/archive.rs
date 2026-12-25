@@ -26,7 +26,7 @@ pub(super) fn stage(
     check_hash(&archive_file, checksum)?;
     let mut zip = ZipArchive::new(File::open(&archive_file).map_err(|error| error.to_string())?)
         .map_err(|error| format!("Cannot open the update archive: {error}"))?;
-    let stem = format!("multicad-{version}-{}", layout.target());
+    let stem = format!("toskcad-{version}-{}", layout.target());
     let mac = layout == Layout::MacBundle;
     let members = contents(&mut zip, &stem, mac)?;
     let extracted = staging.join("extracted");
@@ -51,7 +51,7 @@ pub(super) fn stage(
     let staged_root = extracted.join(&stem);
     validate_identity(&staged_root, layout, version, commit)?;
     let payload = if mac {
-        staged_root.join("MultiCAD.app")
+        staged_root.join("ToskCAD.app")
     } else {
         staged_root
     };

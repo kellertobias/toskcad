@@ -190,7 +190,7 @@ impl Worker {
         let (requests, jobs) = mpsc::sync_channel::<Work>(1);
         let (finished, replies) = mpsc::sync_channel(1);
         std::thread::Builder::new()
-            .name("multicad-sketch-evaluation".into())
+            .name("toskcad-sketch-evaluation".into())
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
                     let reply = match job {

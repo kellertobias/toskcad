@@ -312,7 +312,7 @@ impl PreferenceWorker {
         let (tx, jobs) = mpsc::channel::<Preferences>();
         let (results, rx) = mpsc::channel();
         let writer = std::thread::Builder::new()
-            .name("multicad-preferences".into())
+            .name("toskcad-preferences".into())
             .spawn(move || {
                 while let Ok(mut latest) = jobs.recv() {
                     while let Ok(newer) = jobs.try_recv() {

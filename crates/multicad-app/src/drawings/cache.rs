@@ -47,7 +47,7 @@ impl Cache {
             .as_bytes(),
         );
         Some(Self {
-            root: base.join("MultiCAD/drawing-previews"),
+            root: base.join("ToskCAD/drawing-previews"),
             build,
         })
     }

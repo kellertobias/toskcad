@@ -88,7 +88,7 @@ fn independently_imported_nuts_keep_physical_hex_and_thread_material() {
                     .key;
                 let intent = GeometryIntent::capture(&snapshot, key).unwrap();
                 let reread =
-                    Solid::import_rust_step(&text.replace("MultiCAD", "other"), owner, policy)
+                    Solid::import_rust_step(&text.replace("ToskCAD", "other"), owner, policy)
                         .unwrap();
                 assert!(matches!(
                     resolve(&intent, &reread.topology_snapshot(owner, 1).unwrap(), 1),

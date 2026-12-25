@@ -420,7 +420,7 @@ pub(crate) mod tests {
             let (id, document, revision, spec, target, actor) =
                 self.jobs.lock().unwrap()[index].clone();
             let csv = format!(
-                "# MultiCAD {} schedule\n# revision {revision}\nPart,Qty\nLeg,2\n",
+                "# ToskCAD {} schedule\n# revision {revision}\nPart,Qty\nLeg,2\n",
                 spec.kind.token()
             );
             let receipt = ScheduleReceipt {

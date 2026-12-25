@@ -111,7 +111,7 @@ fn fixture(name: &str) -> Fixture {
             .unwrap()
             .as_nanos()
     ));
-    let bundle = dir.join("MultiCAD.app/Contents/Resources/examples");
+    let bundle = dir.join("ToskCAD.app/Contents/Resources/examples");
     fs::create_dir_all(&bundle).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     // The whole bundle, including files in subfolders that examples
@@ -123,7 +123,7 @@ fn fixture(name: &str) -> Fixture {
     }
     let dir = dir.canonicalize().unwrap();
     Fixture {
-        bundle: dir.join("MultiCAD.app/Contents/Resources/examples"),
+        bundle: dir.join("ToskCAD.app/Contents/Resources/examples"),
         copies: dir.join("Documents").join(COPIES_FOLDER),
         dir,
     }
@@ -495,7 +495,7 @@ fn missing_or_malformed_bundles_show_actionable_messages() {
     let f = fixture("broken");
     let mut missing = library(&f);
     missing.bundle = None;
-    missing.searched = vec![f.dir.join("MultiCAD.app/Contents/Resources/examples-gone")];
+    missing.searched = vec![f.dir.join("ToskCAD.app/Contents/Resources/examples-gone")];
     let mut app = Application::welcome(Box::new(Disk)).unwrap();
     app.set_recent_store(Box::new(Recents(Arc::new(Mutex::new(vec![])))));
     app.set_example_library(missing);

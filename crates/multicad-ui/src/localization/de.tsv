@@ -3163,7 +3163,7 @@ SVG polyline needs coordinate pairs	Ein SVG-Polygonzug benötigt Koordinatenpaar
 SVG rect needs a positive size	Ein SVG-Element rect benötigt eine positive Größe.
 SVG viewBox must have four values and a positive size	Eine SVG-viewBox muss vier Werte und eine positive Größe haben.
 Same level	Gleiches Geschoss
-Same-user local clients connect with `multicad --mcp --app`. No network port is opened.	Lokale Clients desselben Benutzers verbinden sich über `multicad --mcp --app`. Dabei wird kein Netzwerkport geöffnet.
+Same-user local clients connect with `toskcad --mcp --app`. No network port is opened.	Lokale Clients desselben Benutzers verbinden sich über `toskcad --mcp --app`. Dabei wird kein Netzwerkport geöffnet.
 Sample display source differs from the inspected pose; Preview again	Die Quelle der Stichprobendarstellung weicht von der geprüften Stellung ab. Die Vorschau erneut berechnen.
 Sample motion range	Bewegung prüfen
 Sample no longer exists	Die Stichprobe ist nicht mehr vorhanden.
@@ -3181,7 +3181,7 @@ Save cancelled: the tab changed while capturing its preview. Save again.	Speiche
 Save definition…	Definition speichern…
 Save field	Feld speichern
 Save every unsaved document, then quit after all writes succeed	Alle ungespeicherten Dokumente speichern und danach beenden
-Save from the MultiCAD window; application control does not write project files	Im MultiCAD-Fenster speichern. Die Anwendungssteuerung schreibt keine Projektdateien.
+Save from the ToskCAD window; application control does not write project files	Im ToskCAD-Fenster speichern. Die Anwendungssteuerung schreibt keine Projektdateien.
 Save or cancel the stock definition first	Zuerst die Rohmaterialdefinition speichern oder das Bearbeiten abbrechen.
 Save or discard export-set edits before resolving outputs	Änderungen am Exportsatz speichern oder verwerfen, bevor Sie die Ausgaben bestimmen.
 Save or discard export-set edits first	Zuerst die Änderungen am Exportsatz speichern oder verwerfen.

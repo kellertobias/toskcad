@@ -20,7 +20,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const APPLICATION: &str = "multicad.library";
+const APPLICATION: &str = "toskcad.library";
 const VERSION: u64 = 2;
 const INDEX: &str = "library.json";
 const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
@@ -55,7 +55,11 @@ fn decode(bytes: &[u8]) -> Result<Vec<Record>, String> {
     let invalid = |m: &str| format!("Library index is damaged ({m})");
     let value: Value = serde_json::from_slice(bytes).map_err(|e| invalid(&e.to_string()))?;
     let version = value["version"].as_u64();
-    if value["application"].as_str() != Some(APPLICATION) || !matches!(version, Some(1 | 2)) {
+    if !matches!(
+        value["application"].as_str(),
+        Some(APPLICATION | "multicad.library")
+    ) || !matches!(version, Some(1 | 2))
+    {
         return Err(invalid("foreign application or unsupported version"));
     }
     let entries = value["entries"]

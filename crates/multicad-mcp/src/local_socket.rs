@@ -1,6 +1,6 @@
 //! Same-user local connections to a running desktop window. The window
 //! listens on a Unix socket inside a private 0700 directory; a client starts
-//! `multicad --mcp --app`, which only bridges its stdio to that socket.
+//! `toskcad --mcp --app`, which only bridges its stdio to that socket.
 use crate::{host::Host, server::Server};
 use rmcp::ServiceExt;
 use std::{
@@ -36,7 +36,7 @@ pub fn default_endpoint() -> Result<PathBuf, String> {
         .filter(|p| p.is_absolute() && p.is_dir())
         .unwrap_or_else(std::env::temp_dir);
     let uid = own_uid(&base)?;
-    Ok(base.join(format!("multicad-mcp-{uid}")).join("app.sock"))
+    Ok(base.join(format!("toskcad-mcp-{uid}")).join("app.sock"))
 }
 
 /// Create or verify the socket's directory: owned by this user, mode 0700.
@@ -79,7 +79,7 @@ impl Listener {
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         private_directory(&path)?;
-        const BUSY: &str = "Another MultiCAD window already accepts MCP connections";
+        const BUSY: &str = "Another ToskCAD window already accepts MCP connections";
         let mut lock_name = path.as_os_str().to_owned();
         lock_name.push(".lock");
         let lock = std::fs::OpenOptions::new()
@@ -164,7 +164,7 @@ impl Drop for Listener {
 pub fn bridge_stdio(path: &Path) -> Result<(), String> {
     let stream = UnixStream::connect(path).map_err(|e| {
         format!(
-            "No MultiCAD window accepts MCP connections at {} ({e}). Enable \"Allow local MCP connections\" in Command and MCP history.",
+            "No ToskCAD window accepts MCP connections at {} ({e}). Enable \"Allow local MCP connections\" in Command and MCP history.",
             path.display()
         )
     })?;

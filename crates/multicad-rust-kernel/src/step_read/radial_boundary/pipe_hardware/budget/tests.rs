@@ -35,7 +35,7 @@ fn actual_cold_file_accounts_vectors_and_literal_comments_before_parser_allocati
     let comment = format!("/* {} #999=FAKE((9,8)) */", "λ".repeat(5000));
     let actual = ordinary
         .replacen(
-            "FILE_NAME('MultiCAD'",
+            "FILE_NAME('ToskCAD'",
             "FILE_NAME('μ ''#999=FAKE((1))'' /*literal*/'",
             1,
         )

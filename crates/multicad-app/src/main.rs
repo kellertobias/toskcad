@@ -24,6 +24,7 @@ mod portable_notices;
 mod portable_resources;
 mod preferences;
 mod print;
+mod profile;
 mod recent_projects;
 mod record;
 mod reference_repairs;
@@ -123,7 +124,7 @@ fn main() -> ExitCode {
     let action = match action {
         Ok(action) => action,
         Err(error) => {
-            eprintln!("multicad: {error}");
+            eprintln!("toskcad: {error}");
             return ExitCode::from(2);
         }
     };
@@ -131,7 +132,7 @@ fn main() -> ExitCode {
     match perform(action, build) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("multicad: {error}");
+            eprintln!("toskcad: {error}");
             ExitCode::FAILURE
         }
     }
@@ -164,7 +165,7 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
             .inspect_err(|error| record_startup_error(error)),
         Action::Help => {
             println!(
-                "{} {}\n\nUsage: multicad [PROJECT.tcd | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       multicad --record TRUSTED_TIMELINE.json NEW_OUTPUT_DIRECTORY\n       multicad --capture TRUSTED_RECIPE.json NEW_OUTPUT_DIRECTORY\n       multicad --rust-model [PROJECT.tcd]\n       multicad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       multicad --mcp --app [--socket PATH]\n       multicad --list-drawings --project FILE.tcd\n       multicad --export-drawing BOOK --project FILE.tcd [--page PAGE] --output FILE.pdf|FILE.dxf|FILE.svg\n       multicad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\nDrawing commands read an existing project and print a JSON receipt. Select a book by ID or unique name and a page by ID, sheet number or unique title. PDF includes the whole book by default. DXF and SVG require one page. Select a new file in an existing folder.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
+                "{} {}\n\nUsage: toskcad [PROJECT.tcd | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       toskcad --record TRUSTED_TIMELINE.json NEW_OUTPUT_DIRECTORY\n       toskcad --capture TRUSTED_RECIPE.json NEW_OUTPUT_DIRECTORY\n       toskcad --rust-model [PROJECT.tcd]\n       toskcad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       toskcad --mcp --app [--socket PATH]\n       toskcad --list-drawings --project FILE.tcd\n       toskcad --export-drawing BOOK --project FILE.tcd [--page PAGE] --output FILE.pdf|FILE.dxf|FILE.svg\n       toskcad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\nDrawing commands read an existing project and print a JSON receipt. Select a book by ID or unique name and a page by ID, sheet number or unique title. PDF includes the whole book by default. DXF and SVG require one page. Select a new file in an existing folder.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
                 build.product, build.version
             );
             if portable_resources::embedded() {
@@ -179,9 +180,9 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
             Ok(())
         }
         Action::Diagnostics => {
-            let kernel = "MultiCAD Rust";
+            let kernel = "ToskCAD Rust";
             println!(
-                "{} {}\nStage: native-integration\nTarget: {}/{}\nSource commit: {}\nCAD kernel: {}\nSketch solver: sketch-solver 0.1.0\nNative UI: eframe 0.36.2 / wgpu\nCAD workspaces: Project; constrained Sketch; initial New body extrusion\nNative project format: versioned .tcd container (legacy .multicad accepted); atomic saves and explicit recovery copies\nMCP server: local stdio (multicad --mcp), rmcp 3.8.0\nRuntime: compiled Rust and native libraries; no Python or Node.js dependency",
+                "{} {}\nStage: native-integration\nTarget: {}/{}\nSource commit: {}\nCAD kernel: {}\nSketch solver: sketch-solver 0.1.0\nNative UI: eframe 0.36.2 / wgpu\nCAD workspaces: Project; constrained Sketch; initial New body extrusion\nNative project format: versioned .tcd container (legacy .multicad accepted); atomic saves and explicit recovery copies\nMCP server: local stdio (toskcad --mcp), rmcp 3.8.0\nRuntime: compiled Rust and native libraries; no Python or Node.js dependency",
                 build.product,
                 build.version,
                 build.target_os,
@@ -211,7 +212,7 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
 fn record_startup_error(error: &str) {
     use std::io::Write;
     if let Ok(mut log) = tempfile::Builder::new()
-        .prefix("multicad-startup-")
+        .prefix("toskcad-startup-")
         .suffix(".log")
         .tempfile()
         && writeln!(log, "{error}").is_ok()
@@ -220,9 +221,10 @@ fn record_startup_error(error: &str) {
     }
 }
 fn run_application(project: Option<PathBuf>, model_backend: GeometryBackend) -> Result<(), String> {
+    profile::migrate(files::ProjectStore::user_directory())?;
     // Opt-in input-to-frame diagnostics (CAD-347); off unless the variable is set.
     if let Some(path) = multicad_core::response_trace::install_from_env()? {
-        eprintln!("multicad: writing response trace to {}", path.display());
+        eprintln!("toskcad: writing response trace to {}", path.display());
     }
     let mut app =
         multicad_ui::application::Application::welcome(Box::new(files::ProjectStore::default()))?;

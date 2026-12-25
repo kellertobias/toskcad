@@ -19,7 +19,7 @@ enum PackageFormat {
     Standalone,
 }
 
-const INSTALL_ERROR: &str = "MULTICAD_UPDATE_ERROR";
+const INSTALL_ERROR: &str = "TOSKCAD_UPDATE_ERROR";
 
 enum WorkerEvent {
     Status(Event),
@@ -146,6 +146,7 @@ impl Drop for Controller {
 pub(super) fn startup(build: BuildInfo) -> Option<(Controller, Restart)> {
     install::clean_previous_helper();
     if let Some(message) = std::env::var(INSTALL_ERROR)
+        .or_else(|_| std::env::var("MULTICAD_UPDATE_ERROR"))
         .ok()
         .filter(|message| !message.is_empty() && message.len() <= 4096)
     {

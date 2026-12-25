@@ -5,7 +5,7 @@ fn actual_ordinary_member_view_preserves_definitions_and_uses_generic_geometry_r
     // This real header includes a quoted fake marker, escaped quote and layout
     // comments. The view must preserve it through the ACTUAL section boundary.
     let text = original
-        .replace("MultiCAD analytic solid", "before \nDATA; '' after")
+        .replace("ToskCAD analytic solid", "before \nDATA; '' after")
         .replace("\nDATA;", "\n/* marker DATA; */ DATA /* layout */ ;");
     let file = File::parse(&text, Options::default(), None).unwrap();
     let shell = Shell::new(&file.entities, 1e-7, false);

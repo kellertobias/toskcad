@@ -912,8 +912,7 @@ pub fn smoke(directory: &std::path::Path) -> Result<(), String> {
     let project = ProjectFile::new(session.document().clone())?;
     let mut bytes = Vec::new();
     project_file::write(&project, &mut bytes, Default::default())?;
-    std::fs::write(directory.join("parametric-solids.multicad"), bytes)
-        .map_err(|e| e.to_string())?;
+    std::fs::write(directory.join("parametric-solids.tcd"), bytes).map_err(|e| e.to_string())?;
     std::fs::write(directory.join("parametric-solids.txt"),"Canonical shared sketch; two independent native B-reps; checked preview/commit; viewport adapter; editable project and exact STEP bodies: passed\n").map_err(|e|e.to_string())?;
     Ok(())
 }

@@ -314,7 +314,7 @@ fn obj_name(name: &str) -> String {
 pub fn obj(objects: &[MeshObject], unit: LengthUnit) -> Vec<u8> {
     let s = scale(unit);
     let mut out = String::new();
-    let _ = writeln!(out, "# MultiCAD OBJ export");
+    let _ = writeln!(out, "# ToskCAD OBJ export");
     let _ = writeln!(out, "# units: {}", unit_name(unit));
     let mut base = 1usize;
     for object in objects {
@@ -374,7 +374,7 @@ pub fn model_xml(
         r#"<model unit="{}" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">"#,
         unit_name(unit)
     );
-    let _ = writeln!(out, r#"<metadata name="Application">MultiCAD</metadata>"#);
+    let _ = writeln!(out, r#"<metadata name="Application">ToskCAD</metadata>"#);
     let _ = writeln!(out, "<resources>");
     for (index, object) in objects.iter().enumerate() {
         let _ = writeln!(
@@ -502,7 +502,7 @@ fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
 pub fn stl(objects: &[MeshObject], items: &[BuildItem], unit: LengthUnit, title: &str) -> Vec<u8> {
     let factor = scale(unit);
     let mut header = format!(
-        "MultiCAD binary STL; units={} (not stored by STL); {}",
+        "ToskCAD binary STL; units={} (not stored by STL); {}",
         unit_name(unit),
         title
     )
@@ -734,7 +734,7 @@ pub fn glb_scene(
     let mut json_nodes = vec![json!({
         "name": title,
         "rotation": [-half, 0., 0., half],
-        "extras": {"units": "meter", "source_up_axis": "Z", "generator": "MultiCAD"},
+        "extras": {"units": "meter", "source_up_axis": "Z", "generator": "ToskCAD"},
     })];
     let mut children: Vec<Vec<usize>> = vec![vec![]; nodes.len() + 1];
     for (index, node) in nodes.iter().enumerate() {
@@ -810,7 +810,7 @@ pub fn glb_scene(
         }
     }
     let mut document = json!({
-        "asset": {"version": "2.0", "generator": "MultiCAD"},
+        "asset": {"version": "2.0", "generator": "ToskCAD"},
         "scene": 0,
         "scenes": [{"name": title, "nodes": [0]}],
         "nodes": json_nodes,

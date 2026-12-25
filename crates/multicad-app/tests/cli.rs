@@ -3,7 +3,7 @@
 use std::process::{Command, Output};
 
 fn run(arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_multicad"))
+    Command::new(env!("CARGO_BIN_EXE_toskcad"))
         .args(arguments)
         .output()
         .expect("bootstrap executable should launch")
@@ -16,7 +16,7 @@ fn help_explains_the_native_host_boundary() {
         assert!(output.status.success());
         assert!(output.stderr.is_empty());
         let text = String::from_utf8(output.stdout).expect("help is UTF-8");
-        assert!(text.contains("Usage: multicad"));
+        assert!(text.contains("Usage: toskcad"));
         assert!(text.contains("Launches the native application host"));
         assert!(text.contains("under development"));
         assert!(text.contains("--notices"));
@@ -64,16 +64,16 @@ fn diagnostics_report_the_compiled_target_and_capabilities() {
         "Source commit: {}",
         option_env!("MULTICAD_BUILD_COMMIT").unwrap_or("not stamped")
     )));
-    let expected_kernel = { "CAD kernel: MultiCAD Rust" };
+    let expected_kernel = { "CAD kernel: ToskCAD Rust" };
     assert!(text.contains(expected_kernel));
     assert!(text.contains("Native UI: eframe 0.36.2 / wgpu"));
-    assert!(text.contains("MCP server: local stdio (multicad --mcp)"));
+    assert!(text.contains("MCP server: local stdio (toskcad --mcp)"));
 }
 
 #[test]
 fn packaged_runtime_smoke_emits_real_step_and_reports_output_errors() {
     let directory = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_multicad"))
+    let output = Command::new(env!("CARGO_BIN_EXE_toskcad"))
         .arg("--self-test")
         .arg(directory.path())
         .output()
@@ -95,7 +95,7 @@ fn packaged_runtime_smoke_emits_real_step_and_reports_output_errors() {
     assert!(step.contains("MANIFOLD_SOLID_BREP"));
     let file = directory.path().join("existing-file");
     std::fs::write(&file, b"preserve").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_multicad"))
+    let output = Command::new(env!("CARGO_BIN_EXE_toskcad"))
         .arg("--self-test")
         .arg(&file)
         .output()
@@ -115,7 +115,7 @@ fn unsupported_inputs_fail_without_printing_success_output() {
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         let error = String::from_utf8(output.stderr).expect("error is UTF-8");
-        assert!(error.starts_with("multicad: "));
+        assert!(error.starts_with("toskcad: "));
         assert!(error.contains("--help"));
     }
 }
@@ -125,7 +125,7 @@ fn unsupported_inputs_fail_without_printing_success_output() {
 fn non_unicode_arguments_are_reported_instead_of_panicking() {
     use std::{ffi::OsString, os::unix::ffi::OsStringExt};
 
-    let output = Command::new(env!("CARGO_BIN_EXE_multicad"))
+    let output = Command::new(env!("CARGO_BIN_EXE_toskcad"))
         .arg(OsString::from_vec(vec![0xff]))
         .output()
         .expect("bootstrap executable should launch");

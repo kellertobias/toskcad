@@ -890,7 +890,7 @@ mod rejection_tests {
         }));
         assert!(
             read_import_solid(
-                &text.replace("MultiCAD", "deliberately misleading name"),
+                &text.replace("ToskCAD", "deliberately misleading name"),
                 1e-7
             )
             .is_ok()

@@ -21,7 +21,7 @@ impl Default for ProjectStore {
     fn default() -> Self {
         Self::new(
             Self::user_directory()
-                .unwrap_or_else(|| std::env::temp_dir().join("MultiCAD"))
+                .unwrap_or_else(|| std::env::temp_dir().join("ToskCAD"))
                 .join("recovery"),
         )
     }
@@ -37,7 +37,7 @@ impl ProjectStore {
                 .map(PathBuf::from)
                 .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")))
         };
-        base.map(|p| p.join("MultiCAD"))
+        base.map(|p| p.join("ToskCAD"))
     }
     pub fn new(recovery_directory: PathBuf) -> Self {
         Self { recovery_directory }
@@ -118,8 +118,15 @@ impl ProjectStore {
         })
     }
     fn recovery_path(&self, id: EntityId) -> PathBuf {
-        self.recovery_directory
-            .join(format!("{id}.recovery.multicad"))
+        let current = self.recovery_directory.join(format!("{id}.recovery.tcd"));
+        let legacy = self
+            .recovery_directory
+            .join(format!("{id}.recovery.multicad"));
+        if !current.exists() && legacy.is_file() {
+            legacy
+        } else {
+            current
+        }
     }
 }
 fn stamp(file: &mut File) -> Result<FileStamp, StorageError> {
@@ -158,6 +165,18 @@ impl Drop for SaveLock {
         let _ = self.0.unlock();
     }
 }
+fn acquire_lock(path: &Path) -> Result<SaveLock, StorageError> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    lock.try_lock().map_err(|e| {
+        StorageError::Message(format!("Another process is saving this project: {e}"))
+    })?;
+    Ok(SaveLock(lock))
+}
 fn atomic_save_with(
     path: &Path,
     project: &ProjectFile,
@@ -171,19 +190,17 @@ fn atomic_save_with(
     let name = path
         .file_name()
         .ok_or_else(|| StorageError::Message("Choose a project filename".into()))?;
-    let lock_path = parent.join(format!(".{}.multicad-save.lock", name.to_string_lossy()));
-    // A persistent lock inode avoids races between processes waiting on the same
-    // path. The guard explicitly releases our lock on every normal/error exit.
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(lock_path)?;
-    lock.try_lock().map_err(|e| {
-        StorageError::Message(format!("Another process is saving this project: {e}"))
-    })?;
-    let lock = SaveLock(lock);
+    // Never unlink a lock inode. An older installation may still hold it,
+    // including on a .tcd file that predates the rename.
+    let name = name.to_string_lossy();
+    let lock = acquire_lock(&parent.join(format!(".{name}.toskcad-save.lock")))?;
+    let legacy = parent.join(format!(".{name}.multicad-save.lock"));
+    let _legacy_lock =
+        if !multicad_core::project_path::is_current_project_path(path) || legacy.try_exists()? {
+            Some(acquire_lock(&legacy)?)
+        } else {
+            None
+        };
     check_destination(path, mode)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     project_file::write(project, &mut temporary, FileLimits::default())
@@ -192,7 +209,7 @@ fn atomic_save_with(
     temporary.as_file().sync_all()?;
     before_publish(&lock.0)?;
     // Serialization can be long. Detect a noncooperating writer again before
-    // publication; the advisory lock serializes cooperating MultiCAD writers.
+    // publication; the advisory lock serializes cooperating ToskCAD writers.
     check_destination(path, mode)?;
     let mut published = match mode {
         SaveMode::Create => temporary
@@ -206,7 +223,6 @@ fn atomic_save_with(
     // Read our published inode, not a new open that could observe another
     // writer's replacement and incorrectly acknowledge its stamp as our save.
     let stamp = stamp(&mut published)?;
-    drop(lock);
     Ok(SavedProject { stamp, warnings })
 }
 fn check_destination(path: &Path, mode: SaveMode) -> Result<(), StorageError> {
@@ -303,11 +319,10 @@ impl DocumentStorage for ProjectStore {
         let mut invalid_count = 0usize;
         for entry in entries {
             let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
             if !entry.file_type()?.is_file()
-                || !entry
-                    .file_name()
-                    .to_string_lossy()
-                    .ends_with(".recovery.multicad")
+                || !(name.ends_with(".recovery.tcd") || name.ends_with(".recovery.multicad"))
             {
                 continue;
             }

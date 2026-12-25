@@ -318,7 +318,7 @@ impl Exporter {
             chord_deviation_mm: evidence.chord_deviation_mm,
             notes: vec![
                 "glTF has no world background: the background is recorded here and as linear RGB in the scene extras",
-                "The display style is a MultiCAD viewport setting; Blender uses its own shading",
+                "The display style is a ToskCAD viewport setting; Blender uses its own shading",
                 "Light values assume Blender's default (Standard) glTF lighting import mode",
                 "Appearances are base color, roughness and metallic only; no textures",
             ],

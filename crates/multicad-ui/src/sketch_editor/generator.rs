@@ -34,7 +34,7 @@ struct Job {
 fn worker() -> Result<SyncSender<Job>, String> {
     let (sender, jobs) = mpsc::sync_channel::<Job>(1);
     std::thread::Builder::new()
-        .name("multicad-generator".into())
+        .name("toskcad-generator".into())
         .stack_size(16 * 1024 * 1024)
         .spawn(move || {
             while let Ok(job) = jobs.recv() {

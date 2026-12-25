@@ -1,6 +1,6 @@
 [package]
 name = "multicad-kernel"
-description = "MultiCAD geometry providers and shared modeling API"
+description = "ToskCAD geometry providers and shared modeling API"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

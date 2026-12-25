@@ -298,7 +298,7 @@ fn bom_counts_occurrences_classifies_supply_and_applies_inclusion_rules() {
     let schedule = bom_schedule(&bom);
     let csv = schedule.csv();
     assert_eq!(csv, bom_schedule(&again).csv());
-    assert!(csv.starts_with("# MultiCAD bom schedule\n# revision "));
+    assert!(csv.starts_with("# ToskCAD bom schedule\n# revision "));
     let lines: Vec<_> = csv.lines().filter(|l| !l.starts_with('#')).collect();
     assert_eq!(lines[0], "Item,Part,Qty,Material,Stock,Supply,Stack");
     assert_eq!(lines.len(), bom.rows.len() + 1);

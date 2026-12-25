@@ -60,7 +60,7 @@ fn chooses_only_the_exact_normal_release_for_each_installed_format() {
     ] {
         let offer = pick(release(), "1.9.4", package).unwrap().unwrap();
         assert_eq!(offer.version, "1.10.0");
-        assert_eq!(offer.filename, format!("multicad-1.10.0-{suffix}"));
+        assert_eq!(offer.filename, format!("toskcad-1.10.0-{suffix}"));
         assert_eq!(offer.size, PACKAGE.len() as u64);
         assert_eq!(offer.checksum_url, format!("{}.sha256", offer.package_url));
     }
@@ -95,7 +95,7 @@ fn incomplete_or_invalid_windows_standalone_assets_do_not_fall_back_to_zip() {
     data["assets"]
         .as_array_mut()
         .unwrap()
-        .retain(|asset| asset["name"] != "multicad-1.10.0-windows-x64.exe.sha256");
+        .retain(|asset| asset["name"] != "toskcad-1.10.0-windows-x64.exe.sha256");
     assert!(
         pick(data, "1.0.0", Package::WindowsX64Exe)
             .unwrap()
@@ -118,7 +118,7 @@ fn incomplete_or_invalid_windows_standalone_assets_do_not_fall_back_to_zip() {
 #[test]
 fn refuses_downloads_and_redirects_outside_the_expected_release_hosts() {
     let tag = "v1.10.0";
-    let file = "multicad-1.10.0-linux-x64.zip";
+    let file = "toskcad-1.10.0-linux-x64.zip";
     let path = format!("releases/download/{tag}/{file}");
     let same_repo = format!("https://github.com/Kellertobias/toskcad/{path}");
     assert!(browser_url(&same_repo, tag, file).is_ok());
@@ -237,4 +237,23 @@ fn damaged_download_and_wrong_asset_checksum_leave_no_installable_file() {
     fs::write(&target, b"existing files always win").unwrap();
     assert!(store_verified(PACKAGE, offer.size, &package_hash(), &target, |_, _| {}).is_err());
     assert_eq!(fs::read(target).unwrap(), b"existing files always win");
+}
+
+#[test]
+fn canonical_runtime_is_independent_of_old_updater_assets_and_debian_packages() {
+    let mut data = release();
+    let assets = data["assets"].as_array_mut().unwrap();
+    for filename in ["multicad-1.10.0-linux-x64.zip", "toskcad_1.10.0_amd64.deb"] {
+        assets.push(asset(filename, 123));
+        assets.push(asset(&format!("{filename}.sha256"), 123));
+    }
+    let offer = pick(data.clone(), "1.0.0", Package::LinuxX64)
+        .unwrap()
+        .unwrap();
+    assert_eq!(offer.filename, "toskcad-1.10.0-linux-x64.zip");
+    data["assets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|asset| asset["name"] != "toskcad-1.10.0-linux-x64.zip");
+    assert!(pick(data, "1.0.0", Package::LinuxX64).unwrap().is_none());
 }

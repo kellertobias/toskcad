@@ -14,7 +14,7 @@ fn invoke_with_model_timings(
     flags: &[&str],
     timings: Option<&Path>,
 ) -> (bool, Value) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_multicad"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_toskcad"));
     command
         .arg("--command")
         .arg(request)

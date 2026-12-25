@@ -1,4 +1,4 @@
-//! Local MCP control of MultiCAD over the same typed Session, solver and
+//! Local MCP control of ToskCAD over the same typed Session, solver and
 //! native model APIs the desktop UI uses. No built-in AI model or chat.
 pub mod error;
 pub mod headless;

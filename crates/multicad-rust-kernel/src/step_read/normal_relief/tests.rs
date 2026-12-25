@@ -257,7 +257,7 @@ fn compound_member_order_and_header_names_do_not_change_full_boundary_matching()
     let text = writer
         .finish()
         .unwrap()
-        .replace("MultiCAD", "untrusted foreign label");
+        .replace("ToskCAD", "untrusted foreign label");
     let mut decoded = read_import_compound(&text, TOL).unwrap();
     decoded.reverse();
     for origin in [[0.; 3], [40., 20., 30.]] {

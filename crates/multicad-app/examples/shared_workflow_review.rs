@@ -290,7 +290,7 @@ pub fn build() -> Result<Scenario, Error> {
     first.settings.paper = PaperSize::A3;
     first.info = DrawingInfo {
         title: "Shared workflow".into(),
-        author: "MultiCAD".into(),
+        author: "ToskCAD".into(),
         project: "Checkpoint".into(),
         revision: "A".into(),
         checker: "QA".into(),
