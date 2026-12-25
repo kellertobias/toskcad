@@ -864,3 +864,50 @@ fn include_file_binds_parameters_locally_and_keeps_uuid_looking_labels() {
         900.
     );
 }
+
+#[test]
+fn include_file_reuses_only_identical_pinned_definitions_and_terrain() {
+    use multicad_model::project_references::prepare_include_project;
+    let mut source =
+        Session::new(open_project(&examples().join("wall-plug.tcd")).unwrap()).unwrap();
+    let ground = model::GroundDefinition::default();
+    let prepare_ground = |s: &Session, definition: &model::GroundDefinition| {
+        model::prepare_ground(s, s.revision(), actor(), Some(definition)).unwrap()
+    };
+    source.commit(prepare_ground(&source, &ground)).unwrap();
+    let mut host = Session::new(Document::new("Site").unwrap()).unwrap();
+    host.commit(prepare_ground(&host, &ground)).unwrap();
+    let original_terrain = model::ground(host.document()).unwrap();
+    let pins = symbols::definitions(source.document()).unwrap().len();
+    assert!(pins > 0);
+    let include = |host: &Session, source: &Session| {
+        prepare_include_project(
+            host,
+            host.revision(),
+            actor(),
+            &Default::default(),
+            &ProjectFile::new(source.document().clone()).unwrap(),
+            "Fixing",
+            Default::default(),
+        )
+    };
+    for _ in 0..2 {
+        let copy = include(&host, &source).unwrap();
+        host.commit(copy.prepared).unwrap();
+        assert_eq!(symbols::definitions(host.document()).unwrap().len(), pins);
+        assert_eq!(model::ground(host.document()).unwrap(), original_terrain);
+    }
+    source
+        .commit(prepare_ground(
+            &source,
+            &model::GroundDefinition {
+                elevation_mm: 100.,
+                ..ground
+            },
+        ))
+        .unwrap();
+    let failure = include(&host, &source).err().unwrap();
+    assert!(failure.message.contains("different terrain"));
+    assert_eq!(host.revision(), 3);
+    assert_eq!(model::ground(host.document()).unwrap(), original_terrain);
+}

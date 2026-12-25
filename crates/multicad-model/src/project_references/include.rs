@@ -296,6 +296,64 @@ fn avoid_weld_collision(
     Ok(())
 }
 
+/// These providers are unique by contract. A repeated inclusion may reuse
+/// an identical pin or terrain, but must never overwrite a host definition.
+fn shared_sources(host: &Document, source: &Document) -> Result<Remap, CommandError> {
+    use multicad_core::symbols;
+    let mut matched = Remap::new();
+    if let (Some((existing, ground)), Some((incoming, other))) = (
+        model::ground(host).map_err(invalid)?,
+        model::ground(source).map_err(invalid)?,
+    ) {
+        if ground != other {
+            return Err(failed(
+                "The included project has different terrain. A project can use only one ground definition.",
+            ));
+        }
+        matched.insert(incoming, existing);
+    }
+    let definitions = symbols::definitions(host).map_err(invalid)?;
+    if definitions.is_empty() {
+        return Ok(matched);
+    }
+    let by_revision: BTreeMap<_, _> = definitions
+        .iter()
+        .map(|(id, def)| ((def.symbol, &def.revision), (*id, def)))
+        .collect();
+    for (incoming, definition) in symbols::definitions(source).map_err(invalid)? {
+        if let Some((existing, pinned)) =
+            by_revision.get(&(definition.symbol, &definition.revision))
+        {
+            if *pinned != &definition {
+                return Err(failed(format!(
+                    "The host has different content for symbol {} revision {}",
+                    definition.name, definition.revision
+                )));
+            }
+            matched.insert(incoming, *existing);
+        }
+    }
+    let project_sources: BTreeMap<_, _> = symbols::project_sources(host)
+        .map_err(invalid)?
+        .into_iter()
+        .map(|(id, source)| (source.definition, (id, source)))
+        .collect();
+    for (incoming, mut record) in symbols::project_sources(source).map_err(invalid)? {
+        if let Some(host_definition) = matched.get(&record.definition)
+            && let Some((existing, pinned)) = project_sources.get(host_definition)
+        {
+            record.definition = *host_definition;
+            if pinned != &record {
+                return Err(failed(
+                    "The host already links this symbol to a different project source",
+                ));
+            }
+            matched.insert(incoming, *existing);
+        }
+    }
+    Ok(matched)
+}
+
 pub fn prepare_include_project(
     session: &Session,
     revision: u64,
@@ -331,7 +389,9 @@ pub fn prepare_include_project(
     let group = owner.id;
     let mut edits = vec![Mutation::Insert(owner)];
 
-    let (ids, symbol_owned) = copied_ids(document, &source.resources, group)?;
+    let (mut ids, symbol_owned) = copied_ids(document, &source.resources, group)?;
+    let shared = shared_sources(host, document)?;
+    ids.extend(&shared);
     let mut welds = model::welds(host)
         .map(|weld| model::read_weld(host, weld.id).map(|w| w.mark.trim().to_owned()))
         .collect::<Result<BTreeSet<_>, _>>()
@@ -342,6 +402,9 @@ pub fn prepare_include_project(
         .map(|e| e.name.clone())
         .collect();
     for entity in document.entities() {
+        if shared.contains_key(&entity.id) {
+            continue;
+        }
         // The host has one file card and parameter ordering preference.
         // Parameter entities and values are independent of their UI order.
         if matches!(&entity.data, EntityData::Extension { definition, .. }

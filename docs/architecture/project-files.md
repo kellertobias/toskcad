@@ -238,6 +238,9 @@ name conflicts are resolved. Existing parameter names in the host win.
 The group retains authored component hierarchy and hidden states. Project
 metadata, the active component, file preview and parameter ordering remain
 those of the host. A copy does not track later edits in the original file.
+Repeated copies can share an identical pinned symbol definition or project
+ground. Conflicting terrain, symbol content or project reference sources
+fail before the host changes. Weld marks are made unique within the host.
 
 At the original coordinates the model remains in its authored reference
 frame. A different position or rotation places the physical parts in native
