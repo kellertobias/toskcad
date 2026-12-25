@@ -271,6 +271,15 @@ fn shared_step_outer_preserves_frozen_existing_head_file_bytes() {
                 ([0.; 3], [1., 0., 0.], [0., 1., 0.])
             };
             let text = crate::step::write_profiled_screw(&s, o, u, v, 1e-7).unwrap();
+            // The frozen files predate the rename. Check all six current labels
+            // before comparing every other byte against the original fixture.
+            assert!(text.contains("FILE_DESCRIPTION(('ToskCAD analytic solid')"));
+            assert!(text.contains(
+                "FILE_NAME('ToskCAD','1970-01-01T00:00:00',(''),(''),'ToskCAD','ToskCAD'"
+            ));
+            assert!(text.contains("PRODUCT('ToskCAD','ToskCAD',"));
+            assert_eq!(text.matches("ToskCAD").count(), 6);
+            let text = text.replace("ToskCAD", "MultiCAD");
             let mut hash = 0xcbf29ce484222325u64;
             for byte in text.bytes() {
                 hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);

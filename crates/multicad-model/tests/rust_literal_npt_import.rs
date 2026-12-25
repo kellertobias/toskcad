@@ -505,7 +505,7 @@ fn actual_literal_export_worker_keeps_decoded_mass_intervals_and_atomic_publicat
                     if entry
                         .file_name()
                         .to_string_lossy()
-                        .starts_with(".multicad-export-")
+                        .starts_with(".toskcad-export-")
                     {
                         let staged = entry.path().join(&preview.artifacts[0].output.filename);
                         if staged.is_file() {

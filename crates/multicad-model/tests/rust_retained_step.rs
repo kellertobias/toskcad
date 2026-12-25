@@ -216,7 +216,7 @@ fn retained_step_worker_publishes_reopens_and_keeps_interval_mass_and_atomic_rol
                     if entry
                         .file_name()
                         .to_string_lossy()
-                        .starts_with(".multicad-export-")
+                        .starts_with(".toskcad-export-")
                     {
                         let staged = entry.path().join(&preview.artifacts[0].output.filename);
                         if staged.is_file() {
