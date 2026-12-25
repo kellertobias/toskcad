@@ -52,7 +52,7 @@ function cargo(args,options={}){
   return execFileSync('cargo',args,{cwd:root,maxBuffer:1<<30,...options});
 }
 // nextest stores the target directory as `target/`, and `archiveRunArguments`
-// extracts it to the workspace's `target/`. Tests launch `multicad` through
+// extracts it to the workspace's `target/`. Tests launch `toskcad` through
 // the compile-time CARGO_BIN_EXE path, so the archived binaries must be
 // compiled in exactly that directory, not the configured `target/cargo`.
 export function archiveTargetDirectory(workspace=root){

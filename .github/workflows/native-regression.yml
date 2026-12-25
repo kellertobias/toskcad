@@ -123,7 +123,7 @@ jobs:
         run: cargo nextest run -p multicad-model --lib --locked forward_slash_models_resolve_beside_a_canonical_board_directory
       - name: Project file round trip, recovery, compatibility and damage (scenario projects)
         if: matrix.group == 'files'
-        run: "cargo nextest run -p multicad-app --locked --no-fail-fast --bin multicad files::"
+        run: "cargo nextest run -p multicad-app --locked --no-fail-fast --bin toskcad files::"
       - name: Project container codec and recovery identity
         if: matrix.group == 'files'
         run: >-

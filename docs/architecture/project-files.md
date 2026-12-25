@@ -18,13 +18,13 @@ extension. Only the file name changed; the container below is unchanged.
   dialog result with no extension gets `.tcd`. Reusable symbol-library files use
   the same rule.
 - **Legacy `.multicad` files:** Open, recent projects, library entries and
-  `multicad --mcp --project` still accept them. Save on an open legacy file
+  `toskcad --mcp --project` still accept them. Save on an open legacy file
   replaces that file in place, with the usual stamp/conflict check. Nothing is
   renamed, moved or converted automatically. To get a `.tcd` copy, use Save As.
 - **Other extensions are refused** for native saves, so a source snapshot JSON
   cannot be overwritten with a native container.
 - **Open dialogs** list `tcd`, `TCD`, `multicad` and `MULTICAD`.
-- **Command line:** `multicad PROJECT.tcd` opens that project in the window. This
+- **Command line:** `toskcad PROJECT.tcd` opens that project in the window. This
   is the path Windows and Linux file associations use.
 - **macOS:** the app bundle exports `de.tokenet.toskcad.project` (`.tcd`) and
   `de.tokenet.multicad.project` (legacy `.multicad`), both conforming to
@@ -33,15 +33,15 @@ extension. Only the file name changed; the container below is unchanged.
   launching, so a Finder double-click, *Open With* or a drop on the Dock icon
   queues the files. Each opens through the ordinary open path in its own tab; an
   already open file is activated instead of read again.
-- **Linux:** the archive layout's `multicad.desktop` passes `%f` and lists
+- **Linux:** the archive layout's `toskcad.desktop` passes `%f` and lists
   `application/x-toskcad-project` and `application/x-multicad-project`.
   `share/mime/packages/toskcad.xml` defines both globs case-insensitively.
-  Nothing installs these files yet.
+  Debian packages install both declarations and the application icon.
 - **Windows:** no installer or registry association exists yet.
-- **Not renamed:** internal recovery snapshots keep their `.recovery.multicad`
-  names inside the per-user recovery folder. Review example generators and
-  existing files under `artifacts/` keep their recorded names; they open as
-  legacy projects.
+- **Recovery migration** copies old snapshots into the new profile with the
+  suffix `.recovery.tcd`. The reader still accepts `.recovery.multicad`.
+  New saves use a persistent `.toskcad-save.lock` and also observe legacy
+  locks when present. Close older installations before editing the same file.
 
 The container codec is owned by
 [`project_file`](../../crates/multicad-core/src/project_file/mod.rs). This reference
@@ -197,7 +197,7 @@ immutable ownership across these snapshots.
 
 Save creates a temporary file in the destination directory, writes and flushes it,
 synchronizes the file, then publishes through replacement. A persistent advisory
-lock serializes cooperating MultiCAD writers. Expected destination stamps are
+lock serializes cooperating ToskCAD writers. Expected destination stamps are
 checked before serialization and immediately before publication. The returned
 published file handle supplies the save receipt. Save As requires confirmation
 before replacing an existing native project; a stale destination is rejected.
@@ -216,7 +216,7 @@ preserving other sessions and manual checkpoints. Slot reuse verifies document,
 recovery and slot identities. Manual checkpoints allocate separate files. No
 recovery files are deleted automatically.
 
-Recovery files live in `MultiCAD/recovery` under macOS Application Support, Windows
+Recovery files live in `ToskCAD/recovery` under macOS Application Support, Windows
 Local AppData, or Linux XDG state home (falling back to `~/.local/state`). Discovery
 scans checked manifests and retains the newest 512 entries by recorded timestamp;
 other snapshots remain on disk. Missing platform state environment variables

@@ -4,7 +4,7 @@ import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
-import {assembleRuntime,auditRuntime,extractSourceCommit,bundledExamplePath,checkProjectContainer,collectNotices,isNoticeFile,mcpSmoke,MCP_SMOKE_EXAMPLE,peImports,runtimeExecutable,rustBuildArgs,stagePortableResources,stageSourceSupport,validateExamples,validateBundledLibrary,verifyWindowsIcon} from './native-package.mjs';
+import {assembleRuntime,stageLegacyUpdate,auditRuntime,extractSourceCommit,bundledExamplePath,checkProjectContainer,collectNotices,isNoticeFile,mcpSmoke,MCP_SMOKE_EXAMPLE,peImports,runtimeExecutable,rustBuildArgs,stagePortableResources,stageSourceSupport,validateExamples,validateBundledLibrary,verifyWindowsIcon} from './native-package.mjs';
 import {windowsImageFixture} from './windows-image.fixture.mjs';
 import {readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -28,7 +28,7 @@ test('all runtime resources and source instructions use the owned Rust kernel',(
     }
     assert(existsSync(join(layout.resources,'examples/examples.json')));
     assert(existsSync(join(layout.resources,'library/library.json')));
-    assert.match(readFileSync(join(stage,'README.txt'),'utf8'),/MultiCAD Rust kernel/);
+    assert.match(readFileSync(join(stage,'README.txt'),'utf8'),/ToskCAD Rust kernel/);
     mkdirSync(source);
     const commit='a'.repeat(40);
     stageSourceSupport(source,commit,'1.2.3');
@@ -186,14 +186,14 @@ test('native development layout preserves executable, bundle identity and notice
     const iconName=process.platform==='darwin'?'AppIcon.icns':process.platform==='win32'?'AppIcon.ico':'AppIcon.png';
     assert.deepEqual(readFileSync(join(layout.resources,iconName)),readFileSync(new URL(`../assets/branding/app/${iconName}`,import.meta.url)));
     if(process.platform==='linux'){
-      const desktop=readFileSync(join(stage,'multicad.desktop'),'utf8');
-      assert.match(desktop,/^Icon=multicad$/m);
-      assert.match(desktop,/^Exec=multicad %f$/m);
+      const desktop=readFileSync(join(stage,'toskcad.desktop'),'utf8');
+      assert.match(desktop,/^Icon=toskcad$/m);
+      assert.match(desktop,/^Exec=toskcad %f$/m);
       assert.match(desktop,/^MimeType=application\/x-toskcad-project;application\/x-multicad-project;$/m);
       const mime=readFileSync(join(stage,'share/mime/packages/toskcad.xml'),'utf8');
       assert.match(mime,/<glob pattern="\*\.tcd" case-sensitive="false"\/>/);
       assert.match(mime,/<glob pattern="\*\.multicad" case-sensitive="false"\/>/);
-      assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/apps/multicad.png')),readFileSync(new URL('../assets/branding/app/multicad.png',import.meta.url)));
+      assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/apps/toskcad.png')),readFileSync(new URL('../assets/branding/app/toskcad.png',import.meta.url)));
     }
     assert(!existsSync(join(layout.resources,'OCCT-LGPL-EXCEPTION.txt')));
     const cantarell=readFileSync(join(layout.resources,'third-party/bundled-fonts/Cantarell-Regular.txt'),'utf8');
@@ -204,7 +204,7 @@ test('native development layout preserves executable, bundle identity and notice
     assert.match(readme,/Native \.tcd projects support save\/open/);
     assert.match(readme,/existing \.multicad projects still open and save in place/);
     assert.match(readme,/workflows remain under development/);
-    assert.match(readme,/multicad --mcp serves a local MCP client over stdin\/stdout; it opens no network port/);
+    assert.match(readme,/toskcad --mcp serves a local MCP client over stdin\/stdout; it opens no network port/);
     assert.doesNotMatch(readme,/project format.*not implemented|CAD workspaces.*not implemented|unsigned native development host/);
     // Every listed demo ships byte-identical, with its manifest, in the
     // platform's resources folder; nothing else from examples/ is copied.
@@ -216,7 +216,7 @@ test('native development layout preserves executable, bundle identity and notice
     const hardware=validateBundledLibrary();
     assert.equal(hardware.projects.length,183);
     for(const name of hardware.files)assert.deepEqual(readFileSync(join(layout.resources,'library',...name.split('/'))),readFileSync(new URL(`../library/${name}`,import.meta.url)),name);
-    if(process.platform==='darwin')assert.equal(layout.resources,join(stage,'MultiCAD.app/Contents/Resources'));
+    if(process.platform==='darwin')assert.equal(layout.resources,join(stage,'ToskCAD.app/Contents/Resources'));
     else assert.equal(layout.resources,join(stage,'resources'));
     assert.match(readme,/Bundled examples \(Examples, or the welcome screen with no recent projects\): 2 m cabinet with doors, drawers and System 32 shelves, Workbench with a welded frame, C-channel front panel, Adjustable drill guide, Linden House and Workshop, Pantry shelves, Kitchen base, Dining table, Reading table, Sofa, Window seat, Bed, Wardrobe, Vanity, Mirror, Linen cabinet, Towel rail, Toolcase, Linked motion mechanisms, Bookcase with heavy books, Screw shear, Weld load, Wall plug\./);
     assert.match(readme,/editable copy in Documents\/ToskCAD Examples/);
@@ -227,17 +227,23 @@ test('macOS development bundle declares its principal class and seals every reso
   const directory=mkdtempSync(join(tmpdir(),'multicad-macos-seal-'));
   try{
     const stage=join(directory,'stage'),layout=assembleRuntime(stage,executableFixture(directory),'1.2.3-dev');
-    const bundle=join(stage,'MultiCAD.app');
+    const bundle=join(stage,'ToskCAD.app');
+    const alias=join(bundle,'Contents/MacOS/multicad');
+    execFileSync(alias,['--version']);
+    const legacy=stageLegacyUpdate(stage,join(directory,'old'));
+    assert(legacy.endsWith('/MultiCAD.app/Contents/MacOS/multicad'));
+    execFileSync(legacy);
+    execFileSync('codesign',['--verify','--deep','--strict',join(directory,'old/MultiCAD.app')]);
     const plist=join(bundle,'Contents/Info.plist');
     assert.equal(execFileSync('plutil',['-extract','NSPrincipalClass','raw','-o','-',plist],{encoding:'utf8'}).trim(),'NSApplication');
     assert.equal(execFileSync('plutil',['-extract','CFBundleIconFile','raw','-o','-',plist],{encoding:'utf8'}).trim(),'AppIcon.icns');
     assert.equal(execFileSync('plutil',['-extract','CFBundleShortVersionString','raw','-o','-',plist],{encoding:'utf8'}).trim(),'1.2.3');
     // Document types: .tcd is the current ToskCAD project; .multicad stays openable.
     const info=JSON.parse(execFileSync('plutil',['-convert','json','-o','-',plist],{encoding:'utf8'}));
-    assert.equal(info.CFBundleIdentifier,'de.tokenet.multicad');
+    assert.equal(info.CFBundleIdentifier,'de.tokenet.toskcad');
     assert.equal(info.CFBundleName,'ToskCAD');
     assert.equal(info.CFBundleDisplayName,'ToskCAD');
-    assert.equal(info.CFBundleExecutable,'multicad');
+    assert.equal(info.CFBundleExecutable,'toskcad');
     const exported=Object.fromEntries(info.UTExportedTypeDeclarations.map(type=>[type.UTTypeIdentifier,type]));
     assert.deepEqual(exported['de.tokenet.toskcad.project'].UTTypeTagSpecification['public.filename-extension'],['tcd']);
     assert.deepEqual(exported['de.tokenet.multicad.project'].UTTypeTagSpecification['public.filename-extension'],['multicad']);
@@ -343,7 +349,7 @@ test('package validation lists every shipped demo and refuses missing, unlisted 
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
 
-// A stand-in stdio server (not MultiCAD) exercises the client side of the
+// A stand-in stdio server (not ToskCAD) exercises the client side of the
 // packaged MCP smoke: protocol order, backend identity and STEP closure.
 function fakeMcpServer(directory,{backend='rust',step='ISO-10303-21;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n',exitCode=0,parts=[{part:'p1',volume_mm3:12}]}={}){
   const script=join(directory,'fake-mcp.mjs');
@@ -353,7 +359,7 @@ if(args[0]!=='--mcp'||!args.includes('--project'))process.exit(9);
 const reply=(id,result)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\\n');
 const tool=(id,value)=>reply(id,{content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value});
 createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);
-  if(m.method==='initialize')reply(m.id,{serverInfo:{name:'multicad'},capabilities:{tools:{}}});
+  if(m.method==='initialize')reply(m.id,{serverInfo:{name:'toskcad'},capabilities:{tools:{}}});
   else if(m.method==='tools/call'){const n=m.params.name;
     if(n==='document_info')tool(m.id,{geometry_backend:${JSON.stringify(backend)},project_path:process.argv[process.argv.indexOf('--project')+1],revision:0,name:'Front panel'});
     else if(n==='evaluate_model')tool(m.id,{parts:${JSON.stringify(parts)}});
@@ -367,12 +373,12 @@ test('packaged MCP smoke opens a project, requires the Rust backend and a comple
   try{
     const project=join(directory,'front-panel.tcd');writeFileSync(project,'');
     const options=extra=>({project,exportDirectory:join(directory,'export'),timeoutMs:30000,...extra});
-    const summary=await mcpSmoke('multicad',options({spawnProcess:fakeMcpServer(directory)}));
-    assert.deepEqual(summary,{serverName:'multicad',geometryBackend:'rust',document:'Front panel',parts:1,exported:'p1',stepBytes:46});
-    await assert.rejects(mcpSmoke('multicad',options({spawnProcess:fakeMcpServer(directory,{backend:'opencascade'})})),/geometry backend opencascade/);
-    await assert.rejects(mcpSmoke('multicad',options({spawnProcess:fakeMcpServer(directory,{parts:[{part:'p1',volume_mm3:0}]})})),/no solid part/);
-    await assert.rejects(mcpSmoke('multicad',options({spawnProcess:fakeMcpServer(directory,{step:'ISO-10303-21;\nDATA;\n'})})),/complete ISO 10303-21/);
-    await assert.rejects(mcpSmoke('multicad',options({spawnProcess:fakeMcpServer(directory,{exitCode:3})})),/exited with 3/);
+    const summary=await mcpSmoke('toskcad',options({spawnProcess:fakeMcpServer(directory)}));
+    assert.deepEqual(summary,{serverName:'toskcad',geometryBackend:'rust',document:'Front panel',parts:1,exported:'p1',stepBytes:46});
+    await assert.rejects(mcpSmoke('toskcad',options({spawnProcess:fakeMcpServer(directory,{backend:'opencascade'})})),/geometry backend opencascade/);
+    await assert.rejects(mcpSmoke('toskcad',options({spawnProcess:fakeMcpServer(directory,{parts:[{part:'p1',volume_mm3:0}]})})),/no solid part/);
+    await assert.rejects(mcpSmoke('toskcad',options({spawnProcess:fakeMcpServer(directory,{step:'ISO-10303-21;\nDATA;\n'})})),/complete ISO 10303-21/);
+    await assert.rejects(mcpSmoke('toskcad',options({spawnProcess:fakeMcpServer(directory,{exitCode:3})})),/exited with 3/);
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
 test('the packaged MCP smoke opens a listed bundled example',()=>{

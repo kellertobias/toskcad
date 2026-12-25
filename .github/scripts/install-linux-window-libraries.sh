@@ -14,4 +14,4 @@ options=(
   -o Acquire::Retries=3
 )
 sudo apt-get "${options[@]}" update --error-on=any
-sudo apt-get "${options[@]}" install -y libwayland-dev libxkbcommon-dev
+sudo apt-get "${options[@]}" install -y libwayland-dev libxkbcommon-dev dpkg-dev

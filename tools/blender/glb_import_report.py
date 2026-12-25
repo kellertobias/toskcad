@@ -1,4 +1,4 @@
-"""Import a MultiCAD GLB into an empty Blender scene and report what Blender
+"""Import a ToskCAD GLB into an empty Blender scene and report what Blender
 sees: every mesh object with its parent chain, world bounds in meters, shared
 mesh data and material base color. Developer verification only; run with
 

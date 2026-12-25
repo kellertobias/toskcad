@@ -13,7 +13,7 @@ of existing sketches does not change.
 
 ```json
 { "id": "<uuid>",
-  "style": { "text": "MultiCAD\nlabel", "font": "cantarell_regular",
+  "style": { "text": "ToskCAD\nlabel", "font": "cantarell_regular",
              "height_mm": 6.0, "position_mm": [10.0, 5.0], "anchor": "center",
              "rotation_deg": 0.0, "alignment": "center" } }
 ```

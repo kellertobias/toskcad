@@ -36,14 +36,14 @@ function Test-DesktopLaunch([string]$Target, [switch]$OpenProject) {
             Start-Sleep -Milliseconds 250
             $app.Refresh()
             if ($app.HasExited) {
-                $detail = Get-ChildItem -LiteralPath $env:TEMP -Filter 'multicad-startup-*.log' |
+                $detail = Get-ChildItem -LiteralPath $env:TEMP -Filter 'toskcad-startup-*.log' |
                     ForEach-Object { Get-Content -LiteralPath $_.FullName -TotalCount 5 }
                 throw "Desktop startup failed with exit code $($app.ExitCode) $detail"
             }
             if ([DateTime]::UtcNow -gt $limit) { throw "Desktop not ready for $Target (title $($app.MainWindowTitle), project $OpenProject)" }
             $ready = $app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -like '*ToskCAD*' -and $app.Responding
             if ($OpenProject -and $ready) {
-                $recent = Join-Path $env:LOCALAPPDATA 'MultiCAD\recent-projects.json'
+                $recent = Join-Path $env:LOCALAPPDATA 'ToskCAD\recent-projects.json'
                 $ready = (Test-Path -LiteralPath $recent) -and
                     ((Get-Content -LiteralPath $recent -Raw -Encoding UTF8 | ConvertFrom-Json).projects.path -contains $Project)
             }

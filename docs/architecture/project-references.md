@@ -118,7 +118,7 @@ revision, the state and the file.
 ### Bundled examples
 
 `bundled_example_dirs` returns the existing folders among the
-`MULTICAD_EXAMPLES_DIR` override, `MultiCAD.app/Contents/Resources/examples`
+`MULTICAD_EXAMPLES_DIR` override, `ToskCAD.app/Contents/Resources/examples`
 (macOS) and `resources/examples` next to the executable (Windows and Linux
 archive layout), the same layout the Examples gallery
 (`multicad_ui::examples::candidates`, CAD-186) packages. A user's copy of the

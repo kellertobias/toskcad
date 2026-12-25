@@ -6,12 +6,12 @@ import {basename,join} from 'node:path';
 import {auditRuntime,mcpSmoke} from './native-package.mjs';
 import {requireVersion} from './release-policy.mjs';
 
-export const portableName=version=>`multicad-${requireVersion(version)}-windows-x64.exe`;
+export const portableName=version=>`toskcad-${requireVersion(version)}-windows-x64.exe`;
 
 export function verifyInvalidOption(executable,{cwd,env}={}){
   const invalid=spawnSync(executable,['--invalid-option'],{cwd,env,encoding:'utf8',timeout:30000});
   if(invalid.error)throw invalid.error;
-  const expected='multicad: unsupported argument "--invalid-option"; see --help';
+  const expected='toskcad: unsupported argument "--invalid-option"; see --help';
   if(invalid.status!==2||invalid.stdout!==''||invalid.stderr.trimEnd()!==expected){
     const {status,stdout,stderr}=invalid;
     throw new Error(`Expected exit 2, empty stdout and "${expected}" on stderr, received ${JSON.stringify({status,stdout,stderr}).slice(0,512)}`);

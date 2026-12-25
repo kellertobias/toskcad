@@ -1,4 +1,4 @@
-"""Import a MultiCAD render handoff GLB into an empty Blender scene and
+"""Import a ToskCAD render handoff GLB into an empty Blender scene and
 report what Blender sees: mesh objects with parent chains, world bounds in
 meters, shared mesh data and Principled BSDF values; the camera with its
 projection, world location and view direction; lights with type, energy,

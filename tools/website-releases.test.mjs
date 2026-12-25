@@ -10,6 +10,23 @@ function fixture(tag = 'v1.2.3') {
   return { tag_name: tag, html_url: `${base}/releases/tag/${tag}`, published_at: '2026-10-31T12:00:00Z',
     assets: names.map(name => ({ name, size: 1048576, browser_download_url: `${base}/releases/download/${tag}/${name}` })) };
 }
+test('ToskCAD downloads take precedence over upgrade aliases and require matching DEB checksums', () => {
+  const release = fixture();
+  const add = name => release.assets.push({ name, size: 1024, browser_download_url: `${base}/releases/download/v1.2.3/${name}` });
+  for (const { name } of [...release.assets]) add(name.replace('multicad-', 'toskcad-'));
+  for (const arch of ['amd64', 'arm64']) {
+    add(`toskcad_1.2.3_${arch}.deb`);
+    add(`toskcad_1.2.3_${arch}.deb.sha256`);
+  }
+  const rows = downloadsFor(release);
+  assert(rows.every(row => row.binary.name.startsWith('toskcad-')));
+  assert.equal(rows[2].debian.file.name, 'toskcad_1.2.3_amd64.deb');
+  assert.equal(rows[3].debian.file.name, 'toskcad_1.2.3_arm64.deb');
+  release.assets.pop();
+  assert.equal(downloadsFor(release)[3].debian, null);
+  release.assets = release.assets.filter(a => a.name !== 'toskcad-1.2.3-linux-x64-sources.zip');
+  assert.equal(downloadsFor(release)[2].debian, null);
+});
 test('release page selects exact runtime, source and checksum assets for every platform', () => {
   const downloads = downloadsFor(fixture());
   assert.equal(downloads.length, 4);

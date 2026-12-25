@@ -1,6 +1,6 @@
 // Native runtime layout, source/notice closure and packaged smoke checks.
 import {execFileSync,spawn} from 'node:child_process';
-import {copyFileSync,existsSync,lstatSync,mkdirSync,mkdtempSync,rmSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs';
+import {cpSync,renameSync,copyFileSync,existsSync,lstatSync,mkdirSync,mkdtempSync,rmSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
@@ -200,7 +200,7 @@ export function bundleLibrary(resources,directory=join(root,'library')){
   for(const file of checked.files){const destination=join(target,...file.split('/'));mkdirSync(dirname(destination),{recursive:true});copyFileSync(join(directory,...file.split('/')),destination);}
   return checked;
 }
-export function runtimeExecutable(stage,platform=process.platform){return platform==='darwin'?join(stage,'MultiCAD.app/Contents/MacOS/multicad'):join(stage,platform==='win32'?'multicad.exe':'multicad');}
+export function runtimeExecutable(stage,platform=process.platform){return platform==='darwin'?join(stage,'ToskCAD.app/Contents/MacOS/toskcad'):join(stage,platform==='win32'?'toskcad.exe':'toskcad');}
 // The current development/archive policy is ad-hoc signing. Seal the outer
 // bundle after its resources; a copied executable signature does not seal a
 // newly assembled app. Publisher signing must follow the final resource write.
@@ -230,28 +230,69 @@ export function assembleRuntime(stage,binary,version){
   mkdirSync(stage,{recursive:true});
   const executable=runtimeExecutable(stage);mkdirSync(dirname(executable),{recursive:true});copyFileSync(binary,executable);
   if(process.platform==='darwin'){
-    const contents=join(stage,'MultiCAD.app/Contents');
-    writeFileSync(join(contents,'Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>multicad</string><key>CFBundleIdentifier</key><string>de.tokenet.multicad</string><key>CFBundleName</key><string>ToskCAD</string><key>CFBundleDisplayName</key><string>ToskCAD</string><key>CFBundleDevelopmentRegion</key><string>en</string><key>CFBundleLocalizations</key><array><string>en</string><string>de</string></array><key>CFBundleIconFile</key><string>AppIcon.icns</string><key>CFBundlePackageType</key><string>APPL</string><key>NSPrincipalClass</key><string>NSApplication</string><key>CFBundleShortVersionString</key><string>${escapeXML(version.split('-')[0])}</string><key>CFBundleVersion</key><string>${escapeXML(version.split('-')[0])}</string><key>LSMinimumSystemVersion</key><string>13.0</string><key>NSHighResolutionCapable</key><true/>${macOSDocumentTypes()}</dict></plist>\n`);
+    const contents=join(stage,'ToskCAD.app/Contents');
+    writeFileSync(join(contents,'Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>toskcad</string><key>CFBundleIdentifier</key><string>de.tokenet.toskcad</string><key>CFBundleName</key><string>ToskCAD</string><key>CFBundleDisplayName</key><string>ToskCAD</string><key>CFBundleDevelopmentRegion</key><string>en</string><key>CFBundleLocalizations</key><array><string>en</string><string>de</string></array><key>CFBundleIconFile</key><string>AppIcon.icns</string><key>CFBundlePackageType</key><string>APPL</string><key>NSPrincipalClass</key><string>NSApplication</string><key>CFBundleShortVersionString</key><string>${escapeXML(version.split('-')[0])}</string><key>CFBundleVersion</key><string>${escapeXML(version.split('-')[0])}</string><key>LSMinimumSystemVersion</key><string>13.0</string><key>NSHighResolutionCapable</key><true/>${macOSDocumentTypes()}</dict></plist>\n`);
   }else if(process.platform==='linux'){
-    writeFileSync(join(stage,'multicad.desktop'),`[Desktop Entry]\nType=Application\nName=ToskCAD\nExec=multicad %f\nIcon=multicad\nTerminal=false\nCategories=Graphics;Engineering;\nMimeType=${PROJECT_TYPES.map(type=>type.mime).join(';')};\n`);
+    writeFileSync(join(stage,'toskcad.desktop'),`[Desktop Entry]\nType=Application\nName=ToskCAD\nExec=toskcad %f\nIcon=toskcad\nTerminal=false\nCategories=Graphics;Engineering;\nMimeType=${PROJECT_TYPES.map(type=>type.mime).join(';')};\n`);
     const mime=join(stage,'share/mime/packages');mkdirSync(mime,{recursive:true});
     writeFileSync(join(mime,'toskcad.xml'),`<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n${PROJECT_TYPES.map(type=>`  <mime-type type="${type.mime}">\n    <comment>${escapeXML(type.name)}</comment>\n    <glob pattern="*.${type.extension}" case-sensitive="false"/>\n  </mime-type>\n`).join('')}</mime-info>\n`);
     const icons=join(stage,'share/icons/hicolor/512x512/apps');mkdirSync(icons,{recursive:true});
-    copyFileSync(join(root,'assets/branding/app/multicad.png'),join(icons,'multicad.png'));
+    copyFileSync(join(root,'assets/branding/app/toskcad.png'),join(icons,'toskcad.png'));
   }
-  const resources=process.platform==='darwin'?join(stage,'MultiCAD.app/Contents/Resources'):join(stage,'resources');
+  const resources=process.platform==='darwin'?join(stage,'ToskCAD.app/Contents/Resources'):join(stage,'resources');
   const iconName=process.platform==='darwin'?'AppIcon.icns':process.platform==='win32'?'AppIcon.ico':'AppIcon.png';
   const examples=bundleResources(resources,iconName);
-  const build='native development build with the MultiCAD Rust kernel.';
-  writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window, or pass one PROJECT.tcd to open it; --diagnostics is headless.\nmulticad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open MultiCAD.app. Windows: run multicad.exe. Linux: run ./multicad on an Ubuntu 24.04+ desktop with graphics drivers. On Raspberry Pi, use the Linux ARM64 archive and Raspberry Pi OS (64-bit) Desktop based on Debian Trixie.\nNo Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
+  const build='native development build with the ToskCAD Rust kernel.';
+  writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window, or pass one PROJECT.tcd to open it; --diagnostics is headless.\ntoskcad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open ToskCAD.app. Windows: run toskcad.exe. Linux: run ./toskcad on an Ubuntu 24.04+ desktop with graphics drivers. On Raspberry Pi, use the Linux ARM64 archive and Raspberry Pi OS (64-bit) Desktop based on Debian Trixie.\nNo Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
+  // Old MCP clients and scripts may use a fixed executable path. The POSIX
+  // launcher replaces itself, preserving stdin/stdout and signal handling.
+  if(process.platform==='win32')copyFileSync(executable,join(stage,'multicad.exe'));
+  else if(process.platform==='darwin'){
+    // Contents/MacOS must contain sealed native code, even for an alias.
+    const launcher=join(dirname(executable),'multicad');
+    run('rustc',['--edition=2024','-O','tools/macos-legacy-launcher.rs','-o',launcher],
+      {env:{...process.env,MACOSX_DEPLOYMENT_TARGET:'13.0'}});
+    run('codesign',['--force','--sign','-',launcher]);
+  }else writeFileSync(join(dirname(executable),'multicad'),
+    '#!/bin/sh\nexec "$(dirname "$0")/toskcad" "$@"\n',{mode:0o755});
   sealMacOSBundle(resources);
   return {executable,resources};
+}
+
+// Updaters through 0.55 check exact archive, executable, bundle and
+// desktop entry names before replacing an installation. Give those clients
+// the same tested build under the layout they know. New clients use ToskCAD.
+export function stageLegacyUpdate(stage,legacy) {
+  cpSync(stage,legacy,{recursive:true});
+  const canonical=runtimeExecutable(legacy);
+  const old=join(dirname(canonical),process.platform==='win32'?'multicad.exe':'multicad');
+  rmSync(old);
+  renameSync(canonical,old);
+  if(process.platform==='darwin'){
+    const contents=join(legacy,'MultiCAD.app/Contents');
+    renameSync(join(legacy,'ToskCAD.app'),join(legacy,'MultiCAD.app'));
+    const plist=join(contents,'Info.plist');
+    writeFileSync(plist,readFileSync(plist,'utf8')
+      .replace('<string>toskcad</string>','<string>multicad</string>')
+      .replace('<string>de.tokenet.toskcad</string>','<string>de.tokenet.multicad</string>'));
+    sealMacOSBundle(join(contents,'Resources'));
+    return join(contents,'MacOS/multicad');
+  }
+  if(process.platform==='linux'){
+    const icons=join(legacy,'share/icons/hicolor/512x512/apps');
+    renameSync(join(icons,'toskcad.png'),join(icons,'multicad.png'));
+    const entry=join(legacy,'toskcad.desktop');
+    writeFileSync(join(legacy,'multicad.desktop'),readFileSync(entry,'utf8')
+      .replace('Exec=toskcad','Exec=multicad').replace('Icon=toskcad','Icon=multicad'));
+    rmSync(entry);
+  }
+  return old;
 }
 
 export function stageSourceSupport(destination,commit,version){
   const native=join(destination,'artifacts/native-deps');
   if(existsSync(native))throw new Error('Source tree contains obsolete native dependency assets');
-  writeFileSync(join(destination,'SOURCE-REPRODUCTION.md'),`# ToskCAD ${version}\n\nSource commit: ${commit}\n\nThis tree contains the exact application source, Cargo.lock and vendored Cargo dependencies. The application uses the MultiCAD Rust geometry kernel. Install the pinned Rust toolchain and the platform SDK, then run:\n\n    MULTICAD_RELEASE_VERSION=${version} MULTICAD_BUILD_COMMIT=${commit} cargo build ${rustBuildArgs.join(' ')} --offline\n\nOn PowerShell set both environment variables before running Cargo. For the standalone executable, use the Windows x64 source archive and set \`$env:MULTICAD_PORTABLE_RESOURCES = (Resolve-Path .\\portable-resources).Path\` before building. The exact resources and notices embedded in the release are included in that directory.\n\nOn macOS, Apple Command Line Tools compile the AppKit/Foundation window adapter. Linux builds require the Wayland and XKB development libraries listed in docs/RELEASING.md. The offline source rebuild uses the pinned Rust toolchain and platform SDK.\n`);
+  writeFileSync(join(destination,'SOURCE-REPRODUCTION.md'),`# ToskCAD ${version}\n\nSource commit: ${commit}\n\nThis tree contains the exact application source, Cargo.lock and vendored Cargo dependencies. The application uses the ToskCAD Rust geometry kernel. Install the pinned Rust toolchain and the platform SDK, then run:\n\n    MULTICAD_RELEASE_VERSION=${version} MULTICAD_BUILD_COMMIT=${commit} cargo build ${rustBuildArgs.join(' ')} --offline\n\nOn PowerShell set both environment variables before running Cargo. For the standalone executable, use the Windows x64 source archive and set \`$env:MULTICAD_PORTABLE_RESOURCES = (Resolve-Path .\\portable-resources).Path\` before building. The exact resources and notices embedded in the release are included in that directory.\n\nOn macOS, Apple Command Line Tools compile the AppKit/Foundation window adapter. Linux builds require the Wayland and XKB development libraries listed in docs/RELEASING.md. The offline source rebuild uses the pinned Rust toolchain and platform SDK.\n`);
 }
 // The exact source tree includes the website and its native screenshots.
 // Keep the tar out of process memory and outside the tree being packaged.
@@ -338,7 +379,7 @@ export async function mcpSmoke(executable,{project,exportDirectory,cwd,env,timeo
   };
   const workflow=async()=>{
     const init=await request('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'multicad-package-smoke',version:'1.0'}});
-    if(init.result?.serverInfo?.name!=='multicad'||typeof init.result?.capabilities?.tools!=='object')throw new Error('Packaged MCP server did not identify as MultiCAD');
+    if(init.result?.serverInfo?.name!=='toskcad'||typeof init.result?.capabilities?.tools!=='object')throw new Error('Packaged MCP server did not identify as ToskCAD');
     send({jsonrpc:'2.0',method:'notifications/initialized',params:{}});
     const info=await call('document_info');
     if(info.geometry_backend!=='rust')throw new Error(`Packaged MCP server reports geometry backend ${info.geometry_backend}`);

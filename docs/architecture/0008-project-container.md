@@ -61,7 +61,7 @@ replace manufacturing source. Capability checks prevent silent interpretation of
 new plane semantics by an older reader. Bounded streaming avoids assembling a
 second copy of every payload for a save.
 
-The container is uncompressed and requires a MultiCAD-aware reader. Large embedded
+The container is uncompressed and requires a ToskCAD-aware reader. Large embedded
 payloads can therefore increase disk usage. Checksums detect corruption rather
 than authenticate an author. Providers still own native payload validation and
 must include their external evaluation dependencies in cache keys.

@@ -5,7 +5,8 @@ import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {requireCommit,requireVersion} from './release-policy.mjs';
 import {packageTestArguments,workspaceDocTestArguments} from './native-test-shard.mjs';
-import {assembleRuntime,auditRuntime,bundledExamplePath,collectNotices,createSourceTree,mcpSmoke,rustBuildArgs,stagePortableResources,verifyWindowsIcon} from './native-package.mjs';
+import {buildDebian,debianName,verifyDebian} from './debian-package.mjs';
+import {assembleRuntime,stageLegacyUpdate,auditRuntime,bundledExamplePath,collectNotices,createSourceTree,mcpSmoke,rustBuildArgs,stagePortableResources,verifyWindowsIcon} from './native-package.mjs';
 import {checkDiagnostics,checkStaticCode} from './verify-rust-runtime.mjs';
 import {portableName,smokePortable} from './windows-portable.mjs';
 export {assembleRuntime} from './native-package.mjs';
@@ -13,13 +14,14 @@ export {assembleRuntime} from './native-package.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 export const targets=Object.freeze(['linux-x64','linux-arm64','macos-arm64','windows-x64']);
 export const outputDirectory=join(root,'artifacts/release');
+const legacyName=name=>name.replace(/^toskcad-/,'multicad-');
 const kind='native-development-host';
 const windowsTarget='windows-x64';
 const hostTarget=()=>`${{darwin:'macos',win32:'windows',linux:'linux'}[process.platform]}-${process.arch}`;
 const run=(command,args,options={})=>execFileSync(command,args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe'],...options})?.trim()??'';
 export const digest=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
-export const archiveName=(version,target)=>`multicad-${requireVersion(version)}-${target}.zip`;
-export const sourceName=(version,target)=>`multicad-${requireVersion(version)}-${target}-sources.zip`;
+export const archiveName=(version,target)=>`toskcad-${requireVersion(version)}-${target}.zip`;
+export const sourceName=(version,target)=>`toskcad-${requireVersion(version)}-${target}-sources.zip`;
 export function validateDescriptor(value,version,commit,target,archiveHash){
   requireVersion(version);requireCommit(commit);
   if(!targets.includes(target)||value.version!==version||value.tag!==`v${version}`||value.commit!==commit||value.target!==target||value.sha256!==archiveHash||value.archive!==archiveName(version,target)||value.kind!==kind||value.geometryBackend!=='rust'||Object.hasOwn(value,'nativeSourceHash')||value.sources?.archive!==sourceName(version,target)||!/^[a-f0-9]{64}$/.test(value.sources?.sha256??''))throw new Error(`Mismatched release asset identity for ${target}`);
@@ -39,7 +41,7 @@ export function verifyPackageSet(directory,version,commit){
     const name=archiveName(version,target),file=join(directory,name);
     if(!existsSync(file))throw new Error(`Missing required ${target} archive`);
     const descriptor=verifyPackage(directory,version,commit,target);
-    for(const asset of [name,descriptor.sources.archive,descriptor.portable?.executable].filter(Boolean)){allowed.add(asset);allowed.add(asset+'.sha256');}
+    for(const asset of [name,descriptor.sources.archive,descriptor.portable?.executable,descriptor.debian?.package,descriptor.legacy.archive,descriptor.legacy.executable].filter(Boolean)){allowed.add(asset);allowed.add(asset+'.sha256');}
     allowed.add(name+'.json');return descriptor;
   });
   const extras=readdirSync(directory).filter(name=>!allowed.has(name));if(extras.length)throw new Error(`Unexpected/stale release files: ${extras.join(', ')}`);
@@ -65,7 +67,7 @@ function verifyPortable(directory,version,descriptor){
   if(portable?.executable!==portableName(version)||!/^[a-f0-9]{64}$/.test(portable.sha256??''))throw new Error('Missing or mismatched Windows standalone descriptor');
   const file=verifyChecksum(directory,portable.executable,portable.sha256);
   verifyWindowsIcon(file);
-  const archive=join(directory,descriptor.archive),entry=descriptor.archive.slice(0,-4)+'/multicad.exe';
+  const archive=join(directory,descriptor.archive),entry=descriptor.archive.slice(0,-4)+'/toskcad.exe';
   const hash=process.platform==='win32'
     ?windowsZip(archive,[
       '$entries=@($zip.Entries | Where-Object { $_.FullName.Replace([char]92,[char]47) -ceq $env:MULTICAD_ENTRY });',
@@ -109,7 +111,7 @@ export function validateDiagnostics(diagnostics,version,commit,target){
   const [os,arch]=target.split('-'),rustArch={x64:'x86_64',arm64:'aarch64'}[arch];
   const [title,...lines]=diagnostics.split(/\r?\n/);
   const matches=(prefix,expected)=>{const values=lines.filter(line=>line.startsWith(prefix));return values.length===1&&values[0]===prefix+expected;};
-  if(title!==`ToskCAD ${version}`||!matches('Target: ',`${os}/${rustArch}`)||!matches('Source commit: ',commit)||!matches('CAD kernel: ','MultiCAD Rust')||lines.some(line=>line.startsWith('OCCT source:')))throw new Error('Executable diagnostics do not identify the expected Rust release');
+  if(title!==`ToskCAD ${version}`||!matches('Target: ',`${os}/${rustArch}`)||!matches('Source commit: ',commit)||!matches('CAD kernel: ','ToskCAD Rust')||lines.some(line=>line.startsWith('OCCT source:')))throw new Error('Executable diagnostics do not identify the expected Rust release');
 }
 function rejectOCCTLibraries(libraries){
   if(!Array.isArray(libraries)||libraries.some(library=>typeof library!=='string'||/(?:^|[/\\\s])(?:lib)?(?:tk[a-z0-9]|occt|opencascade)/i.test(library)))throw new Error('Release contains an invalid runtime library or OpenCascade dependency');
@@ -139,6 +141,23 @@ export function verifyPackage(directory,version,commit,target){
   validateDiagnostics(diagnostics,version,commit,target);
   if(target===windowsTarget)verifyPortable(directory,version,descriptor);
   else if(Object.hasOwn(descriptor,'portable'))throw new Error('Unexpected non-Windows standalone descriptor');
+  if(target.startsWith('linux-')){
+    const deb=debianName(version,target);
+    if(descriptor.debian?.package!==deb||!sha(descriptor.debian.sha256))throw new Error('Missing or mismatched Debian package');
+    verifyDebian(verifyChecksum(directory,deb,descriptor.debian.sha256),join(directory,name),version,target);
+  }else if(descriptor.debian)throw new Error('Unexpected non-Linux Debian package');
+  const legacy=descriptor.legacy,archive=legacyName(name);
+  if(legacy?.archive!==archive||!sha(legacy.sha256))throw new Error('Missing legacy update package');
+  verifyArchive(directory,archive,legacy.sha256);
+  const old=join(directory,archive),stem=archive.slice(0,-4);
+  const binary=target===windowsTarget?'multicad.exe':target==='macos-arm64'?'MultiCAD.app/Contents/MacOS/multicad':'multicad';
+  if(!verifyEntries(old,true).has(stem+'/'+binary))throw new Error('Legacy update executable missing');
+  requireIdentity(JSON.parse(readZipEntry(old,stem+'/BUILD-IDENTITY.json')),expected);
+  validateDiagnostics(readZipEntry(old,stem+'/BUILD-IDENTITY.txt'),version,commit,target);
+  if(target===windowsTarget){
+    if(legacy.executable!==legacyName(portableName(version)))throw new Error('Missing Windows upgrade executable');
+    verifyChecksum(directory,legacy.executable,descriptor.portable.sha256);
+  }else if(legacy.executable)throw new Error('Unexpected legacy standalone');
   return descriptor;
 }
 export async function buildPackage(version){
@@ -167,7 +186,7 @@ export async function buildPackage(version){
     run('cargo',['clean','--release','-p','multicad-app','-p','multicad-ui','-p','multicad-core','-p','multicad-kernel','-p','multicad-solver'],{stdio:'inherit'});
     run('cargo',['build',...rustBuildArgs],{env,stdio:'inherit'});
     const metadata=JSON.parse(run('cargo',['metadata','--no-deps','--format-version','1','--locked'],{env}));
-    const binary=join(metadata.target_directory,'release',process.platform==='win32'?'multicad.exe':'multicad');
+    const binary=join(metadata.target_directory,'release',process.platform==='win32'?'toskcad.exe':'toskcad');
     if(run(binary,['--version'])!==`ToskCAD ${version}`)throw new Error('Compiled version does not match package');
     const identity=packageIdentity(version,commit,target);
     const layout=assembleRuntime(stage,binary,version);collectNotices(layout.resources,source,sourceMetadata);
@@ -196,11 +215,34 @@ export async function buildPackage(version){
     zip(scratch,stem,join(scratch,name));zip(scratch,sourceStem,join(scratch,sources));
     const hash=digest(join(scratch,name)),sourceHash=digest(join(scratch,sources));
     const descriptor={...identity,archive:name,sha256:hash,sources:{archive:sources,sha256:sourceHash},runtimeLibraries,signing:process.platform==='darwin'?'ad-hoc, not notarized':'unsigned'};
-    if(portable)descriptor.portable=portable;
+    const additional=[];
+    const checksum=asset=>{
+      const hash=digest(join(scratch,asset));
+      writeFileSync(join(scratch,asset+'.sha256'),hash+'  '+asset+'\n');
+      additional.push(asset,asset+'.sha256');
+      return hash;
+    };
+    if(target.startsWith('linux-')){
+      buildDebian(stage,scratch,version,target);
+      const deb=debianName(version,target);
+      descriptor.debian={package:deb,sha256:checksum(deb)};
+    }
+    const archive=legacyName(name),legacyStem=archive.slice(0,-4);
+    const legacyBinary=stageLegacyUpdate(stage,join(scratch,legacyStem));
+    validateDiagnostics(run(legacyBinary,['--diagnostics'],{cwd:scratch}),version,commit,target);
+    zip(scratch,legacyStem,join(scratch,archive));
+    descriptor.legacy={archive,sha256:checksum(archive)};
+    if(portable){
+      descriptor.portable=portable;
+      const alias=legacyName(portable.executable);
+      copyFileSync(join(scratch,portable.executable),join(scratch,alias));
+      checksum(alias);
+      descriptor.legacy.executable=alias;
+    }
     writeFileSync(join(scratch,name+'.json'),JSON.stringify(descriptor,null,2)+'\n');
     for(const [asset,sha] of [[name,hash],[sources,sourceHash]])writeFileSync(join(scratch,asset+'.sha256'),`${sha}  ${asset}\n`);
     verifyPackage(scratch,version,commit,target);
-    for(const file of [name,name+'.json',name+'.sha256',sources,sources+'.sha256',...portableFiles])renameSync(join(scratch,file),join(output,file));
+    for(const file of [name,name+'.json',name+'.sha256',sources,sources+'.sha256',...portableFiles,...additional])renameSync(join(scratch,file),join(output,file));
     if(run('git',['status','--porcelain','--untracked-files=no']))throw new Error('Packaging modified tracked files');
     console.log(JSON.stringify(descriptor,null,2));return descriptor;
   }finally{rmSync(scratch,{recursive:true,force:true});}

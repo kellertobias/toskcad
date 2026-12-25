@@ -1,15 +1,35 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import { archiveName, sourceName, digest, targets, validateDescriptor, validateDiagnostics, verifyPackageSet, verifyPackage, zip } from './package-release.mjs';
+import {debianName,writeDebianPayload} from './debian-package.mjs';
 import {portableName} from './windows-portable.mjs';
 import {windowsImageFixture} from './windows-image.fixture.mjs';
 
 const version='1.2.3',commit='a'.repeat(40);
+function legacyFixture(dir,stage,descriptor,bytes) {
+  const {target,archive:name}=descriptor;
+  const archive=name.replace('toskcad-','multicad-'),stem=archive.slice(0,-4),root=join(stage,stem);
+  const binary=target==='windows-x64'?'multicad.exe':target==='macos-arm64'?'MultiCAD.app/Contents/MacOS/multicad':'multicad';
+  mkdirSync(dirname(join(root,binary)),{recursive:true});
+  writeFileSync(join(root,binary),bytes??'fixture');
+  for(const id of ['BUILD-IDENTITY.txt','BUILD-IDENTITY.json'])
+    writeFileSync(join(root,id),readFileSync(join(stage,name.slice(0,-4),id)));
+  zip(stage,stem,join(dir,archive));
+  const sha256=digest(join(dir,archive));
+  writeFileSync(join(dir,archive+'.sha256'),sha256+'  '+archive+'\n');
+  descriptor.legacy={archive,sha256};
+  if(bytes){
+    const alias=archive.replace('.zip','.exe');
+    writeFileSync(join(dir,alias),bytes);
+    writeFileSync(join(dir,alias+'.sha256'),digest(join(dir,alias))+'  '+alias+'\n');
+    descriptor.legacy.executable=alias;
+  }
+}
 function fixture({omitPortableSource}={}){
   const dir=mkdtempSync(join(tmpdir(),'multicad-package-contract-'));
   const stage=mkdtempSync(join(tmpdir(),'multicad-package-stage-'));
@@ -25,8 +45,15 @@ function fixture({omitPortableSource}={}){
         writeFileSync(join(stage,stem,'BUILD-IDENTITY.json'),JSON.stringify(identity));
         if(asset===name){
           const [os,arch]=target.split('-');
-          writeFileSync(join(stage,stem,'BUILD-IDENTITY.txt'),`ToskCAD ${version}\nTarget: ${os}/${{x64:'x86_64',arm64:'aarch64'}[arch]}\nSource commit: ${commit}\nCAD kernel: MultiCAD Rust\n`);
-          if(windows)writeFileSync(join(stage,stem,'multicad.exe'),bytes);
+          writeFileSync(join(stage,stem,'BUILD-IDENTITY.txt'),`ToskCAD ${version}\nTarget: ${os}/${{x64:'x86_64',arm64:'aarch64'}[arch]}\nSource commit: ${commit}\nCAD kernel: ToskCAD Rust\n`);
+          if(windows)writeFileSync(join(stage,stem,'toskcad.exe'),bytes);
+          if(target.startsWith('linux-')){
+            for(const input of ['toskcad','resources/LICENSE','toskcad.desktop','README.txt','share/icons/hicolor/512x512/apps/toskcad.png','share/mime/packages/toskcad.xml']){
+              const file=join(stage,stem,input);
+              mkdirSync(dirname(file),{recursive:true});writeFileSync(file,input);
+            }
+            chmodSync(join(stage,stem,'toskcad'),0o755);
+          }
         }else if(windows){
           for(const input of ['AppIcon.ico','LICENSE','examples/examples.json','library/library.json','third-party.json']){
             if(input===omitPortableSource)continue;
@@ -43,6 +70,15 @@ function fixture({omitPortableSource}={}){
         descriptor.portable={executable,sha256:digest(join(dir,executable))};
         writeFileSync(join(dir,executable+'.sha256'),`${descriptor.portable.sha256}  ${executable}\n`);
       }
+      legacyFixture(dir,stage,descriptor,bytes);
+      if(target.startsWith('linux-')){
+        const deb=debianName(version,target);
+        if(process.platform==='linux')writeDebianPayload(join(stage,name.slice(0,-4)),dir,version,target,'libc6');
+        else writeFileSync(join(dir,deb),'!<arch>\ndebian-binary   ');
+        const sha256=digest(join(dir,deb));
+        descriptor.debian={package:deb,sha256};
+        writeFileSync(join(dir,deb+'.sha256'),sha256+'  '+deb+'\n');
+      }
       writeFileSync(join(dir,name+'.json'),JSON.stringify(descriptor));
     }
     return dir;
@@ -53,6 +89,8 @@ test('aggregate verification requires all four exact version/commit/target ident
   const dir=fixture();try{
     const manifest=verifyPackageSet(dir,version,commit);assert.equal(manifest.assets.length,4);assert.equal(manifest.geometryBackend,'rust');
     const arm64=manifest.assets.find(asset=>asset.target==='linux-arm64');
+    assert.equal(arm64.debian.package,'toskcad_1.2.3_arm64.deb');
+    assert.equal(arm64.legacy.archive,'multicad-1.2.3-linux-arm64.zip');
     assert.equal(arm64.archive,archiveName(version,'linux-arm64'));
     assert.equal(arm64.sources.archive,sourceName(version,'linux-arm64'));
     const windows=manifest.assets.find(asset=>asset.target==='windows-x64');
@@ -95,6 +133,16 @@ test('Windows standalone verification requires its checksum and the exact binary
     assert.throws(verify,/Missing or mismatched Windows standalone descriptor/);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+test('aggregate verification rejects missing Debian packages and mismatched upgrade checksums',()=>{
+  const dir=fixture();
+  try{
+    const old=join(dir,'multicad-1.2.3-linux-x64.zip.sha256');
+    writeFileSync(old,'wrong');
+    assert.throws(()=>verifyPackageSet(dir,version,commit),/Checksum mismatch/);
+    rmSync(join(dir,'toskcad_1.2.3_amd64.deb'));
+    assert.throws(()=>verifyPackageSet(dir,version,commit),/ENOENT/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
 for(const scenario of ['missing target','changed bytes','wrong commit','wrong tag','stale asset','missing sources','changed sources'])test(`package validation rejects ${scenario}`,()=>{
   const dir=fixture();try{
     const file=join(dir,archiveName(version,targets[0]));
@@ -116,7 +164,7 @@ test('descriptor validation rejects an unknown target and invalid SemVer',()=>{
 
 const releaseTarget='macos-arm64';
 const releaseIdentity={version,commit,target:releaseTarget,tag:`v${version}`,kind:'native-development-host',geometryBackend:'rust'};
-const releaseDiagnostics=`ToskCAD ${version}\nTarget: macos/aarch64\nSource commit: ${commit}\nCAD kernel: MultiCAD Rust\n`;
+const releaseDiagnostics=`ToskCAD ${version}\nTarget: macos/aarch64\nSource commit: ${commit}\nCAD kernel: ToskCAD Rust\n`;
 
 test('release diagnostics demand exact version, commit, target and Rust-only kernel',()=>{
   const verify=text=>validateDiagnostics(text,version,commit,releaseTarget);
@@ -126,7 +174,7 @@ test('release diagnostics demand exact version, commit, target and Rust-only ker
     releaseDiagnostics.replace(version,'1.2.30'),
     releaseDiagnostics.replace(commit,'b'.repeat(40)),
     releaseDiagnostics.replace('macos/aarch64','macos/x86_64'),
-    releaseDiagnostics.replace('MultiCAD Rust','OCCT 7.9.3 (statically linked)'),
+    releaseDiagnostics.replace('ToskCAD Rust','OCCT 7.9.3 (statically linked)'),
     releaseDiagnostics+'OCCT source: stale\n',
     releaseDiagnostics+'CAD kernel: OCCT 7.9.3 (statically linked)\n',
   ])assert.throws(()=>verify(text),/diagnostics/);
@@ -153,6 +201,7 @@ test('release archive verification binds both ZIPs, binary diagnostics and the r
       const hash=digest(file);writeFileSync(file+'.sha256',`${hash}  ${asset}\n`);return hash;
     };
     const descriptor={...releaseIdentity,archive:name,sha256:archive(name),sources:{archive:source,sha256:archive(source)},runtimeLibraries:['/usr/lib/libSystem.B.dylib']};
+    legacyFixture(dir,dir,descriptor);
     const writeDescriptor=()=>writeFileSync(join(dir,name+'.json'),JSON.stringify(descriptor));
     const verify=()=>verifyPackage(dir,version,commit,releaseTarget);
     writeDescriptor();
@@ -196,7 +245,7 @@ test('release archive verification binds both ZIPs, binary diagnostics and the r
       writeDescriptor();assert.deepEqual(verify(),descriptor);
     }
 
-    writeFileSync(runtimeDiagnostics,releaseDiagnostics.replace('MultiCAD Rust','OCCT'));
+    writeFileSync(runtimeDiagnostics,releaseDiagnostics.replace('ToskCAD Rust','OCCT'));
     descriptor.sha256=archive(name);
     writeDescriptor();assert.throws(verify,/diagnostics/);
     writeFileSync(runtimeDiagnostics,releaseDiagnostics);

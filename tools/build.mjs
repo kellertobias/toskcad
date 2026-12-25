@@ -32,12 +32,12 @@ export function version(){
 export function developmentExecutable(environment=process.env){
   const metadata=JSON.parse(execFileSync('cargo',['metadata','--no-deps','--format-version','1','--locked','--offline'],{cwd:root,env:environment,encoding:'utf8'}));
   if(typeof metadata.target_directory!=='string'||!metadata.target_directory)throw new Error('Cargo did not report its build output directory');
-  return join(metadata.target_directory,'debug',process.platform==='win32'?'multicad.exe':'multicad');
+  return join(metadata.target_directory,'debug',process.platform==='win32'?'toskcad.exe':'toskcad');
 }
 function releaseDependencies(){
   if(!existsSync(join(root,'node_modules/semver/package.json')))run(process.platform==='win32'?'npm.cmd':'npm',['ci','--ignore-scripts','--no-audit','--no-fund']);
 }
-function executable(bundle){return process.platform==='darwin'?join(bundle,'MultiCAD.app/Contents/MacOS/multicad'):join(bundle,process.platform==='win32'?'multicad.exe':'multicad');}
+function executable(bundle){return process.platform==='darwin'?join(bundle,'ToskCAD.app/Contents/MacOS/toskcad'):join(bundle,process.platform==='win32'?'toskcad.exe':'toskcad');}
 
 async function main(){
   const args=process.argv.slice(2);
@@ -57,13 +57,13 @@ async function main(){
       // Installation is only reached by an explicit invocation of archive install.
       const bundle=join(root,'artifacts/install');mkdirSync(bundle,{recursive:true});
       run('ditto',['-x','-k',join(root,'artifacts/release',descriptor.archive),bundle]);
-      const source=join(bundle,descriptor.archive.slice(0,-4),'MultiCAD.app');
-      const destination='/Applications/MultiCAD.app';
+      const source=join(bundle,descriptor.archive.slice(0,-4),'ToskCAD.app');
+      const destination='/Applications/ToskCAD.app';
       // Never kill an independently launched/installed session. Ask for its
       // normal close first; future document hosts must supply a graceful API.
-      let running='';try{running=capture('pgrep',['-f','^/Applications/MultiCAD\\.app/Contents/MacOS/multicad$']);}catch{}
-      if(running)throw new Error('Close the installed MultiCAD through its normal Quit action, then rerun archive install.');
-      const incoming=`/Applications/.MultiCAD-incoming-${process.pid}.app`,backup=`/Applications/.MultiCAD-previous-${Date.now()}.app`;
+      let running='';try{running=capture('pgrep',['-f','^/Applications/ToskCAD\\.app/Contents/MacOS/(toskcad|multicad)( |$)']);}catch{}
+      if(running)throw new Error('Close the installed ToskCAD through its normal Quit action, then rerun archive install.');
+      const incoming=`/Applications/.ToskCAD-incoming-${process.pid}.app`,backup=`/Applications/.ToskCAD-previous-${Date.now()}.app`;
       run('ditto',[source,incoming]);
       let replaced=false;
       try{if(existsSync(destination)){renameSync(destination,backup);replaced=true;}renameSync(incoming,destination);}
@@ -81,7 +81,7 @@ async function main(){
     // Editable windows own their close prompts. Opening a new window preserves them.
     const path=executable(bundle);
     const child=spawn(path,[],{cwd:bundle,stdio:'ignore',detached:true});
-    child.on('error',error=>{console.error(`Could not start MultiCAD: ${error.message}`);process.exitCode=1;});
+    child.on('error',error=>{console.error(`Could not start ToskCAD: ${error.message}`);process.exitCode=1;});
     await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail);});
     mkdirSync(join(root,'artifacts/runtime'),{recursive:true});
     writeFileSync(join(root,'artifacts/runtime/instance.json'),JSON.stringify({pid:child.pid,path}));child.unref();

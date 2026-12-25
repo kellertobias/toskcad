@@ -109,7 +109,7 @@ test('native regression suites are read-only and stay runnable by hand',()=>{
   assert.match(regression,/^ {2}workflow_dispatch:$/m);
   for(const os of ['ubuntu-24\\.04','macos-15','windows-2025'])assert.match(regression,new RegExp(`- os: ${os}\\n`));
   // Named suites are modules of each crate's merged integration binary.
-  for(const suite of ['--bin multicad files::','test(/^release_hardening::/)','test(/^project_file::/)','drawing_exports|','|control_desk)::/)','cargo nextest run --workspace --locked --no-fail-fast'])assert(regression.includes(suite),suite);
+  for(const suite of ['--bin toskcad files::','test(/^release_hardening::/)','test(/^project_file::/)','drawing_exports|','|control_desk)::/)','cargo nextest run --workspace --locked --no-fail-fast'])assert(regression.includes(suite),suite);
   assert.doesNotMatch(regression,/--test (release_hardening|project_file|runtime|worker|drawing_exports|makerspace|mcp|cli)\b/);
   assert.doesNotMatch(regression,/cargo test /);
   for(const os of ['ubuntu-24\\.04','macos-15','windows-2025'])for(const group of ['kernel','files','interface'])assert.match(regression,new RegExp(`- os: ${os}\\n.*\\n {12}group: ${group}\\n`),`${os} ${group}`);
@@ -205,7 +205,7 @@ test('every platform compiles the workspace tests once and its archive runs all 
   }
   assert(test.includes('target: [linux-x64, linux-arm64, macos-arm64, windows-x64]'));
   assert(archive.includes('run: node tools/native-test-shard.mjs archive nextest'));
-  // Tests start `multicad` through a compile-time path; extracted archives
+  // Tests start `toskcad` through a compile-time path; extracted archives
   // put binaries in `target/`, so the archive job compiles exactly there.
   assert(archive.includes('      CARGO_TARGET_DIR: ${{ github.workspace }}/target\n'));
   assert.equal(archiveTargetDirectory('/w'),join('/w','target'));

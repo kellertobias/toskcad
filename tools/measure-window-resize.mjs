@@ -5,7 +5,7 @@
 // limit. Before CAD-420, frames painted during a resize could wait the full
 // 1 s CAMetalLayer nextDrawable timeout.
 //
-//   HOME=$ISOLATED MULTICAD_RESPONSE_TRACE=$TMP/resize.jsonl target/release/multicad &
+//   HOME=$ISOLATED MULTICAD_RESPONSE_TRACE=$TMP/resize.jsonl target/release/toskcad &
 //   "$TMP/resize-driver" $! grip > $TMP/resize.log
 //   node tools/measure-window-resize.mjs $TMP/resize.jsonl $TMP/resize.log [--max-interval MS]
 //

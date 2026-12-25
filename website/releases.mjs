@@ -2,8 +2,8 @@ const repository = 'https://github.com/kellertobias/TOSKCAD';
 export const platforms = [
   { target: 'macos-arm64', name: 'macOS', detail: 'Apple silicon · macOS 13 or newer' },
   { target: 'windows-x64', name: 'Windows', detail: '64-bit Intel / AMD' },
-  { target: 'linux-x64', name: 'Linux x64', detail: '64-bit Intel / AMD · Ubuntu 24.04 or newer' },
-  { target: 'linux-arm64', name: 'Linux ARM64', detail: 'AArch64 · Ubuntu 24.04 or 64-bit Raspberry Pi OS (Trixie)' },
+  { target: 'linux-x64', name: 'Linux x64', detail: 'Intel / AMD · Ubuntu 24.04+ or Debian 13+' },
+  { target: 'linux-arm64', name: 'Linux ARM64', detail: 'AArch64 · Ubuntu 24.04+, Debian 13+ or 64-bit Raspberry Pi OS (Trixie)' },
 ];
 const versionPattern = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
@@ -33,12 +33,19 @@ export function downloadsFor(release) {
   const version = release.tag_name.match(versionPattern)?.[1];
   if (!version) return [];
   return platforms.map(platform => {
-    const stem = `multicad-${version}-${platform.target}`;
+    // Never mix old updater-only assets with current desktop downloads.
+    const current = release.assets.some(a => a.name?.startsWith(`toskcad-${version}-`));
+    const stem = `${current ? 'toskcad' : 'multicad'}-${version}-${platform.target}`;
+    const arch = { 'linux-x64': 'amd64', 'linux-arm64': 'arm64' }[platform.target];
+    const packageName = `toskcad_${version}_${arch}.deb`;
+    const deb = arch && releaseAsset(release, packageName);
+    const debChecksum = deb && releaseAsset(release, packageName + '.sha256');
     const source = releaseAsset(release, `${stem}-sources.zip`);
     const executable = platform.target === 'windows-x64' && releaseAsset(release, `${stem}.exe`);
     const executableChecksum = executable && releaseAsset(release, `${stem}.exe.sha256`);
     return { ...platform, binary: releaseAsset(release, `${stem}.zip`),
       checksum: releaseAsset(release, `${stem}.zip.sha256`), source,
+      debian: deb && debChecksum && source ? { file: deb, checksum: debChecksum } : null,
       portable: executable && executableChecksum && source ? { executable, checksum: executableChecksum } : null };
   });
 }
@@ -100,6 +107,16 @@ function renderDownloads(release) {
         supporting.append(link('Windows ZIP', platform.binary.browser_download_url), link('ZIP SHA-256', platform.checksum.browser_download_url));
       }
       supporting.append(link('Windows sources', platform.source.browser_download_url));
+      files.append(supporting);
+    } else if (platform.debian) {
+      const { file, checksum } = platform.debian;
+      files.append(link(`Download .deb · ${downloadSize(file)} MB`, file.browser_download_url, 'action'));
+      const supporting = element('div', null, 'download-support');
+      supporting.append(link('DEB SHA-256', checksum.browser_download_url));
+      if (completeArchive) {
+        supporting.append(link('Linux ZIP', platform.binary.browser_download_url), link('ZIP SHA-256', platform.checksum.browser_download_url));
+      }
+      supporting.append(link('Linux sources', platform.source.browser_download_url));
       files.append(supporting);
     } else if (completeArchive) {
       files.append(link(`Download ${platform.name} · ${downloadSize(platform.binary)} MB`, platform.binary.browser_download_url, 'action'));

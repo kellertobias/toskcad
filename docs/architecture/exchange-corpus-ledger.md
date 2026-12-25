@@ -32,9 +32,9 @@ A **pass** means that every check below succeeded. **Unsupported** means that th
 | --- | --- | --- | --- |
 | `cargo test --locked -p multicad-app --test integration exchange_corpus::` | Pinned ledger with the source compared against the historical OpenCascade readings, manifest and provenance checks, and the real executable over MCP for six fixtures | `target/cargo/tmp/exchange-corpus-ledger.json`. Set `MULTICAD_CORPUS_LEDGER` to write the committed JSON. | 9 s alone; up to 93 s under parallel load |
 | `cargo test --locked -p multicad-app --test integration exchange_robustness::` | Malformed, oversized, exhausting, healing, cancellation and damaged-project controls | `target/cargo/tmp/exchange-robustness-{malformed,healing,exhaustion}.json` | 13 s |
-| `cargo test --locked -p multicad-app --bin multicad exchange_recovery` | Recovery copies and pinned library definitions | — | 0.2 s |
+| `cargo test --locked -p multicad-app --bin toskcad exchange_recovery` | Recovery copies and pinned library definitions | — | 0.2 s |
 | `cargo test --locked -p multicad-app --test integration -- --ignored exchange_corpus::kicad_library_sweep --nocapture` | Aggregate sweep over the whole KiCad library | `target/cargo/tmp/kicad-sweep.json` | 29.6 min wall (11.4 min CPU) under load |
-| `node tools/verify-rust-runtime.mjs target/cargo/release/multicad` | Runtime contract of the compiled release executable | JSON report on stdout | < 1 s |
+| `node tools/verify-rust-runtime.mjs target/cargo/release/toskcad` | Runtime contract of the compiled release executable | JSON report on stdout | < 1 s |
 
 ## Checks and tolerances
 
@@ -290,9 +290,9 @@ Sampled cross-check at `5fc4f5df`/`9a3fdda5`: 80 randomly drawn (seed 360) sweep
 
 `cargo build --release --locked -p multicad-app` built the release executable in 13 min 33 s on the shared host. The production sources were those of `dff6a0f8`: CAD-345 changes only tests, fixtures, documentation and developer tooling. The executable is 52,470,160 bytes, with SHA-256 `51f8b2eaa950c416d0a9f1c93b4232232d84493ea4439d34f60debfa1bae071d`.
 
-`node tools/verify-rust-runtime.mjs target/cargo/release/multicad` passes:
+`node tools/verify-rust-runtime.mjs target/cargo/release/toskcad` passes:
 
-- `--diagnostics` reports `CAD kernel: MultiCAD Rust` and no OCCT source.
+- `--diagnostics` reports `CAD kernel: ToskCAD Rust` and no OCCT source.
 - `otool -L` lists only `/System/Library` frameworks, `libSystem`, `libc++`, `libobjc` and `libiconv`. No `TK*`, OCCT or OpenCascade library is linked.
 - None of the OpenCascade runtime type names checked by the tool appear in the binary: `Standard_Transient`, `TopoDS_TShape`, `BRepCheck_Analyzer`, `STEPControl_Reader`, `BRepMesh_IncrementalMesh` and `Geom_BSplineSurface`.
 

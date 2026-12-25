@@ -1,6 +1,6 @@
 # Local MCP server
 
-MultiCAD exposes local application control through the
+ToskCAD exposes local application control through the
 [Model Context Protocol](https://modelcontextprotocol.io/). The
 [`multicad-mcp`](../../crates/multicad-mcp/src/lib.rs) crate uses rmcp 3.8.0
 and calls the same Session, solver and native model functions as the desktop
@@ -11,14 +11,14 @@ model or chat.
 
 | Mode | Start | Document | Transport |
 | --- | --- | --- | --- |
-| Headless | `multicad --mcp [--project FILE.tcd] [--export-dir DIR] [--read-only]` | The `--project` file, opened or created on first save; otherwise an unsaved document | The client launches the process and talks over stdin/stdout |
-| Window | `multicad --mcp --app [--socket PATH]` | The project open in the desktop window | The bridge connects to the window's same-user local socket |
+| Headless | `toskcad --mcp [--project FILE.tcd] [--export-dir DIR] [--read-only]` | The `--project` file, opened or created on first save; otherwise an unsaved document | The client launches the process and talks over stdin/stdout |
+| Window | `toskcad --mcp --app [--socket PATH]` | The project open in the desktop window | The bridge connects to the window's same-user local socket |
 
 A typical client configuration:
 
 ```json
-{ "mcpServers": { "multicad": {
-    "command": "/Applications/ToskCAD.app/Contents/MacOS/multicad",
+{ "mcpServers": { "toskcad": {
+    "command": "/Applications/ToskCAD.app/Contents/MacOS/toskcad",
     "args": ["--mcp", "--project", "/Users/me/parts/bracket.tcd",
              "--export-dir", "/Users/me/parts/out"] } } }
 ```
@@ -36,7 +36,7 @@ Neither mode opens a network port, and remote control is not offered.
 - **Welcome screen.** Clients can connect and list tools before a project opens.
   Open or create a project before calling a document tool. If a call arrived
   too early, retry it on the same connection.
-- **Socket location.** The socket lives in `multicad-mcp-<uid>` under
+- **Socket location.** The socket lives in `toskcad-mcp-<uid>` under
   `$XDG_RUNTIME_DIR` or the per-user temporary directory. The directory must be
   owned by the user with mode 0700, and the socket has mode 0600.
 - **Turning it off.** Switching it off closes connections and refuses calls that
@@ -46,7 +46,7 @@ Neither mode opens a network port, and remote control is not offered.
 
 ## One-shot command line
 
-`multicad --command REQUEST.json --project FILE.tcd [--read-only] [--save]`
+`toskcad --command REQUEST.json --project FILE.tcd [--read-only] [--save]`
 runs one public tool through the same dispatcher, revision guards and native
 candidate validation as MCP. It does not start a window or socket. The request
 file is a JSON object with exactly two fields: `tool` (string, a name from
@@ -91,7 +91,7 @@ share one revision sequence and history.
   inside `document_info.scope.drawing_render_directory`. Headless sessions
   use `--export-dir`. Desktop sessions use the **MCP Exports** folder shown
   in MCP History. On macOS this is
-  `~/Library/Application Support/MultiCAD/MCP Exports`. This folder permits
+  `~/Library/Application Support/ToskCAD/MCP Exports`. This folder permits
   only drawing and PNG output. It does not enable imports or project saves.
   Each result gives the path, byte count and document revision. An existing
   name returns `file_exists`. If the project changes before publication, the
@@ -311,12 +311,12 @@ directory must exist. Use new file names. Listing and exporting open the
 project read-only, print a JSON receipt and exit without opening a window.
 
 ```sh
-multicad --list-drawings --project desk.tcd
-multicad --export-drawing "Desk assembly" --project desk.tcd --output assembly.pdf
-multicad --export-drawing "Desk assembly" --project desk.tcd --page A-02 --output top.dxf
+toskcad --list-drawings --project desk.tcd
+toskcad --export-drawing "Desk assembly" --project desk.tcd --output assembly.pdf
+toskcad --export-drawing "Desk assembly" --project desk.tcd --page A-02 --output top.dxf
 ```
 
-For MCP, launch `multicad --mcp --read-only --project desk.tcd --export-dir .`.
+For MCP, launch `toskcad --mcp --read-only --project desk.tcd --export-dir .`.
 Call `list_drawings` with `{}`, then use `export_drawing` with either of
 these argument sets.
 
@@ -754,7 +754,7 @@ The CLI accepts these same argument objects. For an edit, save the inspected
 `request` object in a `set_screw_connection` envelope and invoke:
 
 ```sh
-multicad --command edit-connection.json --project owned.tcd --save
+toskcad --command edit-connection.json --project owned.tcd --save
 ```
 
 ## Mechanical part control

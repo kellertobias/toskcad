@@ -20,7 +20,7 @@ try{
   }
   execFileSync('iconutil',['-c','icns',iconset,'-o',join(output,'AppIcon.icns')]);
   resize(256,join(output,'AppIcon.png'));
-  resize(512,join(output,'multicad.png'));
+  resize(512,join(output,'toskcad.png'));
   // ICO directory entries reference PNG frames (supported by modern Windows).
   const sizes=[16,24,32,48,64,128,256];
   const directory=Buffer.alloc(6+16*sizes.length);directory.writeUInt16LE(1,2);directory.writeUInt16LE(sizes.length,4);

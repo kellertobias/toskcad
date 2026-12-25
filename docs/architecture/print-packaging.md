@@ -1,6 +1,6 @@
 # Print packaging
 
-Export → Print writes a 3MF print package from finished Parts and their selected placed copies. It can also write one STL per packaged object. It packages exact geometry and nothing more. MultiCAD does not slice, arrange a plate, generate supports, control a printer or confirm that a package prints.
+Export → Print writes a 3MF print package from finished Parts and their selected placed copies. It can also write one STL per packaged object. It packages exact geometry and nothing more. ToskCAD does not slice, arrange a plate, generate supports, control a printer or confirm that a package prints.
 
 | Code | Contents |
 | --- | --- |

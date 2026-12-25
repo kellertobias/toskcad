@@ -35,11 +35,11 @@ The catalog order follows examples.json. The short excerpt above omits the other
 
 | Platform | Location |
 |---|---|
-| macOS | `MultiCAD.app/Contents/Resources/examples/` (sealed by the bundle signature) |
+| macOS | `ToskCAD.app/Contents/Resources/examples/` (sealed by the bundle signature) |
 | Windows, Linux archives | `resources/examples/` beside the executable |
 | Debug builds from the repository | `examples/` in the checkout; release builds never embed this path |
 
-`assembleRuntime` (used by `./build` and release packaging) copies exactly the manifest, the listed demos and their `requires`. Before copying it refuses, with the file name and a fix: a missing manifest or listed file, an unlisted `.tcd`, a missing or unsafe `requires` path, a container whose signature, version, manifest checksum, source checksum or length is wrong, trailing data, a recovery snapshot, and an absolute developer path (`/Users/…`, `/home/…`, `C:\Users\…`, `/private/var/folders/…`) in the manifest or source. The packaged smoke run (`multicad --self-test`) then finds the examples beside the packaged executable and opens every one with the production `ProjectStore`; it fails when none are found.
+`assembleRuntime` (used by `./build` and release packaging) copies exactly the manifest, the listed demos and their `requires`. Before copying it refuses, with the file name and a fix: a missing manifest or listed file, an unlisted `.tcd`, a missing or unsafe `requires` path, a container whose signature, version, manifest checksum, source checksum or length is wrong, trailing data, a recovery snapshot, and an absolute developer path (`/Users/…`, `/home/…`, `C:\Users\…`, `/private/var/folders/…`) in the manifest or source. The packaged smoke run (`toskcad --self-test`) then finds the examples beside the packaged executable and opens every one with the production `ProjectStore`; it fails when none are found.
 
 ### Gallery and welcome screen
 
@@ -62,7 +62,7 @@ Selecting a card copies the example, then opens the copy through the ordinary op
 
 - Native interactive macOS evidence (first launch with no recents, Examples with recents, edit/save/reopen of each demo) is pending human review. Automated evidence: headless egui tests of the welcome screen and gallery, open-as-copy and original protection; catalog, copy and location unit tests; package layout and validation tests; the packaged self-test.
 - Windows and Linux layouts are covered by the packaging code and its tests on macOS only until CI runs them.
-- `multicad --mcp --project` does not refuse a bundled original; an MCP client could write one if the operating system allows it (a signed macOS bundle then fails its signature check).
+- `toskcad --mcp --project` does not refuse a bundled original; an MCP client could write one if the operating system allows it (a signed macOS bundle then fails its signature check).
 - The cabinet (CAD-182) is listed first and requires `libraries/cabinet-hardware-library.tcd`, the pinned hardware symbols' source library. The library sits in a subfolder so it is copied with the cabinet but not shown as a demo of its own.
 
 ## Toolcase (CAD-291)

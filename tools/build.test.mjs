@@ -41,7 +41,7 @@ test('development bundles use the same runtime assembly as releases',()=>{
 test('development packaging follows the actual Cargo target override',()=>{
   const directory=mkdtempSync(join(tmpdir(),'multicad-cargo-output-'));
   try{
-    const expected=join(directory,'debug',process.platform==='win32'?'multicad.exe':'multicad');
+    const expected=join(directory,'debug',process.platform==='win32'?'toskcad.exe':'toskcad');
     mkdirSync(join(directory,'debug'));
     writeFileSync(expected,'fresh selected output');
     const actual=developmentExecutable({...process.env,CARGO_TARGET_DIR:directory});
@@ -52,7 +52,7 @@ test('development packaging follows the actual Cargo target override',()=>{
 
 test('normal Cargo and developer packaging agree on the configured output',()=>{
   const environment={...process.env};delete environment.CARGO_TARGET_DIR;
-  assert.equal(developmentExecutable(environment),join(root,'target/cargo/debug',process.platform==='win32'?'multicad.exe':'multicad'));
+  assert.equal(developmentExecutable(environment),join(root,'target/cargo/debug',process.platform==='win32'?'toskcad.exe':'toskcad'));
 });
 
 const temporaryTargetRunner = join(root, 'tools', 'with-temporary-cargo-target.mjs');

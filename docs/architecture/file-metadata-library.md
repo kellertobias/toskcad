@@ -49,7 +49,7 @@ CAD-141 introduced this metadata sidebar; CAD-220 replaces the earlier Parameter
 
 The user's decision of 2026-10-30: Add to Library marks the file as listed in the library, and the library lists the original file's location. Nothing is copied.
 
-- **One library per user installation.** The index lives at `<per-user app data>/MultiCAD/library/library.json`, next to recovery data: `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows, `$XDG_STATE_HOME` or `~/.local/state` on Linux. It is never inside the application bundle.
+- **One library per user installation.** The index lives at `<per-user app data>/ToskCAD/library/library.json`, next to recovery data: `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows, `$XDG_STATE_HOME` or `~/.local/state` on Linux. It is never inside the application bundle.
   - A persistent `.library.json.lock` is shared by all application instances, and the index is replaced atomically (temporary file, fsync, rename, directory fsync).
   - The UI offers no library selection. `LibraryFileStore::new(root)` accepts a different root for tests.
 - **Included definitions share this Library.** `LibraryFileStore` merges checked native projects from the application's `Resources/library` (macOS) or `resources/library` (portable packages) with listed originals. Included rows are labelled and never enter the writable index. A malformed included catalog produces an actionable row while registered originals remain available; a damaged included project stays visible and cannot be loaded. See the [curated hardware source and coverage](../../library/README.md).

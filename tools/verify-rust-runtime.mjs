@@ -2,7 +2,7 @@
 // production runtime contract: Rust geometry identity, no OpenCascade or
 // TK library linkage, no statically linked OpenCascade code, and only
 // system runtime libraries. Usage:
-//   node tools/verify-rust-runtime.mjs target/cargo/release/multicad
+//   node tools/verify-rust-runtime.mjs target/cargo/release/toskcad
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -18,7 +18,7 @@ export const occtMarkers=Object.freeze(['Standard_Transient','TopoDS_TShape','BR
 export function checkDiagnostics(text){
   const lines=text.split(/\r?\n/);
   const kernel=lines.filter(line=>line.startsWith('CAD kernel: '));
-  if(kernel.length!==1||kernel[0]!=='CAD kernel: MultiCAD Rust')throw new Error(`Executable does not identify the Rust kernel: ${kernel.join(' | ')||'missing'}`);
+  if(kernel.length!==1||kernel[0]!=='CAD kernel: ToskCAD Rust')throw new Error(`Executable does not identify the Rust kernel: ${kernel.join(' | ')||'missing'}`);
   if(lines.some(line=>line.startsWith('OCCT source:')||/OCCT \d/.test(line)))throw new Error('Executable diagnostics report OpenCascade');
   if(!lines.some(line=>line.startsWith('Runtime: compiled Rust')))throw new Error('Executable diagnostics do not state the compiled Rust runtime');
 }
@@ -38,7 +38,7 @@ export function verifyRustRuntime(binary){
   const libraries=auditRuntime(executable);
   checkLibraries(libraries);
   checkStaticCode(readFileSync(executable));
-  return {executable,libraries,kernel:'MultiCAD Rust'};
+  return {executable,libraries,kernel:'ToskCAD Rust'};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   if(process.argv.length!==3){console.error('Usage: node tools/verify-rust-runtime.mjs EXECUTABLE');process.exit(2);}

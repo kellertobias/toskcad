@@ -151,7 +151,7 @@ report. See the [verification record](../verification/render-handoff-2026-10-29.
   manifest. Window MCP supports native PNG output through `export_render`.
 - **Background.** glTF has no world background. The background is in the
   manifest and the scene extras; Blender does not apply it to its World.
-- **Display style.** Blender uses its own shading; the style is a MultiCAD
+- **Display style.** Blender uses its own shading; the style is a ToskCAD
   viewport setting.
 - **Appearance.** Base color, roughness and metallic only, without
   textures, transparency beyond alpha blending, or per-face appearances.

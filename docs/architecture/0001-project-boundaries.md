@@ -4,7 +4,7 @@ Status: layout rules partially superseded by [0005](0005-native-editing.md); acc
 
 ## Decision
 
-MultiCAD targets macOS, Windows and Linux as a native application, mainly in compiled Rust. The preferred geometry foundation is OCCT behind a narrow native adapter. A native Rust UI/viewport and constraint solver must be proven before integration. No Python application runtime, FreeCAD installation or web mockup is a production dependency.
+ToskCAD targets macOS, Windows and Linux as a native application, mainly in compiled Rust. The preferred geometry foundation is OCCT behind a narrow native adapter. A native Rust UI/viewport and constraint solver must be proven before integration. No Python application runtime, FreeCAD installation or web mockup is a production dependency.
 
 The initial workspace contains only safe Rust bootstrap metadata and a diagnostics executable. It deliberately selects no CAD, GUI, GPU, solver, serialization or MCP dependencies. The native dependency builds and desktop application packaging belong to [CAD-50](https://plans.tokenet.de/CAD/50) after the foundation proof.
 
