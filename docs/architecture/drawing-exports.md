@@ -24,6 +24,12 @@ whole model when a drawing depends on a schedule, model dimension, named pose,
 guide or other sources outside a provable dependency set. This leaves the
 separate 128-root limit on user-supplied inspection requests unchanged.
 
+**Include file** preserves the source frame of copied drawing views. The
+outer assembly's ownership link identifies a placed project. Views of that
+placement use its world coordinates. Views of its original members keep the
+source coordinates, including internal assembly offsets, after the outer
+placement is translated or rotated.
+
 ## Current-result policy
 
 A page renders only from a `DrawingEvaluation` that `checked_page` accepts: the

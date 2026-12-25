@@ -218,6 +218,27 @@ pub fn read_joint(
     }
     Ok((source, references))
 }
+// The wrapper of a placed native file owns the incoming project's
+// coordinate frame. Do not infer this from user-editable component names.
+const INCLUDED_ASSEMBLY: &str = "included_project_assembly";
+
+/// Instance roots that were independent in the included file. A drawing
+/// of one of these sources retains its original model coordinates.
+pub fn included_project_members(document: &Document) -> BTreeSet<EntityId> {
+    let mut members = BTreeSet::new();
+    for entity in document.entities() {
+        if let EntityData::Extension { definition, inputs } = &entity.data
+            && definition.type_id == ASSEMBLY_TYPE
+            && let Some(owner) = inputs.iter().find(|input| input.role == INCLUDED_ASSEMBLY)
+            && let Some(EntityData::Assembly { instances }) =
+                document.get(owner.target).map(|e| &e.data)
+        {
+            members.extend(instances.iter().copied());
+        }
+    }
+    members
+}
+
 impl AssemblyDefinition {
     pub fn definition(&self) -> Result<Definition, DocumentError> {
         if self.assembly.is_nil()
@@ -233,8 +254,15 @@ impl AssemblyDefinition {
         definition(ASSEMBLY_TYPE, self)
     }
     pub fn inputs(&self) -> Result<Vec<Link>, DocumentError> {
+        self.inputs_with_role("assembly")
+    }
+    /// Mark only assembly wrappers created by Include file.
+    pub fn included_project_inputs(&self) -> Result<Vec<Link>, DocumentError> {
+        self.inputs_with_role(INCLUDED_ASSEMBLY)
+    }
+    fn inputs_with_role(&self, role: &str) -> Result<Vec<Link>, DocumentError> {
         self.definition()?;
-        Ok(std::iter::once(Link::new(self.assembly, "assembly"))
+        Ok(std::iter::once(Link::new(self.assembly, role))
             .chain(
                 self.definition_parts
                     .iter()
@@ -249,7 +277,12 @@ pub fn read_assembly(
 ) -> Result<AssemblyDefinition, DocumentError> {
     let (d, links) = extension(document, id)?;
     let source: AssemblyDefinition = decode(d, ASSEMBLY_TYPE)?;
-    exact_links(links, &source.inputs()?)?;
+    let expected = if links.iter().any(|link| link.role == INCLUDED_ASSEMBLY) {
+        source.included_project_inputs()?
+    } else {
+        source.inputs()?
+    };
+    exact_links(links, &expected)?;
     if !matches!(
         document.get(source.assembly).map(|e| &e.data),
         Some(EntityData::Assembly { .. })

@@ -371,21 +371,27 @@ impl DrawingSourceProvider for ModelDrawingSource {
             return Err(error(None, "Drawing source contains no final solid Parts"));
         }
         let mut bodies = vec![];
+        let local = multicad_core::model::included_project_members(document);
         for id in selected {
             // A placed Assembly, such as a symbol, projects its world-placed
             // leaf Parts so each keeps its own material and section hatch.
-            if let Some(occurrence) = model.snapshot().occurrences.get(&id)
-                && !matches!(
-                    document.get(occurrence.component).map(|e| &e.data),
-                    Some(EntityData::Part { .. })
-                )
+            // Drawing the outer placement uses world coordinates. Copied
+            // sheets still reference the member in its original frame.
+            if local.contains(&id)
+                || model
+                    .snapshot()
+                    .occurrences
+                    .get(&id)
+                    .is_some_and(|occurrence| {
+                        !matches!(
+                            document.get(occurrence.component).map(|e| &e.data),
+                            Some(EntityData::Part { .. })
+                        )
+                    })
             {
                 // Paths are ordered by root, then member sequence. A view of
                 // hundreds of instances must not scan the ship for each one.
-                let mut leaves =
-                    crate::assemblies::LeafStore::paths(&model.snapshot().leaf_occurrences, id)
-                        .map(|(_, leaf)| leaf)
-                        .peekable();
+                let mut leaves = model.component_leaves(id).peekable();
                 if leaves.peek().is_none() {
                     return Err(error(Some(id), "Placed component has no leaf Parts"));
                 }
@@ -405,7 +411,7 @@ impl DrawingSourceProvider for ModelDrawingSource {
             if !model.snapshot().occurrences.contains_key(&id)
                 && !model.snapshot().bodies.contains_key(&id)
             {
-                bodies.extend(Self::assembly_source(model, id)?);
+                bodies.extend(Self::assembly_source(model, id, &local)?);
                 continue;
             }
             bodies.push(Self::body(model, id)?);
@@ -418,14 +424,34 @@ impl ModelDrawingSource {
     /// exactly one placed path contains it; a definition-only Part of an
     /// Assembly projects its own definition in component coordinates (a
     /// detail view of the component).
-    fn assembly_source(model: &Model, id: EntityId) -> Result<Vec<DrawingBody<'_>>, ModelError> {
+    fn assembly_source<'a>(
+        model: &'a Model,
+        id: EntityId,
+        local: &BTreeSet<EntityId>,
+    ) -> Result<Vec<DrawingBody<'a>>, ModelError> {
         let snapshot = model.snapshot();
         let mut prefixes = BTreeSet::new();
         let mut leaves = vec![];
         for leaf in snapshot.leaf_occurrences.values() {
             if let Some(at) = leaf.path.members.iter().position(|m| *m == id) {
-                prefixes.insert((leaf.path.root, leaf.path.members[..=at].to_vec()));
-                leaves.push(leaf);
+                // A nested member may already have been placed inside the
+                // source file. Drop only the outer Include transforms.
+                let path = &leaf.path;
+                let local_leaf = if let Some(i) = path.members[..at]
+                    .iter()
+                    .rposition(|member| local.contains(member))
+                {
+                    model
+                        .leaf_snapshot(&multicad_core::model::OccurrencePath {
+                            root: path.members[i],
+                            members: path.members[i + 1..].to_vec(),
+                        })
+                        .ok_or_else(|| error(Some(id), "Local drawing member is unavailable"))?
+                } else {
+                    leaf.as_ref()
+                };
+                prefixes.insert((path.root, path.members[..=at].to_vec()));
+                leaves.push(local_leaf);
             }
         }
         match prefixes.len() {

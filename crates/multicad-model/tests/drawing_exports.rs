@@ -1321,3 +1321,79 @@ fn large_sheet_sources_are_derived_from_the_book_not_an_unbounded_inspection_req
             .is_err()
     );
 }
+
+#[test]
+fn included_front_panel_preserves_local_views_after_outer_translation_and_rotation() {
+    use multicad_core::{document::Placement, drawings, project_file};
+    use multicad_model::project_references::{open_project, prepare_include_file};
+    fn bounds(doc: &Document) -> Vec<[f64; 4]> {
+        let book = drawings::books(doc).next().unwrap();
+        let pages = drawings::read(doc, book).unwrap().pages;
+        let ids = pages.iter().map(|page| page.id).collect();
+        let model = Compiler::default()
+            .compile_drawing_pages(doc, 0, &ids, GeometryBackend::Rust, None)
+            .unwrap();
+        let evaluated = model
+            .drawing_pages(doc, 0, &Default::default(), &ids)
+            .unwrap();
+        let mut results = vec![];
+        for page in pages {
+            evaluated.checked_page(doc, 0, book, page.id).unwrap();
+            for view in page.views {
+                let ViewEvaluation::Ready { vectors, .. } = &evaluated.views[&view.id] else {
+                    panic!("missing view")
+                };
+                let mut limits = [
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ];
+                for [x, y] in vectors.iter().flat_map(|vector| &vector.preview_mm) {
+                    limits[0] = limits[0].min(*x);
+                    limits[1] = limits[1].min(*y);
+                    limits[2] = limits[2].max(*x);
+                    limits[3] = limits[3].max(*y);
+                }
+                results.push(limits);
+            }
+        }
+        results
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/front-panel.tcd");
+    let expected = bounds(&open_project(&path).unwrap());
+    assert!(!expected.is_empty());
+    let mut host = Session::new(Document::new("Warehouse").unwrap()).unwrap();
+    let mut resources = project_file::ProjectResources::default();
+    let q = std::f64::consts::FRAC_1_SQRT_2;
+    let copy = prepare_include_file(
+        &host,
+        0,
+        actor(),
+        &resources,
+        &path,
+        "Panel",
+        Placement {
+            translation_mm: [12345., 5678., 4000.],
+            rotation_xyzw: [0., 0., q, q],
+        },
+    )
+    .unwrap();
+    host.commit_with_resources(copy.prepared, &mut resources, copy.resources)
+        .unwrap();
+    let project =
+        project_file::ProjectFile::with_resources(host.document().clone(), resources).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let placed = bounds(&reopened.project.document);
+    assert_eq!(expected.len(), placed.len());
+    for (a, b) in expected.iter().flatten().zip(placed.iter().flatten()) {
+        near(*a, *b, 1e-5);
+    }
+}

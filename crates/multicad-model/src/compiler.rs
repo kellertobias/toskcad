@@ -648,6 +648,14 @@ impl Model {
                 .flatten()
         })
     }
+    pub(crate) fn component_leaves(
+        &self,
+        root: EntityId,
+    ) -> impl Iterator<Item = &crate::LeafOccurrenceSnapshot> {
+        crate::assemblies::LeafStore::paths(&self.leaves.snapshots, root)
+            .map(|(_, leaf)| leaf.as_ref())
+    }
+
     pub fn leaf_snapshot(
         &self,
         path: &model::OccurrencePath,

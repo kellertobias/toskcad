@@ -584,7 +584,7 @@ fn add_placement(
         "Included definition",
         EntityData::Extension {
             definition: definition.definition().map_err(invalid)?,
-            inputs: definition.inputs().map_err(invalid)?,
+            inputs: definition.included_project_inputs().map_err(invalid)?,
         },
     )));
     edits.push(Mutation::Insert(placement));
