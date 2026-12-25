@@ -190,8 +190,7 @@ fn rust_stairs_preserve_rotated_flights_landings_and_manufacturing_geometry() {
     }
 }
 
-#[test]
-fn submodel_cache_rebuilds_only_the_edited_deck() {
+fn two_decks() -> (Session, [EntityId; 2], [EntityId; 2]) {
     let mut session = Session::new(Document::new("Ship").unwrap()).unwrap();
     let a = level(&mut session, "Deck A", 0.);
     let b = level(&mut session, "Deck B", 3000.);
@@ -219,6 +218,119 @@ fn submodel_cache_rebuilds_only_the_edited_deck() {
             .unwrap()
         })
     });
+    (session, [a, b], [first, other])
+}
+
+fn plan_view(entities: Vec<EntityId>) -> DrawingView {
+    DrawingView {
+        id: EntityId::new(),
+        name: "Plan".into(),
+        source: ViewSource::Model { entities },
+        frame: ReferenceFrame {
+            origin_mm: [0.; 3],
+            u: [1., 0., 0.],
+            v: [0., 1., 0.],
+        },
+        kind: ViewKind::Projection,
+        position_mm: [100., 200.],
+        scale: Scale {
+            numerator: 1,
+            denominator: 50,
+        },
+        hidden_lines: false,
+        tangent_edges: false,
+        paper_chord_tolerance_mm: 0.01,
+        guide: None,
+        equipment_categories: None,
+    }
+}
+
+#[test]
+fn horizontal_plans_follow_one_deck_group_and_reject_cross_storey_views() {
+    use multicad_core::hierarchy::{self, Action, ContainerKind};
+    use std::collections::BTreeSet;
+    let (mut session, [a, b], [first, other]) = two_decks();
+
+    let slab = model::read_slab(session.document(), first)
+        .unwrap()
+        .output
+        .body;
+    let above = model::read_slab(session.document(), other)
+        .unwrap()
+        .output
+        .body;
+    let [reactor, service, foreign] = ["Reactor", "Services", "Other"].map(|name| {
+        let p = PrimitiveRequest::new(
+            name,
+            PrimitiveParameters::Box {
+                size: [length(30.), length(40.), length(50.)],
+                frame: Default::default(),
+            },
+        );
+        commit(&mut session, |s| {
+            model::prepare_primitive(s, s.revision(), actor(), &p).unwrap()
+        });
+        p.body
+    });
+    let group = hierarchy::prepare(
+        &session,
+        session.revision(),
+        actor(),
+        Action::Create {
+            kind: ContainerKind::Group,
+            name: "Independent of the level name".into(),
+            parent: None,
+        },
+    )
+    .unwrap();
+    let id = group.created.unwrap();
+    session.commit(group.prepared).unwrap();
+    let moved = hierarchy::prepare(
+        &session,
+        session.revision(),
+        actor(),
+        Action::Move {
+            entries: vec![slab, reactor, service],
+            parent: Some(id),
+            before: None,
+        },
+    )
+    .unwrap();
+    session.commit(moved.prepared).unwrap();
+    let mut page = Page::new("E-1");
+    page.settings.paper = PaperSize::A3;
+    let view = plan_view(vec![slab, reactor]);
+
+    let mut vertical = view.clone();
+    vertical.id = EntityId::new();
+    vertical.name = "Elevation".into();
+    vertical.frame.v = [0., 0., 1.];
+    vertical.source = ViewSource::Model {
+        entities: vec![slab, foreign],
+    };
+    let mut mixed = view.clone();
+    mixed.id = EntityId::new();
+    mixed.name = "Across decks".into();
+    mixed.source = ViewSource::Model {
+        entities: vec![slab, above, foreign],
+    };
+    page.views.extend([view, vertical, mixed]);
+    let (_, prepared) =
+        prepare_create(&session, session.revision(), actor(), "Plans", Some(page)).unwrap();
+    session.commit(prepared).unwrap();
+    let roots = |level| {
+        model::submodel_roots(session.document(), level)
+            .unwrap()
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(roots(a), BTreeSet::from([slab, reactor, service]));
+    assert_eq!(roots(b), BTreeSet::from([above]));
+}
+
+#[test]
+fn submodel_cache_rebuilds_only_the_edited_deck() {
+    let (mut session, [a, b], [first, other]) = two_decks();
     let mut cache = multicad_model::EvaluationCache::default();
     let mut inspect = |s: &Session, focus, expected: Option<EntityId>| {
         let scene = Compiler::default()
@@ -647,29 +759,7 @@ fn service_envelope_workflow(backend: GeometryBackend) {
     // A plan view of the machine shows its envelope as dashed outlines.
     let mut page = Page::new("E-1");
     page.settings.paper = PaperSize::A3;
-    let view = DrawingView {
-        id: EntityId::new(),
-        name: "Plan".into(),
-        source: ViewSource::Model {
-            entities: vec![machine.body],
-        },
-        frame: ReferenceFrame {
-            origin_mm: [0.; 3],
-            u: [1., 0., 0.],
-            v: [0., 1., 0.],
-        },
-        kind: ViewKind::Projection,
-        position_mm: [100., 200.],
-        scale: Scale {
-            numerator: 1,
-            denominator: 50,
-        },
-        hidden_lines: false,
-        tangent_edges: false,
-        paper_chord_tolerance_mm: 0.01,
-        guide: None,
-        equipment_categories: None,
-    };
+    let view = plan_view(vec![machine.body]);
     let vid = view.id;
     page.views.push(view);
     let (_, p) = prepare_create(&s, s.revision(), actor(), "Plans", Some(page)).unwrap();

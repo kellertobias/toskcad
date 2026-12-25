@@ -319,8 +319,10 @@ producing feature, its part and its physical occurrence count. Use `offset`
 and `limit` for additional rows. Counts for `evaluated`, `reused`, `composed`
 and `placements_reused` cover the entire selected scope. Caches live on the
 native worker, so restarting the process starts cold. A level uses its
-architecture sources and horizontal sections identified by a slab on that
-level. A group follows the authored tree. A reusable definition opens in
+architecture sources and horizontal plans or sections anchored by a slab
+on that level. When the plan identifies a single deck group, the group
+also supplies services and separately projected stairs. Vertical and
+multi-storey views cannot select a deck. A group follows the authored tree. A reusable definition opens in
 its local frame. An instance includes its transform.
 
 Every mutation below takes the current `expected_revision`. Read it again

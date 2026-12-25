@@ -60,9 +60,8 @@ pub fn submodel_roots(document: &Document, focus: EntityId) -> Result<Vec<Entity
 }
 
 // A level owns its architectural producers. Include furniture and reusable
-// occurrences explicitly assigned to that deck's horizontal section, provided
-// that the view identifies a single level by its slab. Cross-storey elevations
-// and sections with multiple storeys must not silently expand the edit scope.
+// occurrences from a horizontal plan anchored by a slab on exactly one
+// storey. A vertical view or cross-storey plan cannot expand an edit scope.
 fn level_sources(document: &Document, level: EntityId) -> Result<Vec<EntityId>, String> {
     let mut roots = Vec::new();
     let mut slabs = BTreeMap::new();
@@ -88,6 +87,12 @@ fn level_sources(document: &Document, level: EntityId) -> Result<Vec<EntityId>, 
             }
         }
     }
+    let parents: BTreeMap<_, _> = document
+        .hierarchy()
+        .members
+        .iter()
+        .flat_map(|(&parent, children)| children.iter().map(move |&id| (id, parent)))
+        .collect();
     for id in drawings::books(document) {
         for page in drawings::read(document, id)
             .map_err(|e| e.to_string())?
@@ -97,7 +102,7 @@ fn level_sources(document: &Document, level: EntityId) -> Result<Vec<EntityId>, 
                 let ViewSource::Model { entities } = view.source else {
                     continue;
                 };
-                if !matches!(view.kind, ViewKind::Section { .. })
+                if !matches!(view.kind, ViewKind::Section { .. } | ViewKind::Projection)
                     || view.frame.u[2].abs() > 1e-8
                     || view.frame.v[2].abs() > 1e-8
                 {
@@ -105,10 +110,58 @@ fn level_sources(document: &Document, level: EntityId) -> Result<Vec<EntityId>, 
                 }
                 let mut deck = entities.iter().filter_map(|id| slabs.get(id));
                 if deck.next() == Some(&level) && deck.all(|id| *id == level) {
-                    roots.extend(entities);
+                    if let Some(group) = plan_group(document, &parents, &slabs, level, &entities) {
+                        roots.push(group);
+                    } else {
+                        roots.extend(entities);
+                    }
                 }
             }
         }
     }
     Ok(roots)
+}
+
+// A plan may omit services obscured by the slab or show stairs in a second
+// projection. Use the smallest authored group containing the plan, provided
+// that group has no slab on another storey. Never fall back to the file root.
+fn plan_group(
+    document: &Document,
+    parents: &BTreeMap<EntityId, EntityId>,
+    slabs: &BTreeMap<EntityId, EntityId>,
+    level: EntityId,
+    entities: &[EntityId],
+) -> Option<EntityId> {
+    if entities.len() < 2 {
+        return None;
+    }
+    let contains = |ancestor, mut child| {
+        for _ in 0..parents.len() {
+            let Some(&next) = parents.get(&child) else {
+                return false;
+            };
+            if next == ancestor {
+                return true;
+            }
+            child = next;
+        }
+        false
+    };
+    let mut entry = entities[0];
+    for _ in 0..parents.len() {
+        let &parent = parents.get(&entry)?;
+        if parent == document.id() {
+            return None;
+        }
+        if matches!(document.get(parent)?.data, EntityData::Group {})
+            && entities.iter().all(|&id| contains(parent, id))
+        {
+            return (!slabs
+                .iter()
+                .any(|(&id, &owner)| owner != level && contains(parent, id)))
+            .then_some(parent);
+        }
+        entry = parent;
+    }
+    None
 }
