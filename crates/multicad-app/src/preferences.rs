@@ -122,6 +122,7 @@ mod tests {
         let mut preferences = Preferences::defaults(&registry);
         preferences.language = LanguagePreference::German;
         preferences.length_unit = LengthUnit::Inch;
+        preferences.ui_scale_percent = 75;
         preferences.scale_step_percent = 25;
         preferences.title_logo = false;
         preferences.hide_model_start_guide = true;
@@ -200,6 +201,9 @@ mod tests {
         let path = root.path().join("preferences.json");
         for bytes in [
             &b"not json"[..],
+            br#"{"application":"toskcad.preferences","version":1,"length_unit":"mm","workbenches":{},"title_logo":true,"ui_scale_percent":49}"#,
+            br#"{"application":"toskcad.preferences","version":1,"length_unit":"mm","workbenches":{},"title_logo":true,"ui_scale_percent":201}"#,
+            br#"{"application":"toskcad.preferences","version":1,"length_unit":"mm","workbenches":{},"title_logo":true,"ui_scale_percent":75.5}"#,
             br#"{"application":"multicad.preferences","version":1,"length_unit":"mm","workbenches":{},"title_logo":true,"drawing_blueprint":"blue"}"#,
             br#"{"application":"other","version":1,"length_unit":"mm","workbenches":{},"title_logo":true}"#,
             br#"{"application":"multicad.preferences","version":2,"length_unit":"mm","workbenches":{},"title_logo":true}"#,

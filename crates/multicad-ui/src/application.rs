@@ -335,6 +335,7 @@ pub struct Application {
     preference_worker: Option<crate::preferences::PreferenceWorker>,
     preference_error: Option<String>,
     preference_transfer: Option<Result<&'static str, String>>,
+    applied_ui_scale: u8,
     settings_open: bool,
     settings_centering: bool,
     library_management_open: bool,
@@ -424,6 +425,7 @@ impl Application {
             preference_worker: None,
             preference_error: None,
             preference_transfer: None,
+            applied_ui_scale: 100,
             settings_open: false,
             settings_centering: false,
             library_management_open: false,
@@ -3945,6 +3947,7 @@ impl Application {
         #[cfg(target_os = "macos")]
         crate::window_resize::show(ui);
         let ctx = ui.ctx().clone();
+        self.update_ui_scale(&ctx);
         self.run_control_command(&ctx);
         if self.run_external_jobs() {
             ctx.request_repaint();

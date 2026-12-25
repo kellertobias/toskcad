@@ -12,6 +12,8 @@ pub const PANEL: Color32 = Color32::from_rgb(29, 35, 45);
 pub const SURFACE: Color32 = Color32::from_rgb(33, 40, 51);
 pub const BORDER: Color32 = Color32::from_rgb(60, 75, 94);
 pub fn configure(ctx: &egui::Context) {
+    // Application handles and persists these shortcuts, including scale limits.
+    ctx.options_mut(|options| options.zoom_with_keyboard = false);
     ctx.all_styles_mut(|style| {
         let v = &mut style.visuals;
         *v = egui::Visuals::dark();

@@ -5,7 +5,7 @@ use crate::controls;
 use crate::localization::{Language, LanguagePreference, message, text};
 use crate::preferences::{
     ALWAYS_VISIBLE, LengthUnit, PreferenceStore, PreferenceWorker, Preferences,
-    SCALE_STEP_PERCENT_RANGE,
+    SCALE_STEP_PERCENT_RANGE, UI_SCALE_RANGE,
 };
 
 pub(super) fn window_layer() -> egui::LayerId {
@@ -36,6 +36,32 @@ fn preference_group(
             }
         });
         fields(ui);
+    });
+}
+
+fn ui_scale(ui: &mut egui::Ui, draft: &mut Preferences) {
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label(text("UI scale"));
+        let percent = &mut draft.ui_scale_percent;
+        let scale = egui::ComboBox::from_id_salt("ui-scale")
+            .width(86.)
+            .selected_text(format!("{percent}%"))
+            .show_ui(ui, |ui| {
+                for value in UI_SCALE_RANGE.step_by(5) {
+                    let option = ui.selectable_value(percent, value, format!("{value}%"));
+                    if *percent == value && ui.is_sizing_pass() {
+                        option.scroll_to_me(Some(egui::Align::Center));
+                    }
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        reveal_focus(ui, &scale);
+        let reset = ui.add_enabled(*percent != 100, egui::Button::new(text("Reset to 100%")));
+        if reset.clicked() {
+            *percent = 100;
+        }
+        reveal_focus(ui, &reset);
     });
 }
 
@@ -150,6 +176,35 @@ fn workbench_preferences(
 }
 
 impl Application {
+    // Handle egui's standard zoom shortcuts here so a restart or monitor change
+    // keeps the user's relative scale. Never change the model camera or units.
+    pub(super) fn update_ui_scale(&mut self, ctx: &egui::Context) {
+        use egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT, ZOOM_RESET};
+        let percent = self.preferences.ui_scale_percent;
+        let next = ctx.input_mut(|input| {
+            if input.consume_shortcut(&ZOOM_RESET) {
+                100
+            } else if input.consume_shortcut(&ZOOM_OUT) {
+                percent - 5
+            } else if input.consume_shortcut(&ZOOM_IN) || input.consume_shortcut(&ZOOM_IN_SECONDARY)
+            {
+                percent + 5
+            } else {
+                percent
+            }
+        });
+        if next != percent {
+            let mut changed = self.preferences.clone();
+            changed.ui_scale_percent = next;
+            self.apply_preferences(changed);
+        }
+        let scale = self.preferences.ui_scale_percent;
+        if scale != self.applied_ui_scale {
+            self.applied_ui_scale = scale;
+            ctx.set_zoom_factor(f32::from(scale) / 100.);
+        }
+    }
+
     /// Load persisted preferences now (a small bounded file) and write later
     /// changes through a background worker. A load failure keeps defaults
     /// and reports the reason in Settings.
@@ -302,15 +357,14 @@ impl Application {
                 ),
             );
         }
-        ui.vertical(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(text("Preferred language"));
-            ui.horizontal_wrapped(|ui| {
-                for language in LanguagePreference::ALL {
-                    let option = ui.radio_value(&mut draft.language, language, language.label());
-                    reveal_focus(ui, &option);
-                }
-            });
+            for language in LanguagePreference::ALL {
+                let option = ui.radio_value(&mut draft.language, language, language.label());
+                reveal_focus(ui, &option);
+            }
         });
+        ui_scale(ui, draft);
         preference_group(
             ui,
             "Measurement units",
@@ -386,7 +440,7 @@ impl Application {
         window.show(ctx, |ui| {
             controls::inspector_layout(ui);
             ui.spacing_mut().item_spacing.y = 9.;
-            let restore_description = text("Restore language, measurement units, scale step, workbench visibility and order, and the logo default for new pages.");
+            let restore_description = text("Restore language, UI scale, measurement units, scale step, workbench visibility and order, and the logo default for new pages.");
             let restore_height = ui.painter().layout(
                 restore_description.into(),
                 egui::TextStyle::Body.resolve(ui.style()),
@@ -424,7 +478,9 @@ impl Application {
             self.message = error;
             self.message_error = true;
         }
-        if self.preferences.language != draft.language {
+        if self.preferences.language != draft.language
+            || self.preferences.ui_scale_percent != draft.ui_scale_percent
+        {
             ctx.request_repaint();
         }
         self.apply_preferences(draft);
@@ -881,9 +937,113 @@ mod tests {
     }
 
     #[test]
+    fn ui_scale_tracks_native_density_survives_restart_and_resets_by_pointer() {
+        let store = Memory::default();
+        let make_context = || {
+            let ctx = egui::Context::default();
+            crate::theme::configure(&ctx);
+            ctx
+        };
+        let draw = |app: &mut Application, ctx: &egui::Context, density: f32, events| {
+            let mut input = egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1360., 860.) / ctx.zoom_factor(),
+                )),
+                events,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(density);
+            ctx.run_ui(input, |ui| app.show(ui))
+        };
+        let shortcut = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        let mut first = app(&store);
+        first.mode = Mode::Model;
+        let ctx = make_context();
+        let camera = first.current().sketch.camera;
+        let document = first.current().session.document().clone();
+        for _ in 0..5 {
+            draw(&mut first, &ctx, 2., vec![shortcut(egui::Key::Minus)])
+                .drop_without_applying_deltas();
+        }
+        let scaled = draw(&mut first, &ctx, 2., vec![]);
+        assert_eq!(scaled.pixels_per_point, 1.5);
+        scaled.drop_without_applying_deltas();
+        assert_eq!(first.preferences().ui_scale_percent, 75);
+        assert_eq!(first.current().sketch.camera, camera);
+        assert_eq!(first.current().session.document(), &document);
+        drop(first);
+
+        let mut second = app(&store);
+        let ctx = make_context();
+        second
+            .invoke(Command::Extension("settings"), &[], Channel::Ui)
+            .unwrap();
+        for _ in 0..4 {
+            draw(&mut second, &ctx, 2., vec![]).drop_without_applying_deltas();
+        }
+        let out = draw(&mut second, &ctx, 2., vec![]);
+        assert_eq!(out.pixels_per_point, 1.5);
+        let center = |label: &str| {
+            out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t)
+                    if t.galley.text() == label
+                        && s.clip_rect.contains_rect(t.visual_bounding_rect()) =>
+                {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+        };
+        assert!(center("UI scale").is_some() && center("75%").is_some());
+        let pos = center("Reset to 100%").unwrap();
+        out.drop_without_applying_deltas();
+        for pressed in [true, false] {
+            draw(
+                &mut second,
+                &ctx,
+                2.,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            )
+            .drop_without_applying_deltas();
+        }
+        assert_eq!(second.preferences().ui_scale_percent, 100);
+        for _ in 0..2 {
+            draw(&mut second, &ctx, 2., vec![]).drop_without_applying_deltas();
+        }
+        assert_eq!(ctx.pixels_per_point(), 2.);
+        draw(&mut second, &ctx, 1., vec![shortcut(egui::Key::Equals)])
+            .drop_without_applying_deltas();
+        let enlarged = draw(&mut second, &ctx, 1., vec![]);
+        assert_eq!(enlarged.pixels_per_point, 1.05);
+        enlarged.drop_without_applying_deltas();
+        draw(&mut second, &ctx, 1., vec![shortcut(egui::Key::Num0)]).drop_without_applying_deltas();
+        assert_eq!(second.preferences().ui_scale_percent, 100);
+    }
+
+    #[test]
     fn preferences_keep_units_help_and_restore_reachable_at_both_sizes() {
         let title = egui::Id::new("application-settings");
-        let restore_copy = "Restore language, measurement units, scale step, workbench visibility and order, and the logo default for new pages.";
+        let restore_copy = "Restore language, UI scale, measurement units, scale step, workbench visibility and order, and the logo default for new pages.";
         let logo_scope = "New drawings and added pages use this default. To change the logo on an existing page, use Page setup.";
         let scale_help = "Choose a step from 1% to 100%. The default is 10%. With a 10% step, a factor of 1.0 can step to 0.9 or 1.1.";
         let logo_help =

@@ -27,6 +27,7 @@ pub(crate) fn required_workbench(mode: Mode) -> &'static str {
     }
 }
 const MAX_TITLE: usize = 80;
+pub(crate) const UI_SCALE_RANGE: std::ops::RangeInclusive<u8> = 50..=200;
 pub const DEFAULT_SCALE_STEP_PERCENT: u8 = 10;
 pub(crate) const SCALE_STEP_PERCENT_RANGE: std::ops::RangeInclusive<u8> = 1..=100;
 
@@ -58,6 +59,8 @@ fn metal_workbench(entries: &[WorkbenchPreference]) -> Option<(usize, bool)> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
     pub language: LanguagePreference,
+    /// Relative to the current monitor's native DPI, independent of CAD zoom.
+    pub ui_scale_percent: u8,
     pub length_unit: LengthUnit,
     /// Factor increment while holding Shift during a Scale drag.
     pub scale_step_percent: u8,
@@ -78,6 +81,7 @@ impl Preferences {
             language: LanguagePreference::System,
             length_unit: LengthUnit::default(),
             scale_step_percent: DEFAULT_SCALE_STEP_PERCENT,
+            ui_scale_percent: 100,
             workbenches: BTreeMap::new(),
             title_logo: true,
             hide_model_start_guide: false,
@@ -90,6 +94,9 @@ impl Preferences {
     /// duplicate titles are dropped, newly installed ones are appended visible
     /// and the Common workbench is forced visible.
     pub fn normalize(&mut self, registry: &Registry) {
+        self.ui_scale_percent = self
+            .ui_scale_percent
+            .clamp(*UI_SCALE_RANGE.start(), *UI_SCALE_RANGE.end());
         self.scale_step_percent = self.scale_step_percent.clamp(
             *SCALE_STEP_PERCENT_RANGE.start(),
             *SCALE_STEP_PERCENT_RANGE.end(),
@@ -181,6 +188,9 @@ impl Preferences {
     }
     /// Validate untrusted stored data before it is normalized.
     pub fn validate(&self) -> Result<(), String> {
+        if !UI_SCALE_RANGE.contains(&self.ui_scale_percent) {
+            return Err("UI scale must be between 50% and 200%".into());
+        }
         if !SCALE_STEP_PERCENT_RANGE.contains(&self.scale_step_percent) {
             return Err("Scale step must be between 1% and 100%".into());
         }
@@ -651,6 +661,7 @@ mod tests {
             drawing_blueprint: false,
             length_unit: LengthUnit::Inch,
             scale_step_percent: DEFAULT_SCALE_STEP_PERCENT,
+            ui_scale_percent: 100,
             workbenches: BTreeMap::from([(
                 Mode::Sketch,
                 vec![

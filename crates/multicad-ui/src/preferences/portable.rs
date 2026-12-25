@@ -38,6 +38,9 @@ pub fn decode(bytes: &[u8]) -> Result<Preferences, String> {
         "workbenches",
         "title_logo",
     ];
+    if value.get("ui_scale_percent").is_some() {
+        expected.push("ui_scale_percent");
+    }
     if value.get("scale_step_percent").is_some() {
         expected.push("scale_step_percent");
     }
@@ -124,6 +127,13 @@ pub fn decode(bytes: &[u8]) -> Result<Preferences, String> {
             None => false,
         },
         length_unit,
+        ui_scale_percent: match value.get("ui_scale_percent") {
+            Some(percent) => percent
+                .as_u64()
+                .and_then(|n| u8::try_from(n).ok())
+                .ok_or_else(|| invalid("ui_scale_percent must be a whole percentage"))?,
+            None => 100,
+        },
         scale_step_percent,
         workbenches,
     };
@@ -151,6 +161,9 @@ pub fn encode(preferences: &Preferences) -> Result<Vec<u8>, String> {
         "title_logo": preferences.title_logo,
         "scale_step_percent": preferences.scale_step_percent,
     });
+    if preferences.ui_scale_percent != 100 {
+        value["ui_scale_percent"] = preferences.ui_scale_percent.into();
+    }
     if preferences.drawing_blueprint {
         value["drawing_blueprint"] = Value::Bool(true);
     }

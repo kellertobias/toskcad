@@ -3217,6 +3217,9 @@ Scale coordinates changed during a gesture; drag again	Die Skalierungskoordinate
 Scale edit changed its saved producer identity	Beim Skalieren hat sich die gespeicherte Identität des erzeugenden Formelements geändert.
 Scale handles require the complete canonical native model	Die Skalierungsgriffe benötigen das vollständige kanonische native Modell.
 Scale pivot requires exact native target bounds	Der Skalierungsmittelpunkt erfordert die exakten nativen Begrenzungen des Ziels.
+UI scale	UI-Skalierung
+Reset to 100%	Auf 100% zurücksetzen
+UI scale must be between 50% and 200%	Die UI-Skalierung muss zwischen 50% und 200% liegen.
 Scale step	Skalierungsschritt
 Scale step must be between 1% and 100%	Der Skalierungsschritt muss zwischen 1% und 100% liegen.
 Scale target has no current native producer	Das Skalierungsziel hat kein aktuelles natives erzeugendes Formelement.
@@ -4673,7 +4676,7 @@ Ribbon visibility and order change immediately. {common} always stays visible. T
 Drawing logo	Zeichnungslogo
 Duplicating a page copies the source page’s title block settings, including the logo.	Beim Duplizieren eines Blatts werden dessen Schriftfeldeinstellungen einschließlich Logo übernommen.
 New drawings and added pages use this default. To change the logo on an existing page, use Page setup.	Neue Zeichnungen und hinzugefügte Blätter übernehmen diese Vorgabe. Das Logo vorhandener Blätter lässt sich unter „Blatt einrichten“ ändern.
-Restore language, measurement units, scale step, workbench visibility and order, and the logo default for new pages.	Setzt Sprache, Maßeinheit, Skalierungsschritt, Sichtbarkeit und Reihenfolge der Arbeitsbereiche sowie die Logo-Voreinstellung neuer Blätter zurück.
+Restore language, UI scale, measurement units, scale step, workbench visibility and order, and the logo default for new pages.	Setzt Sprache, UI-Skalierung, Maßeinheit, Skalierungsschritt, Sichtbarkeit und Reihenfolge der Arbeitsbereiche sowie die Logo-Voreinstellung neuer Blätter zurück.
 Start your model	Modellierung beginnen
 Dismiss	Schließen
 Never show this again	Nicht mehr anzeigen
