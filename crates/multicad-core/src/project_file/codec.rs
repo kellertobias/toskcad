@@ -23,7 +23,7 @@ impl Default for FileLimits {
         Self {
             maximum_file_bytes: 256 * 1024 * 1024,
             maximum_manifest_bytes: 4 * 1024 * 1024,
-            maximum_source_bytes: 16 * 1024 * 1024,
+            maximum_source_bytes: 64 * 1024 * 1024,
             maximum_payload_bytes: 64 * 1024 * 1024,
             maximum_payloads: 4096,
         }

@@ -324,6 +324,29 @@ fn checksums_limits_future_versions_and_capabilities_fail_without_a_project() {
     assert!(decode(b"{\"schema_version\":1}").is_err());
 }
 #[test]
+fn canonical_budget_applies_symmetrically_before_publication() {
+    let project = project();
+    let size = serde_json::to_vec(&project.document).unwrap().len() as u64;
+    let mut limits = FileLimits {
+        maximum_source_bytes: size,
+        ..FileLimits::default()
+    };
+    let mut output = Vec::new();
+    write(&project, &mut output, limits).unwrap();
+    let opened = read(&mut output.as_slice(), limits, &supported_capabilities()).unwrap();
+    assert_eq!(opened.project.document, project.document);
+    limits.maximum_source_bytes -= 1;
+    let mut rejected = Vec::new();
+    let write_error = write(&project, &mut rejected, limits).unwrap_err();
+    assert!(rejected.is_empty());
+    assert_eq!(write_error, "Canonical source exceeds its size limit");
+    assert_eq!(
+        read(&mut output.as_slice(), limits, &supported_capabilities()).unwrap_err(),
+        write_error
+    );
+}
+
+#[test]
 fn corrupt_optional_cache_is_discarded_with_an_explicit_rebuild_diagnostic() {
     let project = project();
     let mut bytes = encode(&project);

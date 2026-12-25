@@ -16,5 +16,5 @@ pub const JOINT_CAPABILITY: &str = "model.assembly_joint.1";
 pub const ASSEMBLY_CAPABILITY: &str = "model.assembly_component.1";
 pub const NAMED_POSE_CAPABILITY: &str = "model.assembly_pose.1";
 /// Bounds total Part leaves, including standalone definitions and expanded
-/// subassemblies. Placed Instance roots have their separate 4096-item budget.
-pub const MAX_ASSEMBLY_LEAVES: usize = 16_384;
+/// subassemblies. A single explicit Instance can expand to many leaves.
+pub const MAX_ASSEMBLY_LEAVES: usize = 131_072;

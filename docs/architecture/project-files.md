@@ -71,7 +71,7 @@ payload, cache, recovery and extension fields. Opening format 1 records a migrat
 diagnostic; the next explicit Save writes format 2. This compatibility grammar
 does not imply a previously released native application.
 
-Default limits are 256 MiB per file, 4 MiB per manifest, 16 MiB for canonical
+Default limits are 256 MiB per file, 4 MiB per manifest, 64 MiB for canonical
 source, 64 MiB per resource chunk, and 4096 resource records including caches.
 Checked arithmetic rejects overflow and unsupported platform sizes before reading
 chunks. Callers may supply different limits to the core codec.

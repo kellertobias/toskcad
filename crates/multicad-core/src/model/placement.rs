@@ -23,7 +23,9 @@ pub const INSTANCE_PLACEMENT_TYPE: &str = "model.instance_placement";
 pub const INSTANCE_PLACEMENT_SCHEMA: u32 = 1;
 pub const INSTANCE_PLACEMENT_CAPABILITY: &str = "model.instance_placement.1";
 pub const MAX_PLACEMENT_CHAIN: usize = 128;
-pub const MAX_PLACED_INSTANCES: usize = 4096;
+/// Bound explicit sources independently of their expanded physical leaves.
+/// Per-command copy and transform limits still apply.
+pub const MAX_PLACED_INSTANCES: usize = 32_768;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PlacementBase {
