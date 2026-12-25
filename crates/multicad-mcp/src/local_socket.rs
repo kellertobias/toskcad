@@ -106,7 +106,7 @@ impl Listener {
         }
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
-            .thread_name("multicad-mcp")
+            .thread_name("toskcad-mcp")
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
