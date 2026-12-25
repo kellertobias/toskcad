@@ -89,7 +89,7 @@
     "archive": "10d141549371ca781f7c87d3aa5010db9bd2c507e36c82c7650af0b5ed4fba3d",
     "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.48.1",
     "run": "https://github.com/kellertobias/toskcad/actions/runs/50000659203",
-    "manual": "bd4e79b9518ec1b42d2200b25227feb19403f30a3ba873dd8b303e3590dec4c5",
+    "manual": "89bd8d7fa9932735b4f8ba4f358211c5f1774b5d3f7b6048e543a910a55a64d7",
     "overrides": {
       "wall": {
         "version": "ToskCAD 0.51.0",
@@ -250,6 +250,22 @@
         "archive": "73ba6b9a5a55c7e7013c708941f0773d6ddfb421bd91d093959d282a4dee0142",
         "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.52.0",
         "run": "https://github.com/kellertobias/toskcad/actions/runs/50449902780"
+      },
+      "settings": {
+        "version": "ToskCAD 0.56.0",
+        "commit": "2e6fea85511c5384f662fb88182a08d51dc530be",
+        "binary": "da78cbe863579ff984587a8a2ac7682fb97f57ce425f58441fc1dff87eb85d28",
+        "archive": "dd05b9f4e6498a95d7c5486f1449a73478753bf675de119c11c10f3facd40415",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.56.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/51820907515"
+      },
+      "mcp": {
+        "version": "ToskCAD 0.56.0",
+        "commit": "2e6fea85511c5384f662fb88182a08d51dc530be",
+        "binary": "da78cbe863579ff984587a8a2ac7682fb97f57ce425f58441fc1dff87eb85d28",
+        "archive": "dd05b9f4e6498a95d7c5486f1449a73478753bf675de119c11c10f3facd40415",
+        "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.56.0",
+        "run": "https://github.com/kellertobias/toskcad/actions/runs/51820907515"
       }
     }
   },
