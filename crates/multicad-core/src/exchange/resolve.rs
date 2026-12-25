@@ -137,6 +137,29 @@ impl<'a> Walker<'a> {
 
         Ok(())
     }
+    // A component may own authored children in the model tree in addition
+    // to the occurrence list of a reusable assembly. Resolve both without
+    // treating dependencies or assembly members as extra placements.
+    fn assembly(&mut self, id: EntityId) -> Result<(), ExportError> {
+        self.visit(id, &mut vec![], Some(id))?;
+        if self
+            .document
+            .hierarchy()
+            .members
+            .get(&id)
+            .is_some_and(|children| !children.is_empty())
+        {
+            let children = crate::model::submodel_roots(self.document, id)
+                .map_err(|why| ExportError::new(ErrorKind::Invalid, Some(id), why))?
+                .into_iter()
+                .filter(|child| *child != id)
+                .collect::<BTreeSet<_>>();
+            if !children.is_empty() {
+                self.project(Some(&children))?;
+            }
+        }
+        Ok(())
+    }
     fn visit(
         &mut self,
         id: EntityId,
@@ -294,7 +317,7 @@ pub fn resolve_parts(document: &Document, scope: &Scope) -> Result<Vec<ResolvedP
                     invalid(*assembly, "Assembly")
                 });
             }
-            walker.visit(*assembly, &mut vec![], Some(*assembly))?;
+            walker.assembly(*assembly)?;
         }
         ScopeRoot::Explicit { entities } => {
             let mut subset = BTreeSet::new();
@@ -306,7 +329,7 @@ pub fn resolve_parts(document: &Document, scope: &Scope) -> Result<Vec<ResolvedP
                     EntityData::Part { .. } | EntityData::Instance { .. } => {
                         walker.visit(*id, &mut vec![], None)?
                     }
-                    EntityData::Assembly { .. } => walker.visit(*id, &mut vec![], Some(*id))?,
+                    EntityData::Assembly { .. } => walker.assembly(*id)?,
                     _ if crate::model::is_submodel(entity) => {
                         subset.extend(
                             crate::model::submodel_roots(document, *id).map_err(|why| {
@@ -348,12 +371,14 @@ pub fn resolve_occurrences(
         parts: BTreeSet::new(),
         steps: 0,
     };
-    let root = matches!(
+    if matches!(
         document.get(entity).map(|e| &e.data),
         Some(EntityData::Assembly { .. })
-    )
-    .then_some(entity);
-    walker.visit(entity, &mut vec![], root)?;
+    ) {
+        walker.assembly(entity)?;
+    } else {
+        walker.visit(entity, &mut vec![], None)?;
+    }
     Ok(named(document, walker.parts.into_iter()))
 }
 fn named(document: &Document, parts: impl Iterator<Item = PartRef>) -> Vec<ResolvedPart> {

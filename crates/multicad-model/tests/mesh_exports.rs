@@ -1636,3 +1636,156 @@ fn export_submodel_glb_preserves_nested_occurrences_without_sibling_geometry() {
     assert!(export(Some(EntityId::new())).is_err());
     assert_eq!(source, ContentHash::document(&document).unwrap());
 }
+
+#[test]
+fn included_project_exports_never_expand_to_host_parts_pages_or_schedules() {
+    use multicad_core::{
+        drawings::{self, Page},
+        project_file::ProjectFile,
+        schedules::{ScheduleKind, ScheduleSpec},
+    };
+    use multicad_model::project_references::prepare_include_project;
+    fn sheet(session: &mut Session, name: &str) -> EntityId {
+        let (book, prepared) = drawings::prepare_create(
+            session,
+            session.revision(),
+            actor(),
+            name,
+            Some(Page::new("1")),
+        )
+        .unwrap();
+        session.commit(prepared).unwrap();
+        book
+    }
+    let mut source = Fixture::new();
+    let source_book = sheet(&mut source.session, "Copied plans");
+    source.define(SetDefinition {
+        pages: Pages::Project,
+        recipes: vec![
+            mesh(
+                MeshFormat::Glb,
+                LengthUnit::Meter,
+                HierarchyMode::PreserveAssembly,
+            ),
+            Recipe {
+                id: EntityId::new(),
+                name: "BOM".into(),
+                output: RecipeOutput::ScheduleCsv {
+                    schedule: ScheduleSpec::new(ScheduleKind::Bom),
+                },
+            },
+        ],
+        ..Default::default()
+    });
+    let source_parts = resolve_parts(source.session.document(), &Scope::default()).unwrap();
+    let count = source_parts.len();
+    let plate = PrintPlateDefinition {
+        placements: vec![PrintPlatePlacement {
+            source: source_parts[0].reference.clone(),
+            position_mm: [1., 2.],
+            rotation_deg: [0.; 3],
+        }],
+        ..Default::default()
+    };
+    let layout = prepare_print_plate(
+        &source.session,
+        source.session.revision(),
+        actor(),
+        EntityId::new(),
+        "Parts",
+        &plate,
+    )
+    .unwrap();
+    source.session.commit(layout).unwrap();
+    let project = ProjectFile::new(source.session.document().clone()).unwrap();
+    let mut host = Fixture::new();
+    let host_book = sheet(&mut host.session, "Host plans");
+    let included = prepare_include_project(
+        &host.session,
+        host.session.revision(),
+        actor(),
+        &Default::default(),
+        &project,
+        "Copied deck",
+        Default::default(),
+    )
+    .unwrap();
+    let group = included.group;
+    host.session.commit(included.prepared).unwrap();
+    let doc = host.session.document();
+    let set = sets(doc).find(|id| *id != host.set).unwrap();
+    let incoming = read(doc, set).unwrap();
+    assert_eq!(
+        incoming.scope.root,
+        ScopeRoot::Explicit {
+            entities: vec![group]
+        }
+    );
+    let Pages::Selected { pages } = incoming.pages else {
+        panic!("Expected copied sheets")
+    };
+    assert_eq!(pages.len(), 1);
+    assert!(![source_book, host_book].contains(&pages[0].book));
+    assert_eq!(doc.get(pages[0].book).unwrap().name, "Copied plans");
+    let preview = Exporter::default()
+        .preview(doc, host.session.revision(), set, &actor(), None)
+        .unwrap();
+    assert_eq!(preview.selection.parts.len(), count);
+    let copied = read_print_plate(doc, print_plates(doc).next().unwrap()).unwrap();
+    let part = &copied.placements[0].source;
+    assert_ne!(part, &plate.placements[0].source);
+    assert!(
+        preview
+            .selection
+            .parts
+            .iter()
+            .any(|entry| &entry.reference == part)
+    );
+    assert_eq!(preview.selection.pages.len(), 1);
+    assert_eq!(
+        preview.artifacts[0].mesh.as_ref().unwrap().build_items,
+        count
+    );
+    assert!(!preview.can_run());
+    assert!(
+        matches!(&preview.recipes[1].status,RecipeStatus::Unsupported(reason) if reason.contains("whole project"))
+    );
+}
+
+#[test]
+fn export_standalone_component_children_in_a_nested_group() {
+    let f = Fixture::new();
+    let component = Entity::new("Container", EntityData::Assembly { instances: vec![] });
+    let group = Entity::new("Shipping", EntityData::Group {});
+    let (container, outer) = (component.id, group.id);
+    let mut hierarchy = f.session.document().hierarchy().clone();
+    hierarchy.members.insert(outer, vec![container]);
+    hierarchy.members.insert(container, vec![f.panel.body]);
+    let document = f
+        .session
+        .document()
+        .edited(&[
+            Mutation::Insert(component),
+            Mutation::Insert(group),
+            Mutation::SetHierarchy(hierarchy),
+        ])
+        .unwrap();
+    let selected = resolve_parts(
+        &document,
+        &Scope {
+            root: ScopeRoot::Assembly {
+                assembly: container,
+            },
+            tags: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].reference.part, f.panel.body);
+    for focus in [container, outer] {
+        let (_, mesh) = Exporter::default()
+            .submodel_glb(&document, 0, Some(focus), GeometryBackend::Rust, None)
+            .unwrap();
+        assert_eq!((mesh.build_items, mesh.triangles), (1, 12));
+    }
+}

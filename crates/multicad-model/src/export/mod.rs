@@ -898,6 +898,13 @@ impl GeometryExporter<'_> {
         let mut recipes = Vec::new();
         let mut artifacts = Vec::new();
         let mut generated = BTreeMap::new();
+        // Schedule providers currently see the whole document. A saved
+        // submodel set (including a project copied into this document)
+        // must never silently emit unrelated host quantities.
+        let submodel_scope = matches!(&scope, ScopeRoot::Explicit { entities }
+        if entities.iter().any(|id| document.get(*id).is_some_and(|entity|
+            matches!(entity.data, multicad_core::document::EntityData::Group{} | multicad_core::document::EntityData::Extension{..})
+        )));
         let mut drawing_evaluation = None;
         for recipe in &selection.recipes {
             let requested: Vec<NamedOutput> = names
@@ -912,6 +919,8 @@ impl GeometryExporter<'_> {
             };
             let mut status = if let Some(reason) = unsupported(&recipe.output) {
                 RecipeStatus::Unsupported(reason)
+            } else if submodel_scope && matches!(recipe.output, RecipeOutput::ScheduleCsv { .. }) {
+                RecipeStatus::Unsupported("Schedules cover the whole project. Export a schedule from the original project or remove it from this group or level set.".into())
             } else if requested.is_empty() {
                 RecipeStatus::Empty
             } else {
