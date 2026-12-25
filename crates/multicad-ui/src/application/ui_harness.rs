@@ -415,6 +415,17 @@ fn submodel_tree_focus_and_show_whole_project_are_view_local() {
     let scoped = h.app.current().scene.visible().unwrap();
     assert!(scoped.displays_instance(parts[0]));
     assert!(!scoped.displays_instance(parts[1]));
+    h.click_label("Bridge");
+    h.click_label("Edit Box");
+    h.until("editable preview on focused deck", |app| {
+        assert!(
+            app.current().sketch.model_error().is_none(),
+            "{:?}",
+            app.current().sketch.model_error()
+        );
+        app.enabled(Command::Apply)
+    });
+    h.click_label("Cancel");
     h.click_label("Show whole project");
     h.until("whole ship", |app| {
         app.current()
