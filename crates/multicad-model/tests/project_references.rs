@@ -610,3 +610,257 @@ fn the_shipped_cabinet_with_its_pinned_hardware_is_referenced() {
     assert_eq!(count, original.snapshot().leaf_occurrences.len());
     assert!((hi[2] - lo[2] - 2000.).abs() < 1., "{lo:?} {hi:?}");
 }
+
+#[test]
+fn include_file_is_editable_repeatable_and_keeps_resources_with_their_owners() {
+    use multicad_core::{
+        drawings,
+        project_file::{Payload, ProjectResources},
+    };
+    use multicad_model::project_references::{prepare_include_file, prepare_include_project};
+
+    let mut source =
+        Session::new(open_project(&examples().join("drill-guide.tcd")).unwrap()).unwrap();
+    let (level, edit) = model::prepare_level(
+        &source,
+        0,
+        actor(),
+        "Service deck",
+        &model::LevelDefinition {
+            elevation: model::length(100.),
+            height: model::length(2800.),
+            slab_thickness: model::length(250.),
+        },
+    )
+    .unwrap();
+    source.commit(edit).unwrap();
+    let mut project = ProjectFile::new(source.document().clone()).unwrap();
+    let payload = Payload::new(
+        "vendor.model",
+        "application/octet-stream",
+        Some(level),
+        vec![3, 1, 4, 1],
+    );
+    let payload_id = payload.descriptor.id;
+    project.resources.payloads.insert(payload_id, payload);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("service-deck.tcd");
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    std::fs::write(&file, &bytes).unwrap();
+
+    let mut session = Session::new(Document::new("Host").unwrap()).unwrap();
+    let mut resources = ProjectResources::default();
+    let mut groups = vec![];
+    for revision in 0..2 {
+        let copy = prepare_include_file(
+            &session,
+            revision,
+            actor(),
+            &resources,
+            &file,
+            "Deck",
+            Placement::default(),
+        )
+        .unwrap();
+        assert!(!groups.contains(&copy.group));
+        groups.push(copy.group);
+        session
+            .commit_with_resources(copy.prepared, &mut resources, copy.resources)
+            .unwrap();
+    }
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    assert_eq!(resources.payloads.len(), 2);
+    assert!(!resources.payloads.contains_key(&payload_id));
+    let owners = resources
+        .payloads
+        .values()
+        .map(|p| {
+            assert_eq!(&*p.bytes, &[3, 1, 4, 1]);
+            p.descriptor.owner.unwrap()
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(owners.len(), 2);
+    assert!(!owners.contains(&level));
+    for id in owners {
+        model::read_level(session.document(), id).unwrap();
+    }
+    assert_eq!(drawings::books(session.document()).count(), 2);
+    drawings::validate(session.document()).unwrap();
+    assert_eq!(
+        session.document().hierarchy().members[&session.document().id()],
+        groups
+    );
+    assert_eq!(
+        compile(&session).snapshot().leaf_occurrences.len(),
+        2 * compile(&source).snapshot().leaf_occurrences.len()
+    );
+    let saved = ProjectFile::with_resources(session.document().clone(), resources.clone()).unwrap();
+    let mut output = vec![];
+    project_file::write(&saved, &mut output, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut output.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(reopened, saved);
+    assert!(
+        prepare_include_project(
+            &session,
+            2,
+            actor(),
+            &resources,
+            &reopened,
+            "Self",
+            Default::default()
+        )
+        .is_err()
+    );
+    assert!(
+        prepare_include_project(
+            &session,
+            1,
+            actor(),
+            &resources,
+            &project,
+            "Stale",
+            Default::default()
+        )
+        .is_err()
+    );
+    session
+        .undo_with_resources(2, actor(), &mut resources)
+        .unwrap();
+    assert_eq!(resources.payloads.len(), 1);
+    session
+        .redo_with_resources(3, actor(), &mut resources)
+        .unwrap();
+    assert_eq!(resources, saved.resources);
+    let mut first = session.document().get(groups[0]).unwrap().clone();
+    first.name = "Renamed".into();
+    let edit = session
+        .prepare(Request {
+            actor: actor(),
+            expected_revision: 4,
+            label: "Edit included group".into(),
+            edits: vec![Mutation::Replace(first)],
+        })
+        .unwrap();
+    session.commit(edit).unwrap();
+    assert_eq!(session.document().get(groups[1]).unwrap().name, "Deck");
+}
+
+#[test]
+fn include_file_placement_is_an_editable_occurrence_without_duplicate_geometry() {
+    use multicad_model::project_references::prepare_include_file;
+    let file = examples().join("bed.tcd");
+    let source = Session::new(open_project(&file).unwrap()).unwrap();
+    let original = compile(&source);
+    let mut session = Session::new(Document::new("Bedroom").unwrap()).unwrap();
+    let copy = prepare_include_file(
+        &session,
+        0,
+        actor(),
+        &Default::default(),
+        &file,
+        "Bed",
+        placement(400., 600., true),
+    )
+    .unwrap();
+    session.commit(copy.prepared).unwrap();
+    let model = compile(&session);
+    assert_eq!(
+        original.snapshot().leaf_occurrences.len(),
+        model.snapshot().leaf_occurrences.len()
+    );
+    let outer = model
+        .snapshot()
+        .leaf_occurrences
+        .keys()
+        .next()
+        .unwrap()
+        .root;
+    let (min, _, _) = leaf_bounds(&model, outer);
+    let old_max_y = original
+        .snapshot()
+        .leaf_occurrences
+        .values()
+        .map(|leaf| leaf.bounds.max[1])
+        .fold(f64::MIN, f64::max);
+    assert!((min[0] - (400. - old_max_y)).abs() < 1e-5);
+}
+
+#[test]
+fn include_file_binds_parameters_locally_and_keeps_uuid_looking_labels() {
+    use multicad_core::parameters::Unit;
+    use multicad_model::project_references::prepare_include_project;
+    let length = |name: &str, expression: &str| {
+        Entity::new(
+            name,
+            EntityData::Parameter {
+                expression: expression.into(),
+                unit: "mm".into(),
+                exposed: true,
+                inputs: vec![],
+            },
+        )
+    };
+    let host = Document::new("Host")
+        .unwrap()
+        .edited(&[Mutation::Insert(length("width", "900"))])
+        .unwrap();
+    let mut session = Session::new(host).unwrap();
+    let width = length("width", "125");
+    let label = width.id.to_string();
+    let mut marker = Entity::new(&label, EntityData::Group {});
+    marker.description = format!("catalog/{label}/item");
+    let source = Document::new("Module")
+        .unwrap()
+        .edited(&[
+            Mutation::Insert(width),
+            Mutation::Insert(length("twice", "2 * width")),
+            Mutation::Insert(marker),
+        ])
+        .unwrap();
+    let project = ProjectFile {
+        document: source,
+        resources: Default::default(),
+        recovery: None,
+    };
+    let copy = prepare_include_project(
+        &session,
+        0,
+        actor(),
+        &Default::default(),
+        &project,
+        "Module",
+        Placement::default(),
+    )
+    .unwrap();
+    session.commit(copy.prepared).unwrap();
+    let named = |name: &str| {
+        session
+            .document()
+            .entities()
+            .find(|e| e.name == name)
+            .unwrap()
+    };
+    assert_eq!(named(&label).description, format!("catalog/{label}/item"));
+    assert_eq!(named("twice").references()[0].target, named("width_2").id);
+    assert_eq!(
+        session
+            .parameters()
+            .value(named("twice").id, Unit::Millimeter)
+            .unwrap(),
+        250.
+    );
+    assert_eq!(
+        session
+            .parameters()
+            .value(named("width").id, Unit::Millimeter)
+            .unwrap(),
+        900.
+    );
+}

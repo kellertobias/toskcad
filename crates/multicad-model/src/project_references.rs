@@ -2,7 +2,11 @@
 //! pin its native-checked content, place it, and look for the source file
 //! again to report whether a reference is current, changed or missing.
 //! The source contract lives in `multicad_core::symbols::project`.
+mod include;
 use crate::Compiler;
+pub use include::{
+    IncludedProject, prepare_include_file, prepare_include_project, supports_include_placement,
+};
 use multicad_core::{
     commands::{Actor, CommandError, ErrorCode, Session},
     document::{Document, EntityId, Placement},

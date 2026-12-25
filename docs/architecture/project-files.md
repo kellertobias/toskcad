@@ -228,6 +228,29 @@ Ordinary Open rejects recovery snapshots to prevent accidental replacement.
 Undo and command history, widget state, camera state and native kernel handles are
 not persisted as editable source. Display meshes never become manufacturing data.
 
+## Including a native project
+
+Include File copies the source into a new editable group under the active
+component or document root. Each inclusion allocates new identities for the
+copied source entities, local sketch geometry, drawing pages, views and
+payloads. Parameter formulas bind against the original project before any
+name conflicts are resolved. Existing parameter names in the host win.
+The group retains authored component hierarchy and hidden states. Project
+metadata, the active component, file preview and parameter ordering remain
+those of the host. A copy does not track later edits in the original file.
+
+At the original coordinates the model remains in its authored reference
+frame. A different position or rotation places the physical parts in native
+outer assemblies, split as needed to respect the kernel's compound limits.
+A placed architectural model retains local level elevations and drawing
+coordinates. Non-solid reference imports require original coordinates.
+
+The inclusion request validates its combined source and resources before
+commit. It accepts up to 65,536 edits, restricted to inserts followed by a
+single hierarchy update. The usual transaction budget is unchanged. Use
+`commit_with_resources` and the matching resource-aware history methods to
+keep embedded payloads and editable entities together on undo and redo.
+
 ## Verification sources
 
 - [Container, checksum, capability, migration and cache tests](../../crates/multicad-core/tests/project_file.rs)
