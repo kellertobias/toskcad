@@ -457,8 +457,9 @@ fn mesh_output(
     };
     let label = |p: &PartRef, index: usize| match names {
         NameHandling::ProductNames => resolved
-            .iter()
-            .find(|s| s.reference == *p)
+            .binary_search_by(|s| s.reference.cmp(p))
+            .ok()
+            .map(|index| &resolved[index])
             .map(|s| {
                 if s.occurrence_names.is_empty() {
                     s.name.clone()
@@ -476,6 +477,7 @@ fn mesh_output(
     let mut leaves: Vec<(String, PartRef)> = vec![];
     let mut definitions: BTreeMap<EntityId, usize> = BTreeMap::new();
     let mut aggregate: Option<Availability> = None;
+    let mut retained_triangles = 0;
     for (index, part) in parts.iter().enumerate() {
         let &(solid, producer, bounds, volume, count) = selected.get(*part).ok_or_else(|| {
             failure(
@@ -520,6 +522,7 @@ fn mesh_output(
         } else {
             None
         };
+        let before = objects.len();
         match placed {
             Some((definition, local, pose)) => {
                 let object = match definitions.get(&definition) {
@@ -547,17 +550,28 @@ fn mesh_output(
                 items.push(mesh::BuildItem::identity(objects.len() - 1));
             }
         }
+        // Bound actual resident geometry. Repeated placements of one small
+        // definition remain cheap in instanced formats, unlike flat OBJ/STL.
+        if let Some(added) = objects.get(before) {
+            retained_triangles += added.triangles.len();
+            if retained_triangles > crate::MAX_MODEL_TRIANGLES {
+                return Err(failure(
+                    ErrorKind::Budget,
+                    Some(part.part),
+                    "Mesh export exceeds the resident triangle budget. Use an instanced format, reduce detail or narrow the scope.",
+                ));
+            }
+        }
     }
     let aggregate =
         aggregate.ok_or_else(|| failure(ErrorKind::Empty, None, "Mesh output has no Parts"))?;
-    let placed_volume: f64 = items
+    // Each build item is rigid. Measure each local mesh once, avoiding both
+    // repeated vertex expansion and loss of precision far from the origin.
+    let volumes: Vec<_> = objects
         .iter()
-        .map(|item| {
-            let object = &objects[item.object];
-            let world: Vec<_> = object.vertices.iter().map(|p| item.apply(*p)).collect();
-            mesh::volume(&world, &object.triangles)
-        })
-        .sum();
+        .map(|object| mesh::volume(&object.vertices, &object.triangles))
+        .collect();
+    let placed_volume = items.iter().map(|item| volumes[item.object]).sum();
     let triangles = items
         .iter()
         .map(|i| objects[i.object].triangles.len())
@@ -586,6 +600,83 @@ fn mesh_output(
     ))
 }
 impl Exporter {
+    /// Build and read back a GLB snapshot without inserting a persistent export
+    /// set, changing document history or flattening repeated occurrences.
+    pub fn submodel_glb(
+        &self,
+        document: &Document,
+        revision: u64,
+        focus: Option<EntityId>,
+        backend: GeometryBackend,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<(Vec<u8>, MeshEvidence), ExportError> {
+        checkpoint(interrupt)?;
+        let scope = Scope {
+            root: focus.map_or(ScopeRoot::Project, |id| ScopeRoot::Explicit {
+                entities: vec![id],
+            }),
+            tags: None,
+        };
+        let set = focus.unwrap_or(document.id());
+        let selection = ResolvedSet {
+            stamp: ExportStamp::capture(document, revision)?,
+            set,
+            name: "Model".into(),
+            parts: resolve_parts(document, &scope)?,
+            pages: vec![],
+            recipes: vec![Recipe {
+                id: set,
+                name: "GLB".into(),
+                output: RecipeOutput::Mesh {
+                    format: MeshFormat::Glb,
+                    units: LengthUnit::Meter,
+                    hierarchy: HierarchyMode::PreserveAssembly,
+                    names: NameHandling::ProductNames,
+                    aids: AidPolicy::IncludeAll,
+                    quality: MeshQuality::default(),
+                },
+            }],
+            naming: NamingRule::default(),
+        };
+        let mut built = self.with_backend(backend, None).build_selection(
+            document,
+            selection,
+            scope.root,
+            &Actor::local(multicad_core::commands::Channel::Mcp),
+            interrupt,
+        )?;
+        let preview = &built.preview;
+        if !preview.excluded.is_empty() || !preview.excluded_surfaces.is_empty() {
+            return Err(failure(
+                ErrorKind::Unsupported,
+                focus,
+                "Some selected parts or surfaces cannot be exported to GLB. Narrow the sub-model.",
+            ));
+        }
+        let artifact = preview.artifacts.first().ok_or_else(|| {
+            let reason = match &preview.recipes[0].status {
+                RecipeStatus::Unsupported(reason) => reason.as_str(),
+                _ => "The selected sub-model contains no exportable parts",
+            };
+            failure(ErrorKind::Unsupported, focus, reason)
+        })?;
+        let missing = || {
+            failure(
+                ErrorKind::Invalid,
+                focus,
+                "Missing generated GLB or mesh evidence",
+            )
+        };
+        let bytes = built
+            .generated
+            .remove(&artifact.output.filename)
+            .ok_or_else(missing)?;
+        let evidence = artifact.mesh.as_ref().ok_or_else(missing)?;
+        checkpoint(interrupt)?;
+        publish::verify_mesh(&bytes, artifact, evidence)?;
+        Ok((bytes, evidence.clone()))
+    }
+
     fn with_backend<'a>(
         &'a self,
         backend: GeometryBackend,
@@ -680,9 +771,19 @@ impl GeometryExporter<'_> {
         &self,
         document: &Document,
         revision: u64,
+        focus: Option<EntityId>,
         interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<Model, ExportError> {
         let compiler = self.exporter.compiler;
+        if let Some(id) = focus {
+            return Compiler {
+                omit_display: true,
+                ..compiler
+            }
+            .evaluate_submodel(document, revision, id, self.backend, interrupt)
+            .map(|(model, _)| model)
+            .map_err(evaluation_failure);
+        }
         let evaluated = match self.backend {
             GeometryBackend::OpenCascade => {
                 compiler.compile_interruptible(document, revision, interrupt)
@@ -706,6 +807,25 @@ impl GeometryExporter<'_> {
         validate_actor(actor)?;
         checkpoint(interrupt)?;
         let selection = resolve(document, revision, set)?;
+        self.build_selection(
+            document,
+            selection,
+            read(document, set)?.scope.root,
+            actor,
+            interrupt,
+        )
+    }
+
+    fn build_selection(
+        &self,
+        document: &Document,
+        selection: ResolvedSet,
+        scope: ScopeRoot,
+        actor: &Actor,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<Built, ExportError> {
+        let set = selection.set;
+        let revision = selection.stamp.revision;
         let supported = selection
             .recipes
             .iter()
@@ -722,7 +842,20 @@ impl GeometryExporter<'_> {
             .iter()
             .any(|r| matches!(r.output, RecipeOutput::ScheduleCsv { .. }));
         let model = if supported && (!selection.parts.is_empty() || drawings || schedules) {
-            Some(self.compile_geometry(document, revision, interrupt)?)
+            // Single-submodel meshes follow the same dependency closure as
+            // interactive edits. Sheets and schedules can span several levels.
+            let mesh_only = selection
+                .recipes
+                .iter()
+                .all(|recipe| matches!(recipe.output, RecipeOutput::Mesh { .. }));
+            let focus = match &scope {
+                ScopeRoot::Explicit { entities } if mesh_only && entities.len() == 1 => {
+                    Some(entities[0])
+                }
+                ScopeRoot::Assembly { assembly } if mesh_only => Some(*assembly),
+                _ => None,
+            };
+            Some(self.compile_geometry(document, revision, focus, interrupt)?)
         } else {
             None
         };
@@ -1113,10 +1246,7 @@ impl GeometryExporter<'_> {
         };
         // A whole-project scope also holds the surface bodies; say which
         // ones its outputs leave out and why, instead of dropping them.
-        let whole_project = matches!(
-            multicad_core::exchange::read(document, set)?.scope.root,
-            multicad_core::exchange::ScopeRoot::Project
-        );
+        let whole_project = matches!(scope, ScopeRoot::Project);
         let excluded_surfaces = if whole_project {
             multicad_core::model::imports::step_surfaces(document)
                 .map(|entity| multicad_core::exchange::ExcludedSurface {

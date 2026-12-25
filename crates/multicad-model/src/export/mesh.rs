@@ -265,15 +265,19 @@ pub fn omit_exact_zero_triangles(
     Ok((object, removed))
 }
 
+fn signed_volume(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64 {
+    (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+        + a[2] * (b[0] * c[1] - b[1] * c[0]))
+        / 6.
+}
+
 /// Enclosed volume by the divergence theorem, in cubic millimeters.
 pub fn volume(vertices: &[[f64; 3]], triangles: &[[u32; 3]]) -> f64 {
     triangles
         .iter()
         .map(|t| {
             let [a, b, c] = t.map(|i| vertices[i as usize]);
-            (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                + a[2] * (b[0] * c[1] - b[1] * c[0]))
-                / 6.
+            signed_volume(a, b, c)
         })
         .sum::<f64>()
         .abs()
@@ -653,7 +657,7 @@ pub fn glb_scene(
     use serde_json::json;
     let mut bin: Vec<u8> = vec![];
     let (mut views, mut accessors, mut meshes) = (vec![], vec![], vec![]);
-    let mut mesh_index: Vec<(usize, usize)> = vec![];
+    let mut mesh_index = HashMap::new();
     let mut view = |bin: &mut Vec<u8>, bytes: Vec<u8>, target: u32| {
         let offset = bin.len();
         bin.extend_from_slice(&bytes);
@@ -664,7 +668,7 @@ pub fn glb_scene(
     };
     for node in nodes {
         let Some(key) = node.mesh else { continue };
-        if mesh_index.contains(&key) {
+        if mesh_index.contains_key(&key) {
             continue;
         }
         let object = &objects[key.0];
@@ -708,7 +712,7 @@ pub fn glb_scene(
             "material": key.1,
             "mode": 4,
         }]}));
-        mesh_index.push(key);
+        mesh_index.insert(key, meshes.len() - 1);
     }
     let materials: Vec<_> = materials
         .iter()
@@ -750,7 +754,7 @@ pub fn glb_scene(
             ],
         });
         if let Some(key) = node.mesh {
-            value["mesh"] = json!(mesh_index.iter().position(|k| *k == key));
+            value["mesh"] = json!(mesh_index[&key]);
         }
         json_nodes.push(value);
         children[node.parent.map_or(0, |p| p + 1)].push(index + 1);
@@ -863,11 +867,7 @@ impl ReadMesh {
     pub fn volume_mm3(&self) -> f64 {
         self.world
             .iter()
-            .map(|(a, b, c)| {
-                (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                    + a[2] * (b[0] * c[1] - b[1] * c[0]))
-                    / 6.
-            })
+            .map(|&(a, b, c)| signed_volume(a, b, c))
             .sum::<f64>()
             .abs()
     }
@@ -993,8 +993,67 @@ pub fn read_stored_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(entries)
 }
 
+type WorldTriangle = ([f64; 3], [f64; 3], [f64; 3]);
+type Visitor = fn(&[u8], &mut dyn FnMut(WorldTriangle)) -> Result<(f64, usize, usize), String>;
+
+fn collect_mesh(bytes: &[u8], visit: Visitor) -> Result<ReadMesh, String> {
+    let mut world = Vec::new();
+    let (unit_scale, objects, items) = visit(bytes, &mut |t| world.push(t))?;
+    Ok(ReadMesh {
+        unit_scale,
+        objects,
+        items,
+        triangles: world.len(),
+        world,
+    })
+}
+
+pub(super) struct Metrics {
+    pub objects: usize,
+    pub items: usize,
+    pub triangles: usize,
+    pub bounds: [[f64; 3]; 2],
+    pub volume: f64,
+}
+
+/// Check every transformed triangle, but retain only the measurements.
+/// A repeated module may place millions of triangles from one small resource.
+pub(super) fn measure_instances(bytes: &[u8], glb: bool) -> Result<Metrics, String> {
+    let visit: Visitor = if glb { visit_glb } else { visit_three_mf };
+    let mut triangles = 0;
+    let mut volume = 0.;
+    let mut bounds = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+    let (_, objects, items) = visit(bytes, &mut |(a, b, c)| {
+        triangles += 1;
+        volume += signed_volume(a, b, c);
+        for p in [a, b, c] {
+            for (i, v) in p.into_iter().enumerate() {
+                bounds[0][i] = bounds[0][i].min(v);
+                bounds[1][i] = bounds[1][i].max(v);
+            }
+        }
+    })?;
+    if triangles == 0 || !volume.is_finite() {
+        return Err("Mesh readback is empty or non-finite".into());
+    }
+    Ok(Metrics {
+        objects,
+        items,
+        triangles,
+        bounds,
+        volume: volume.abs(),
+    })
+}
+
 /// Read back a 3MF written by [`three_mf`], placing every build item.
 pub fn read_three_mf(bytes: &[u8]) -> Result<ReadMesh, String> {
+    collect_mesh(bytes, visit_three_mf)
+}
+
+fn visit_three_mf(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(WorldTriangle),
+) -> Result<(f64, usize, usize), String> {
     let entries = read_stored_zip(bytes)?;
     let model = entries
         .iter()
@@ -1055,7 +1114,6 @@ pub fn read_three_mf(bytes: &[u8]) -> Result<ReadMesh, String> {
             items.push((id - 1, m));
         }
     }
-    let mut world = vec![];
     for (id, m) in &items {
         let (vertices, triangles) = objects
             .get(*id)
@@ -1072,16 +1130,10 @@ pub fn read_three_mf(bytes: &[u8]) -> Result<ReadMesh, String> {
                     .copied()
                     .ok_or("Triangle index out of range")
             };
-            world.push((place(get(t[0])?), place(get(t[1])?), place(get(t[2])?)));
+            emit((place(get(t[0])?), place(get(t[1])?), place(get(t[2])?)));
         }
     }
-    Ok(ReadMesh {
-        unit_scale: unit,
-        objects: objects.len(),
-        items: items.len(),
-        triangles: world.len(),
-        world,
-    })
+    Ok((unit, objects.len(), items.len()))
 }
 
 /// Read back an STL written by [`stl`]: the unit from its header and every
@@ -1128,6 +1180,13 @@ pub fn read_stl(bytes: &[u8]) -> Result<ReadMesh, String> {
 /// Read back a GLB written by [`glb`]: compose node transforms from the scene
 /// root and return every drawn triangle in Z-up world millimeters.
 pub fn read_glb(bytes: &[u8]) -> Result<ReadMesh, String> {
+    collect_mesh(bytes, visit_glb)
+}
+
+fn visit_glb(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(WorldTriangle),
+) -> Result<(f64, usize, usize), String> {
     use serde_json::Value;
     let word = |at: usize| -> Result<usize, String> {
         bytes
@@ -1221,7 +1280,7 @@ pub fn read_glb(bytes: &[u8]) -> Result<ReadMesh, String> {
     {
         stack.push((number(n)?, identity, 0usize));
     }
-    let (mut world, mut items) = (vec![], 0);
+    let mut items = 0;
     while let Some((index, parent, depth)) = stack.pop() {
         if depth > 64 {
             return Err("glTF node hierarchy is too deep".into());
@@ -1247,20 +1306,14 @@ pub fn read_glb(bytes: &[u8]) -> Result<ReadMesh, String> {
                     });
                     Ok([q[0] * 1000., -q[2] * 1000., q[1] * 1000.])
                 };
-                world.push((point(0)?, point(1)?, point(2)?));
+                emit((point(0)?, point(1)?, point(2)?));
             }
         }
         for child in node["children"].as_array().into_iter().flatten() {
             stack.push((number(child)?, m, depth + 1));
         }
     }
-    Ok(ReadMesh {
-        unit_scale: 0.001,
-        objects: json["meshes"].as_array().map_or(0, Vec::len),
-        items,
-        triangles: world.len(),
-        world,
-    })
+    Ok((0.001, json["meshes"].as_array().map_or(0, Vec::len), items))
 }
 
 #[cfg(test)]

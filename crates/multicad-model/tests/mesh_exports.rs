@@ -1608,3 +1608,31 @@ fn project_and_tag_scopes_keep_glb_membership_and_part_appearances() {
     near(total, 3. * 6000., 1e-1);
     assert!(drawn_by(&tagged, "Pin").is_empty());
 }
+
+#[test]
+fn export_submodel_glb_preserves_nested_occurrences_without_sibling_geometry() {
+    let f = Fixture::new();
+    let group = Entity::new("Deck", EntityData::Group {});
+    let deck = group.id;
+    let mut hierarchy = f.session.document().hierarchy().clone();
+    hierarchy.members.insert(deck, vec![f.assembly]);
+    let document = f
+        .session
+        .document()
+        .edited(&[Mutation::Insert(group), Mutation::SetHierarchy(hierarchy)])
+        .unwrap();
+    let source = ContentHash::document(&document).unwrap();
+    let export =
+        |focus| Exporter::default().submodel_glb(&document, 3, focus, GeometryBackend::Rust, None);
+    let (bytes, metrics) = export(Some(deck)).unwrap();
+    assert_eq!(
+        (metrics.objects, metrics.build_items, metrics.triangles),
+        (1, 2, 24)
+    );
+    let parsed = parse_glb(&bytes);
+    assert_eq!(parsed.drawn.len(), 24);
+    assert_eq!(parsed.json["meshes"].as_array().unwrap().len(), 1);
+    assert!(export(None).unwrap().1.build_items > 2);
+    assert!(export(Some(EntityId::new())).is_err());
+    assert_eq!(source, ContentHash::document(&document).unwrap());
+}

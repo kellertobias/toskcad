@@ -13,6 +13,8 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
+// An assembly manifest names each physical leaf and its complete nested path.
+const MAX_MANIFEST_BYTES: u64 = 128 * 1024 * 1024;
 const MANIFEST: &str = "toskcad-export.json";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -373,7 +375,11 @@ fn verify(
             .generated
             .get(&artifact.output.filename)
             .ok_or_else(|| io("Current exact mesh output is missing"))?;
-        return verify_mesh(&fs::read(path).map_err(io)?, expected, artifact, evidence);
+        let written = fs::read(path).map_err(io)?;
+        if &written != expected {
+            return Err(io("Written mesh bytes differ from the generated output"));
+        }
+        return verify_mesh(&written, artifact, evidence);
     }
     if artifact.planar.is_some() {
         let expected = built
@@ -1576,43 +1582,48 @@ fn read_rust_step(
     ))
 }
 
-fn verify_mesh(
+pub(super) fn verify_mesh(
     written: &[u8],
-    expected: &[u8],
     artifact: &ExportArtifact,
     evidence: &MeshEvidence,
 ) -> Result<(), ExportError> {
-    if written != expected {
-        return Err(io("Written mesh bytes differ from the generated output"));
-    }
     let name = &artifact.output.filename;
     // STL and GLB store single-precision coordinates; STL keeps no objects.
-    let (read, single, flat) = if name.ends_with(".obj") {
-        (super::mesh::read_obj(written), false, false)
-    } else if name.ends_with(".stl") {
-        (super::mesh::read_stl(written), true, true)
-    } else if name.ends_with(".glb") {
-        (super::mesh::read_glb(written), true, false)
+    let flat = name.ends_with(".stl");
+    let single = flat || name.ends_with(".glb");
+    let read = if flat || name.ends_with(".obj") {
+        let read = if flat {
+            mesh::read_stl(written)
+        } else {
+            mesh::read_obj(written)
+        }
+        .map_err(io)?;
+        mesh::Metrics {
+            objects: read.objects,
+            items: read.items,
+            triangles: read.triangles,
+            volume: read.volume_mm3(),
+            bounds: read
+                .bounds_mm()
+                .ok_or_else(|| io("Mesh readback is empty"))?,
+        }
     } else {
-        (super::mesh::read_three_mf(written), false, false)
+        mesh::measure_instances(written, single).map_err(io)?
     };
-    let read = read.map_err(io)?;
-    let bounds = read
-        .bounds_mm()
-        .ok_or_else(|| io("Mesh readback is empty"))?;
+    let bounds = read.bounds;
     let [a, b] = artifact.bounds_mm;
     let extent = a.iter().chain(&b).fold(1f64, |m, v| m.max(v.abs()));
     let precision = if single { extent * 1e-6 } else { 0. };
     let slack = evidence.chord_deviation_mm * 2. + 1e-6 + precision;
     let relative = if single { 1e-5 } else { 1e-6 };
-    let volume_ok = (read.volume_mm3() - evidence.mesh_volume_mm3).abs()
+    let volume_ok = (read.volume - evidence.mesh_volume_mm3).abs()
         <= evidence.mesh_volume_mm3.abs() * relative + 1e-6;
     // The tessellation must also enclose the exact solid's volume, up to the
     // chord deviation over its surface; a mis-oriented or open mesh fails.
     let [x, y, z] = std::array::from_fn::<_, 3, _>(|i| b[i] - a[i]);
     let chord_allowance = 2. * (x * y + y * z + z * x) * evidence.chord_deviation_mm * 1.5
         + artifact.volume_mm3 * 1e-6;
-    let exact_ok = (read.volume_mm3() - artifact.volume_mm3).abs() <= chord_allowance;
+    let exact_ok = (read.volume - artifact.volume_mm3).abs() <= chord_allowance;
     if (!flat && (read.objects != evidence.objects || read.items != evidence.build_items))
         || read.triangles != evidence.triangles
         || !volume_ok
@@ -1657,7 +1668,9 @@ fn reuse(
     let metadata = fs::symlink_metadata(&manifest_path).map_err(|_| {
         io("Existing export destination has no ownership manifest; choose another destination")
     })?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 2 * 1024 * 1024
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > MAX_MANIFEST_BYTES
     {
         return Err(io("Invalid export manifest file"));
     }
@@ -1862,9 +1875,14 @@ pub(super) fn run(
         .create_new(true)
         .open(staging.path().join(MANIFEST))
         .map_err(io)?;
-    manifest_file
-        .write_all(&serde_json::to_vec_pretty(&manifest).map_err(io)?)
-        .map_err(io)?;
+    {
+        let mut writer = std::io::BufWriter::new(&mut manifest_file);
+        serde_json::to_writer(&mut writer, &manifest).map_err(io)?;
+        writer.flush().map_err(io)?;
+    }
+    if manifest_file.metadata().map_err(io)?.len() > MAX_MANIFEST_BYTES {
+        return Err(io("Export manifest exceeds the assembly file budget"));
+    }
     manifest_file.sync_all().map_err(io)?;
     drop(manifest_file);
     checkpoint(interrupt)?;

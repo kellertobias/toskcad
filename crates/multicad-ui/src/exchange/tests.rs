@@ -703,3 +703,47 @@ fn independent_definitions_rebind_settings_and_ignore_old_preview_successes_and_
     assert_eq!(w.draft.as_ref().unwrap().name, "Shop");
     assert_ne!(w.draft.as_ref().unwrap().source, settings);
 }
+
+#[test]
+fn export_picker_keeps_level_and_group_scopes_separate_from_explicit_parts() {
+    use multicad_core::model::{LevelDefinition, length, prepare_level};
+    let (mut session, _, _, part) = fixture();
+    let (level, edit) = prepare_level(
+        &session,
+        session.revision(),
+        actor(),
+        "A0",
+        &LevelDefinition {
+            elevation: length(0.),
+            height: length(2700.),
+            slab_thickness: length(200.),
+        },
+    )
+    .unwrap();
+    session.commit(edit).unwrap();
+    let group = Entity::new("Cabins", EntityData::Group {});
+    let group_id = group.id;
+    session
+        .apply(Request {
+            expected_revision: session.revision(),
+            actor: actor(),
+            label: "Create deck group".into(),
+            edits: vec![Mutation::Insert(group)],
+        })
+        .unwrap();
+    let catalog = Catalog::new(&session);
+    assert_eq!(catalog.submodels.len(), 2);
+    for id in [level, group_id] {
+        assert!(catalog.submodels.iter().any(|e| e.id == id));
+        assert!(catalog.sources.iter().all(|e| e.id != id));
+        let root = ScopeRoot::Explicit { entities: vec![id] };
+        let mut draft = Draft::new(&session);
+        draft.source.scope.root = root.clone();
+        egui::Context::default()
+            .run_ui(Default::default(), |ui| {
+                draft.show(ui, &session, &[part], &catalog, None);
+            })
+            .drop_without_applying_deltas();
+        assert_eq!(draft.source.scope.root, root);
+    }
+}

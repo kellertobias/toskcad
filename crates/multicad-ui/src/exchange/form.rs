@@ -23,6 +23,7 @@ pub(super) struct PageChoice {
 pub(super) struct Catalog {
     pub sources: Vec<Choice>,
     pub assemblies: Vec<Choice>,
+    pub submodels: Vec<Choice>,
     pub pages: Vec<PageChoice>,
     pub errors: Vec<String>,
 }
@@ -43,9 +44,21 @@ impl Catalog {
                     name: e.name.clone(),
                     copy: false,
                 }),
+                _ if multicad_core::model::is_submodel(e) => value.submodels.push(Choice {
+                    id: e.id,
+                    name: if matches!(e.data, EntityData::Extension { .. }) {
+                        format!("{} · {}", text("Level"), e.name)
+                    } else {
+                        e.name.clone()
+                    },
+                    copy: false,
+                }),
                 _ => {}
             }
         }
+        value
+            .submodels
+            .sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
         for book in drawings::books(s.document()) {
             match drawings::read(s.document(), book) {
                 Ok(source) => {
@@ -179,18 +192,30 @@ impl Draft {
             ));
         ui.separator();
         ui.strong(crate::localization::text("Part scope"));
-        let mut mode = match self.source.scope.root {
+        let mut mode = match &self.source.scope.root {
             ScopeRoot::Project => 0,
             ScopeRoot::Assembly { .. } => 1,
+            ScopeRoot::Explicit { entities }
+                if entities.len() == 1 && catalog.submodels.iter().any(|e| e.id == entities[0]) =>
+            {
+                3
+            }
             ScopeRoot::Explicit { .. } => 2,
         };
         let old = mode;
-        let scopes = ["Whole project", "Assembly", "Explicit parts and copies"];
+        let scopes = [
+            "Whole project",
+            "Assembly",
+            "Explicit parts and copies",
+            "Group or level",
+        ];
         egui::ComboBox::from_id_salt("export-scope")
             .selected_text(crate::localization::text(scopes[mode]))
             .show_ui(ui, |ui| {
                 for (i, label) in scopes.into_iter().enumerate() {
-                    ui.selectable_value(&mut mode, i, crate::localization::text(label));
+                    ui.add_enabled_ui(i != 3 || !catalog.submodels.is_empty(), |ui| {
+                        ui.selectable_value(&mut mode, i, crate::localization::text(label));
+                    });
                 }
             });
         if mode != old {
@@ -204,6 +229,15 @@ impl Draft {
                         },
                         |e| e.id,
                     ),
+                },
+                3 => ScopeRoot::Explicit {
+                    entities: vec![
+                        captured
+                            .first()
+                            .copied()
+                            .filter(|id| catalog.submodels.iter().any(|e| e.id == *id))
+                            .unwrap_or(catalog.submodels[0].id),
+                    ],
                 },
                 _ => ScopeRoot::Explicit {
                     entities: captured.to_vec(),
@@ -225,28 +259,52 @@ impl Draft {
                         }
                     });
             }
+            ScopeRoot::Explicit { entities } if mode == 3 => {
+                let id = &mut entities[0];
+                let label = catalog
+                    .submodels
+                    .iter()
+                    .find(|e| e.id == *id)
+                    .map_or("", |e| e.name.as_str());
+                egui::ComboBox::from_id_salt("export-submodel")
+                    .selected_text(label)
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for e in &catalog.submodels {
+                            ui.push_id(e.id, |ui| {
+                                ui.selectable_value(id, e.id, &e.name);
+                            });
+                        }
+                    });
+            }
             ScopeRoot::Explicit { entities } => {
                 if ui.button(crate::localization::text("Use captured model selection")).on_hover_text(crate::localization::text("Use the Part and occurrence identities captured when entering Export; visibility is ignored")).clicked(){*entities=captured.to_vec();}
                 egui::ScrollArea::vertical()
                     .id_salt("export-explicit-sources")
                     .max_height(130.)
-                    .show(ui, |ui| {
-                        for e in &catalog.sources {
-                            let mut selected = entities.contains(&e.id);
-                            let label = if e.copy {
-                                format!("{} (copy)", e.name)
-                            } else {
-                                e.name.clone()
-                            };
-                            if ui.checkbox(&mut selected, label).changed() {
-                                if selected {
-                                    entities.push(e.id);
+                    .show_rows(
+                        ui,
+                        ui.spacing().interact_size.y,
+                        catalog.sources.len(),
+                        |ui, rows| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                            for e in &catalog.sources[rows] {
+                                let mut selected = entities.contains(&e.id);
+                                let label = if e.copy {
+                                    format!("{} (copy)", e.name)
                                 } else {
-                                    entities.retain(|id| *id != e.id);
+                                    e.name.clone()
+                                };
+                                if ui.checkbox(&mut selected, label).changed() {
+                                    if selected {
+                                        entities.push(e.id);
+                                    } else {
+                                        entities.retain(|id| *id != e.id);
+                                    }
                                 }
                             }
-                        }
-                    });
+                        },
+                    );
             }
             _ => {}
         }

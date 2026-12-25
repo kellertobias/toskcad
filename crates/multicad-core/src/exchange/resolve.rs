@@ -6,7 +6,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-pub const MAX_MATCHES: usize = 4096;
+/// One bounded assembly may fill an entire project export.
+pub const MAX_MATCHES: usize = crate::model::MAX_ASSEMBLY_LEAVES;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExportStamp {
@@ -94,6 +95,48 @@ struct Walker<'a> {
     steps: usize,
 }
 impl<'a> Walker<'a> {
+    // Group and level exports apply the same ownership rules as a project.
+    // Reusable source parts must never appear at the origin next to their instances.
+    fn project(&mut self, subset: Option<&BTreeSet<EntityId>>) -> Result<(), ExportError> {
+        let document = self.document;
+        let definition_parts = crate::model::assembly_definition_parts(document)?;
+        let definitions = crate::model::reusable_assemblies(document)?;
+        let mut members = BTreeSet::new();
+        let mut components = BTreeSet::new();
+        for entity in document.entities() {
+            match &entity.data {
+                EntityData::Assembly { instances } => members.extend(instances.iter().copied()),
+                EntityData::Instance { component, .. } => {
+                    components.insert(*component);
+                }
+                _ => {}
+            }
+        }
+        for entity in document
+            .entities()
+            .filter(|entity| subset.is_none_or(|ids| ids.contains(&entity.id)))
+        {
+            match &entity.data {
+                EntityData::Part { .. }
+                    if crate::model::scale_component_owner(document, entity.id)?.is_none()
+                        && !definition_parts.contains(&entity.id) =>
+                {
+                    self.visit(entity.id, &mut vec![], None)?
+                }
+                EntityData::Instance { .. } if !members.contains(&entity.id) => {
+                    self.visit(entity.id, &mut vec![], None)?
+                }
+                EntityData::Assembly { .. }
+                    if !components.contains(&entity.id) && !definitions.contains(&entity.id) =>
+                {
+                    self.visit(entity.id, &mut vec![], Some(entity.id))?
+                }
+                _ => {}
+            }
+        }
+
+        Ok(())
+    }
     fn visit(
         &mut self,
         id: EntityId,
@@ -132,7 +175,7 @@ impl<'a> Walker<'a> {
                     return Err(ExportError::new(
                         ErrorKind::Budget,
                         None,
-                        "Export scope exceeds 4096 matched source occurrences",
+                        format!("Export scope exceeds {MAX_MATCHES} matched source occurrences"),
                     ));
                 }
             }
@@ -239,41 +282,7 @@ pub fn resolve_parts(document: &Document, scope: &Scope) -> Result<Vec<ResolvedP
         steps: 0,
     };
     match &scope.root {
-        ScopeRoot::Project => {
-            let definition_parts = crate::model::assembly_definition_parts(document)?;
-            let definitions = crate::model::reusable_assemblies(document)?;
-            let mut members = BTreeSet::new();
-            let mut components = BTreeSet::new();
-            for entity in document.entities() {
-                match &entity.data {
-                    EntityData::Assembly { instances } => members.extend(instances.iter().copied()),
-                    EntityData::Instance { component, .. } => {
-                        components.insert(*component);
-                    }
-                    _ => {}
-                }
-            }
-            for entity in document.entities() {
-                match &entity.data {
-                    EntityData::Part { .. }
-                        if crate::model::scale_component_owner(document, entity.id)?.is_none()
-                            && !definition_parts.contains(&entity.id) =>
-                    {
-                        walker.visit(entity.id, &mut vec![], None)?
-                    }
-                    EntityData::Instance { .. } if !members.contains(&entity.id) => {
-                        walker.visit(entity.id, &mut vec![], None)?
-                    }
-                    EntityData::Assembly { .. }
-                        if !components.contains(&entity.id)
-                            && !definitions.contains(&entity.id) =>
-                    {
-                        walker.visit(entity.id, &mut vec![], Some(entity.id))?
-                    }
-                    _ => {}
-                }
-            }
-        }
+        ScopeRoot::Project => walker.project(None)?,
         ScopeRoot::Assembly { assembly } => {
             if !matches!(
                 document.get(*assembly).map(|e| &e.data),
@@ -288,17 +297,28 @@ pub fn resolve_parts(document: &Document, scope: &Scope) -> Result<Vec<ResolvedP
             walker.visit(*assembly, &mut vec![], Some(*assembly))?;
         }
         ScopeRoot::Explicit { entities } => {
+            let mut subset = BTreeSet::new();
             for id in entities {
                 let Some(entity) = document.get(*id) else {
                     return Err(missing(*id, "explicit source"));
                 };
-                if !matches!(
-                    entity.data,
-                    EntityData::Part { .. } | EntityData::Instance { .. }
-                ) {
-                    return Err(invalid(*id, "explicit Part or Instance"));
+                match entity.data {
+                    EntityData::Part { .. } | EntityData::Instance { .. } => {
+                        walker.visit(*id, &mut vec![], None)?
+                    }
+                    EntityData::Assembly { .. } => walker.visit(*id, &mut vec![], Some(*id))?,
+                    _ if crate::model::is_submodel(entity) => {
+                        subset.extend(
+                            crate::model::submodel_roots(document, *id).map_err(|why| {
+                                ExportError::new(ErrorKind::Invalid, Some(*id), why)
+                            })?,
+                        );
+                    }
+                    _ => return Err(invalid(*id, "explicit sub-model, Part or Instance")),
                 }
-                walker.visit(*id, &mut vec![], None)?;
+            }
+            if !subset.is_empty() {
+                walker.project(Some(&subset))?;
             }
         }
     }

@@ -161,3 +161,32 @@ fn export_drawing_refuses_ambiguous_stale_missing_or_unsafe_outputs() {
     .unwrap_err();
     assert_eq!(error.code, "out_of_scope");
 }
+
+#[test]
+fn export_submodel_glb_checks_revision_and_refuses_to_overwrite() {
+    let folder = tempfile::tempdir().unwrap();
+    let (host, source) = drawing(Some(folder.path().to_owned()));
+    let export = |args| dispatch(&host, &call(), "export_submodel_glb", args);
+    assert_eq!(
+        export(json!({"file_name":"stock.glb","expected_revision":0}))
+            .unwrap_err()
+            .code,
+        "stale_revision"
+    );
+    assert_eq!(
+        export(json!({"file_name":"../stock.glb"}))
+            .unwrap_err()
+            .code,
+        "out_of_scope"
+    );
+    assert!(export(json!({"file_name":"stock.glb","submodel":source["book"]})).is_err());
+    let args = json!({"file_name":"stock.glb","expected_revision":1});
+    let result = export(args.clone()).unwrap();
+    let bytes = fs::read(folder.path().join("stock.glb")).unwrap();
+    assert!(bytes.starts_with(b"glTF"));
+    assert_eq!(result["bytes"], bytes.len());
+    assert_eq!(result["mesh"]["triangles"], 12);
+    assert_eq!(result["mesh"]["build_items"], 1);
+    assert!(export(args).is_err());
+    assert_eq!(fs::read(folder.path().join("stock.glb")).unwrap(), bytes);
+}

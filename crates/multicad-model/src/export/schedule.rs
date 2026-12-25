@@ -92,7 +92,7 @@ impl GeometryExporter<'_> {
             check_target(target.path)?;
         }
         checkpoint(interrupt)?;
-        let model = self.compile_geometry(document, revision, interrupt)?;
+        let model = self.compile_geometry(document, revision, None, interrupt)?;
         checkpoint(interrupt)?;
         if model.snapshot().stamp.source_hash != source.source_hash {
             return Err(failure(

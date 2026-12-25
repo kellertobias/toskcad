@@ -542,3 +542,56 @@ fn differently_named_recipes_of_one_format_are_told_apart_by_recipe_name() {
         ])
     );
 }
+
+#[test]
+fn nested_deck_export_expands_large_occurrence_sets_without_including_siblings() {
+    let (mut session, ids) = parts();
+    let mut edits = Vec::new();
+    let instances = |component, edits: &mut Vec<_>| -> Vec<_> {
+        (0..280)
+            .map(|i| {
+                let item = Entity::new(
+                    format!("Module {i}"),
+                    EntityData::Instance {
+                        component,
+                        placement: Placement::default(),
+                        placement_source: None,
+                    },
+                );
+                let id = item.id;
+                edits.push(Mutation::Insert(item));
+                id
+            })
+            .collect()
+    };
+    let module = Entity::new(
+        "Cabins",
+        EntityData::Assembly {
+            instances: instances(ids[0], &mut edits),
+        },
+    );
+    let component = module.id;
+    edits.push(Mutation::Insert(module));
+    let deck = Entity::new("Deck", EntityData::Group {});
+    let focus = deck.id;
+    let mut hierarchy = session.document().hierarchy().clone();
+    hierarchy
+        .members
+        .insert(focus, instances(component, &mut edits));
+    edits.push(Mutation::Insert(deck));
+    edits.push(Mutation::SetHierarchy(hierarchy));
+    apply(&mut session, edits);
+    let scope = Scope {
+        root: ScopeRoot::Explicit {
+            entities: vec![focus],
+        },
+        tags: None,
+    };
+    let result = resolve_parts(session.document(), &scope).unwrap();
+    assert_eq!(result.len(), 78_400);
+    assert!(
+        result
+            .iter()
+            .all(|p| p.reference.part == ids[0] && p.reference.occurrence_path.len() == 2)
+    );
+}

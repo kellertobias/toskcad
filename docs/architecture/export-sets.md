@@ -6,9 +6,9 @@ ToskCAD stores reusable export definitions in the canonical document. Export use
 
 The [`exchange.export_set` definition](../../crates/multicad-core/src/exchange/source.rs) uses the existing `ExportSet` entity and capability `exchange.export_set.1`. `prepare_set` prepares one guarded, undoable source edit. Recipe and page identities survive display-name changes and file reopen.
 
-A scope is the whole project, one explicit assembly, or explicit Part and Instance IDs. An optional tag predicate intersects that scope using exact case-sensitive All, Any and Exclude tags. Occurrences use their source Part's tags. Visibility and current viewport selection never alter a saved scope. Selection can be captured explicitly when entering Export and copied into an explicit definition.
+A scope can cover the whole project, a single assembly, a group or storey, or an explicit selection of parts and instances. In **Part scope**, choose **Group or level** to save the source ID. Its current physical members are resolved whenever the set is used. An optional tag predicate intersects that scope using exact case-sensitive All, Any and Exclude tags. Occurrences use their source Part's tags. Visibility and current viewport selection never alter a saved scope. Selection can be captured explicitly when entering Export and copied into an explicit definition.
 
-The [resolver](../../crates/multicad-core/src/exchange/resolve.rs) preserves Part and occurrence identities separately. A root Part and two placed copies are three distinct subjects. Missing roots fail resolution; an empty tag match remains empty. Current consumed producers are excluded by the native provider with a visible reason. First-level placed Parts are supported; nested assembly geometry remains unsupported.
+The [resolver](../../crates/multicad-core/src/exchange/resolve.rs) preserves Part and occurrence identities separately. A root Part and two placed copies are three distinct subjects. Missing roots fail resolution; an empty tag match remains empty. Current consumed producers are excluded by the native provider with a visible reason. A nested occurrence keeps its complete placement path. A project, group or level uses placed copies of reusable definitions without adding the definitions again at the origin. Scope resolution supports up to 131,072 physical leaves, subject to depth and traversal budgets.
 
 Pages refer to stable drawing-book and nested page IDs. Explicit pages retain selection order. Recipes persist units, file/product names, hierarchy, manufacturing layers, mesh tolerances and removable-aid policy. Saving a setting does not assert provider support.
 
@@ -115,6 +115,10 @@ fans and coincident components.
 ### GLB scenes
 
 GLB is glTF 2.0 binary, for handing a model to Blender or other scene tools.
+
+For a one-off export through MCP, use `export_submodel_glb` with a bare `file_name` such as `deck.glb`, an optional `expected_revision` and the `submodel` ID of a group, level, assembly, instance or part. Omit `submodel` for the whole project. This tool verifies mesh counts, volume and bounds before publishing in the configured export folder. It rejects excluded geometry, stale revisions and existing files. The project and saved export sets stay unchanged.
+
+GLB and assembly 3MF share repeated definitions. Verification visits every placed triangle while retaining only running measurements. The resident geometry limit counts a shared definition once and counts each copy in flat formats.
 
 - **Scale and axes.** glTF is defined in meters with +Y up. Geometry and translations are converted from millimeters, and one root node turns the Z-up model into the Y-up scene, so Blender's importer restores Z-up at true size. A GLB recipe in any other unit is Unsupported.
 - **Hierarchy.** Each scope root assembly and each enclosing occurrence becomes a named group node with an identity transform. Every Part or occurrence is a leaf node named like other product names and carrying its rigid world pose, so a placement is applied exactly once.

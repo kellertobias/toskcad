@@ -138,7 +138,7 @@ impl GeometryExporter<'_> {
                 "Narrow the planar scope to at most 128 Part occurrences",
             ));
         }
-        let model = self.compile_geometry(document, revision, interrupt)?;
+        let model = self.compile_geometry(document, revision, None, interrupt)?;
         let stamp = ExportStamp::capture(document, revision)?;
         let mut result = vec![];
         let mut total_faces = 0;
