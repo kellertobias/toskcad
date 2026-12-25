@@ -4,7 +4,7 @@
 
 # ToskCAD
 
-Native parametric CAD built in Rust, with a MultiCAD-owned geometry kernel and a shared transactional document API for the desktop UI and local MCP control.
+Native parametric CAD built in Rust, with its own geometry kernel and a shared transactional document API for the desktop UI and local MCP control.
 
 [Project website](https://kellertobias.github.io/toskcad/) · [Build guide](docs/BUILDING.md) · [Contributing](CONTRIBUTING.md) · [Verification notes](docs/verification)
 

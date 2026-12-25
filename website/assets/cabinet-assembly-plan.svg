@@ -137,7 +137,7 @@ image { filter: url(#blueprint-logo); }
 <text class="title" x="231.2000" y="247.9250" font-family="monospace" font-size="1.800">Project</text>
 <text class="title" x="231.2000" y="251.4250" font-family="monospace" font-size="2.500">2 m cabinet with doors, drawers and System 32 shelves</text>
 <text class="title" x="231.2000" y="272.8500" font-family="monospace" font-size="1.800">Drawn by</text>
-<text class="title" x="231.2000" y="276.3500" font-family="monospace" font-size="2.500">MultiCAD</text>
+<text class="title" x="231.2000" y="276.3500" font-family="monospace" font-size="2.500">ToskCAD</text>
 <text class="title" x="276.2000" y="272.8500" font-family="monospace" font-size="1.800">Checked by</text>
 <text class="title" x="276.2000" y="276.3500" font-family="monospace" font-size="2.500">Pending human review</text>
 <text class="title" x="321.2000" y="272.8500" font-family="monospace" font-size="1.800">Revision</text>

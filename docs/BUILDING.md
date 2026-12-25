@@ -9,7 +9,7 @@ From any working directory, invoke the repository's `build` executable (Windows:
 ./build open            # rebuild; launch another native application window
 ./build check           # formatting, Clippy and tests
 ./build archive         # runtime ZIP and matching source ZIP
-./build archive install # explicit macOS install/start into /Applications/MultiCAD.app
+./build archive install # explicit macOS install/start into /Applications/ToskCAD.app
 ```
 
 ZIP output supports the current host on macOS 13+ ARM64, Linux x64 or ARM64, and Windows x64. Other targets build on their own GitHub runners. On PowerShell use `./build.ps1` with the same arguments.
@@ -28,13 +28,14 @@ Before clearing Rust products, finish or cancel builds and tests using that outp
 
 ## Outputs and runtime checks
 
-Default builds assemble a new development layout under `artifacts/development/build-*/`; `latest.json` records its location. macOS includes `MultiCAD.app`; Windows/Linux include the native executable and resources. `open` starts a new host after a successful build and records its process. Existing editable windows keep their documents and close prompts; the wrapper does not terminate them or unrelated applications.
+Default builds assemble a new development layout under `artifacts/development/build-*/`; `latest.json` records its location. macOS includes `ToskCAD.app`; Windows/Linux include the native executable and resources. `open` starts a new host after a successful build and records its process. Existing editable windows keep their documents and close prompts; the wrapper does not terminate them or unrelated applications.
 
 Archive builds require clean committed source, stamp the requested version/source SHA, run workspace tests, build release products and verify the packaged executable's version/identity, dependency closure and real STEP smoke result. `MULTICAD_RELEASE_VERSION` overrides the development archive version. The build writes these assets, manifests and SHA-256 checksums under `artifacts/release/`.
 
-- `multicad-<version>-<target>.zip`: native application layout and third-party notices.
-- `multicad-<version>-<target>-sources.zip`: exact application source, lockfile, vendored Cargo sources and offline rebuild instructions.
-- `multicad-<version>-windows-x64.exe`: standalone Windows executable with embedded Library, examples and notices. [Windows packaging](RELEASING.md#pipeline)
+- `toskcad-<version>-<target>.zip`: native application layout and third-party notices.
+- `toskcad-<version>-<target>-sources.zip`: exact application source, lockfile, vendored Cargo sources and offline rebuild instructions.
+- `toskcad-<version>-windows-x64.exe`: standalone Windows executable with embedded Library, examples and notices. [Windows packaging](RELEASING.md#pipeline)
+- `toskcad_<version>_<architecture>.deb` for Ubuntu 24.04 and Debian 13 on amd64 and arm64. Install with `sudo apt install ./toskcad_<version>_<architecture>.deb`.
 
 Source archives include the dependency source needed for offline rebuilding. Package verification rejects retired geometry archives, native libraries and prototype assets, and requires Rust kernel diagnostics in every runtime ZIP. macOS packages have local ad-hoc signatures and are not notarized; Windows/Linux packages are unsigned portable development layouts, not publisher-signed installers. Linux targets an Ubuntu 24.04+ desktop/system graphics stack; Windows requires a supported system graphics driver. The MSVC target uses the static CRT and packaging rejects imports of an unbundled VC runtime. No Windows/Linux binary is claimed tested until its runner actually executes.
 
@@ -53,7 +54,7 @@ cargo test --workspace --locked
 
 `cargo test` runs one test binary at a time. CI uses [cargo-nextest](https://nexte.st), which runs every test in parallel across all cores: install it with `cargo install cargo-nextest --version 0.9.152 --locked` and run `cargo nextest run --workspace --locked` (plus `cargo test --workspace --doc --locked` for doctests). Each crate's integration tests are modules of one test binary, `tests/main.rs` (see [RELEASING.md](RELEASING.md)): declare a new `tests/*.rs` file there as `mod name;`, and run one file's tests with `cargo nextest run -p CRATE -E 'binary(integration) and test(/^FILE::/)'`. On macOS, add your terminal app under System Settings → Privacy & Security → Developer Tools and restart it; otherwise the system security scan can delay every test process launch by many seconds.
 
-With no arguments `multicad` opens the native host. `--self-test` checks a Rust solid, Boolean cut, tessellation and STEP round-trip, and opens the bundled examples. It is a packaged runtime smoke check; complete CAD workflows require their own tests.
+With no arguments `toskcad` opens the native host. `--self-test` checks a Rust solid, Boolean cut, tessellation and STEP round-trip, and opens the bundled examples. It is a packaged runtime smoke check; complete CAD workflows require their own tests.
 
 ## Components and limits
 
