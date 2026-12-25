@@ -291,6 +291,21 @@ impl TopologyElements {
             placement: Some(placement),
         });
     }
+    /// Estimate the additional resident topology of a placement, excluding
+    /// immutable provenance already charged to its definition. Accounting
+    /// must not force a lazy element list to materialize.
+    pub fn estimated_storage_bytes(&self) -> usize {
+        let compact = self.0.placement.as_ref().map_or(0, |placed| {
+            std::mem::size_of_val(placed.geometry.as_slice())
+                + std::mem::size_of_val(placed.frames.as_slice())
+        });
+        let expanded = self
+            .0
+            .elements
+            .get()
+            .map_or(0, |list| list.len().saturating_mul(1280));
+        compact.saturating_add(expanded)
+    }
     /// Count without allocating element lists for inactive components.
     pub fn len(&self) -> usize {
         self.0

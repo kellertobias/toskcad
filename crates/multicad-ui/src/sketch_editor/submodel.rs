@@ -14,7 +14,7 @@ pub(super) struct Focus {
 fn initial_focus(document: &Document) -> Option<EntityId> {
     // The historic desktop budget is a useful point to start with one deck.
     // Small projects retain their usual presentation and no initial picker.
-    if document
+    document
         .entities()
         .filter(|e| {
             matches!(
@@ -22,11 +22,7 @@ fn initial_focus(document: &Document) -> Option<EntityId> {
                 EntityData::Instance { .. } | EntityData::Feature { .. }
             )
         })
-        .nth(4096)
-        .is_none()
-    {
-        return None;
-    }
+        .nth(4096)?;
     let level = model::levels(document).min_by_key(|e| (&e.name, e.id));
     if let Some(level) = level
         && model::submodel_roots(document, level.id).is_ok()

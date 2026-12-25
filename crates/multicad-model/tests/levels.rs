@@ -191,6 +191,76 @@ fn rust_stairs_preserve_rotated_flights_landings_and_manufacturing_geometry() {
 }
 
 #[test]
+fn submodel_cache_rebuilds_only_the_edited_deck() {
+    let mut session = Session::new(Document::new("Ship").unwrap()).unwrap();
+    let a = level(&mut session, "Deck A", 0.);
+    let b = level(&mut session, "Deck B", 3000.);
+    let [first, other] = [a, b].map(|level| {
+        commit(&mut session, |s| {
+            model::prepare_slab(
+                s,
+                s.revision(),
+                actor(),
+                "Deck",
+                &SlabDefinition {
+                    pedestal: None,
+                    room_walls: vec![],
+                    output: BodyOutput {
+                        body: EntityId::new(),
+                    },
+                    level,
+                    kind: SlabKind::Slab,
+                    outline: vec![pt(0., 0.), pt(6000., 0.), pt(6000., 4000.), pt(0., 4000.)],
+                    thickness: None,
+                    holes: vec![],
+                },
+                None,
+            )
+            .unwrap()
+        })
+    });
+    let mut cache = multicad_model::EvaluationCache::default();
+    let mut inspect = |s: &Session, focus, expected: Option<EntityId>| {
+        let scene = Compiler::default()
+            .compile_submodel_cached_with_backend(
+                &mut cache,
+                s.document(),
+                s.revision(),
+                focus,
+                GeometryBackend::Rust,
+                None,
+            )
+            .unwrap();
+        assert_eq!(scene.snapshot().leaf_occurrences.len(), 1);
+        assert_eq!(
+            cache.last_compile().evaluated,
+            expected.into_iter().collect()
+        );
+        let feature = if focus == a { first } else { other };
+        assert_eq!(
+            cache.last_compile().reused.contains(&feature),
+            expected.is_none()
+        );
+        scene.snapshot().shapes[&feature].volume_mm3
+    };
+    let initial = inspect(&session, a, Some(first));
+    let untouched = inspect(&session, b, Some(other));
+    assert_eq!(inspect(&session, a, None), initial);
+    let mut changed = model::read_slab(session.document(), first).unwrap();
+    changed.thickness = Some(length(275.));
+    commit(&mut session, |s| {
+        model::prepare_slab_edit(s, s.revision(), actor(), first, &changed).unwrap()
+    });
+    let updated = inspect(&session, a, Some(first));
+    assert!(updated > initial);
+    assert_eq!(
+        updated,
+        compile(&session).snapshot().shapes[&first].volume_mm3
+    );
+    assert_eq!(inspect(&session, b, None), untouched);
+}
+
+#[test]
 fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
     let mut s = Session::new(Document::new("Levels").unwrap()).unwrap();
     let ground = level(&mut s, "Ground", 0.);

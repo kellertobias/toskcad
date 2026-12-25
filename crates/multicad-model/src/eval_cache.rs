@@ -34,8 +34,9 @@
 //! cached ([`cacheable_type`]). Weldment members find their connections by
 //! scanning the document; those connections and the connected partner
 //! members are declared as hidden inputs and join the closure. Providers that
-//! otherwise look entities up by scanning the document (walls/openings,
-//! levels), resolve
+//! otherwise look entities up by scanning the document (including stairs
+//! and hatch cutouts) are only cached for the proven self-contained cases
+//! below. Providers that resolve
 //! assembly poses (transfer, placement-based scale) or are unknown to this
 //! module are always evaluated, and so is every feature whose closure
 //! contains such a feature, an Instance, an Assembly, or a sketch targeted by
@@ -225,7 +226,7 @@ impl SymbolNode {
             || {
                 self.occurrence
                     .as_ref()
-                    .map_or(0, |o| o.topology.elements.len().saturating_mul(1280))
+                    .map_or(0, |o| o.topology.elements.estimated_storage_bytes())
             },
             |s| estimate(s),
         );
@@ -702,7 +703,7 @@ fn estimate(shape: &ShapeSnapshot) -> usize {
         .map(|e| 32 + e.points_mm.len() * 24)
         .sum();
     // Topology records and the native B-rep are estimated per element.
-    let topology = shape.topology.elements.len() * (256 + 1024);
+    let topology = shape.topology.elements.estimated_storage_bytes();
     std::mem::size_of::<ShapeSnapshot>() + mesh + edges + shape.vertices.len() * 32 + topology
 }
 
@@ -728,6 +729,7 @@ pub(crate) struct Session<'a> {
     edges: BTreeMap<EntityId, Option<Edges>>,
     sources: BTreeMap<EntityId, Option<std::rc::Rc<Source>>>,
     volatile_sketches: BTreeSet<EntityId>,
+    independent_floors: bool,
     vertical: &'a crate::levels::vertical::Runs,
     stats: CompileStats,
     literal_symbols: BTreeMap<EntityId, LiteralSymbol>,
@@ -767,6 +769,11 @@ impl<'a> Session<'a> {
             edges: BTreeMap::new(),
             sources: BTreeMap::new(),
             volatile_sketches,
+            // A newly placed stair or vertical service can change the slab
+            // without changing its authored geometry. Recheck on every request.
+            independent_floors: model::stairs(document).next().is_none()
+                && !document.entities().any(|e| matches!(&e.data, EntityData::Extension { definition, .. }
+                    if definition.type_id == multicad_core::equipment::INSTANCE_TYPE && definition.data.get("vertical").is_some())),
             vertical,
             stats: CompileStats::default(),
             literal_symbols: literal_symbols(document),
@@ -881,6 +888,33 @@ impl<'a> Session<'a> {
         self.hashes.insert((id, visit), computed);
         computed
     }
+    // Limit architectural reuse to typed suppliers with no implicit host
+    // geometry. The normal dependency walk still hashes level elevations,
+    // type definitions, authored holes and parameter bindings.
+    fn standalone_architecture(&self, id: EntityId, provider: &str) -> bool {
+        match provider {
+            model::SLAB_TYPE if self.independent_floors => model::read_slab(self.document, id)
+                .is_ok_and(|s| {
+                    s.kind == model::SlabKind::Slab
+                        && s.room_walls.is_empty()
+                        && s.pedestal.is_none()
+                        && !s.outline.is_empty()
+                }),
+            model::WALL_TYPE => model::read_wall(self.document, id).is_ok_and(|w| {
+                w.stair_cut.is_none()
+                    && w.layer_placement.is_none()
+                    && w.route.is_none()
+                    && w.openings.is_empty()
+                    && w.cutouts.is_empty()
+                    && matches!(
+                        model::read_wall_construction(self.document, w.wall_type),
+                        Ok(model::WallTypeConstruction::Uniform(_))
+                    )
+            }),
+            _ => false,
+        }
+    }
+
     /// The result key of a feature, or None when it must be evaluated.
     pub(crate) fn key(&mut self, feature: EntityId) -> Option<CacheKey> {
         let mut visited: BTreeMap<(EntityId, Visit), [u8; 32]> = BTreeMap::new();
@@ -903,7 +937,10 @@ impl<'a> Session<'a> {
                     return None;
                 }
                 EntityData::Instance { .. } | EntityData::Assembly { .. } => return None,
-                EntityData::Feature { definition, .. } if !cacheable_type(&definition.type_id) => {
+                EntityData::Feature { definition, .. }
+                    if !cacheable_type(&definition.type_id)
+                        && !self.standalone_architecture(id, &definition.type_id) =>
+                {
                     return None;
                 }
                 EntityData::Sketch { .. } if self.volatile_sketches.contains(&id) => return None,

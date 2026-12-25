@@ -20,13 +20,18 @@ pub struct ModelReply<T = Arc<ModelSnapshot>> {
     pub generation: u64,
     pub result: Result<T, ModelError>,
 }
+enum RequestScope {
+    Full,
+    Sources(Vec<multicad_core::document::EntityId>),
+    Submodel(multicad_core::document::EntityId),
+}
 struct Job {
     generation: u64,
     document: Document,
     revision: u64,
     tag: u64,
     options: EvaluationOptions,
-    sources: Option<Vec<multicad_core::document::EntityId>>,
+    scope: RequestScope,
 }
 struct Slots<T> {
     pending: Option<Job>,
@@ -265,7 +270,7 @@ impl<T: Send + 'static> Runtime<T> {
                         }
                     };
                     let superseded = || lane.latest.load(Ordering::Acquire) != job.generation;
-                    let derived_only = job.sources.is_none()
+                    let derived_only = matches!(job.scope, RequestScope::Full)
                         && job.options.cut_targets.is_empty()
                         && job.options.sheet_development.is_none();
                     if derived_only
@@ -285,10 +290,11 @@ impl<T: Send + 'static> Runtime<T> {
                         }
                         continue;
                     }
-                    let roots = if derived_only {
+                    let scope = if derived_only {
                         sources(&job.document, job.tag)
+                            .map_or(RequestScope::Full, RequestScope::Sources)
                     } else {
-                        job.sources
+                        job.scope
                     };
                     // Page tags select a derived publication. Reuse the native
                     // model when its immutable source and scope both match.
@@ -299,9 +305,16 @@ impl<T: Send + 'static> Runtime<T> {
                             let snapshot = model.snapshot();
                             snapshot.stamp.document == job.document.id()
                                 && snapshot.stamp.revision == job.revision
-                                && match (&snapshot.scope, &roots) {
-                                    (crate::EvaluationScope::Full, None) => true,
-                                    (crate::EvaluationScope::Sources(a), Some(b)) => a == b,
+                                && match (&snapshot.scope, &scope) {
+                                    (crate::EvaluationScope::Full, RequestScope::Full) => true,
+                                    (
+                                        crate::EvaluationScope::Submodel(a),
+                                        RequestScope::Submodel(b),
+                                    ) => a == b,
+                                    (
+                                        crate::EvaluationScope::Sources(a),
+                                        RequestScope::Sources(b),
+                                    ) => a == b,
                                     _ => false,
                                 }
                                 && multicad_core::project_file::ContentHash::document(&job.document)
@@ -311,21 +324,31 @@ impl<T: Send + 'static> Runtime<T> {
                     let mut compile = trace::span(trace::Stage::Compilation, "model");
                     trace::set(&mut compile, "revision", job.revision);
                     trace::set(&mut compile, "generation", job.generation);
-                    trace::set(&mut compile, "scoped", roots.is_some());
+                    trace::set(&mut compile, "scoped", !matches!(scope, RequestScope::Full));
                     trace::set(&mut compile, "reused", unchanged);
                     let result = if unchanged {
                         Ok(retained.take().expect("matching retained drawing model"))
                     } else {
-                        match &roots {
-                            Some(roots) => compiler.compile_sources_cached_with_backend(
-                                &mut cache,
-                                &job.document,
-                                job.revision,
-                                roots,
-                                backend,
-                                Some(&superseded),
-                            ),
-                            None => compiler.compile_cached_with_backend(
+                        match &scope {
+                            RequestScope::Submodel(focus) => compiler
+                                .compile_submodel_cached_with_backend(
+                                    &mut cache,
+                                    &job.document,
+                                    job.revision,
+                                    *focus,
+                                    backend,
+                                    Some(&superseded),
+                                ),
+                            RequestScope::Sources(roots) => compiler
+                                .compile_sources_cached_with_backend(
+                                    &mut cache,
+                                    &job.document,
+                                    job.revision,
+                                    roots,
+                                    backend,
+                                    Some(&superseded),
+                                ),
+                            RequestScope::Full => compiler.compile_cached_with_backend(
                                 &mut cache,
                                 &job.document,
                                 job.revision,
@@ -485,7 +508,24 @@ impl<T: Send + 'static> Runtime<T> {
         tag: u64,
         options: &EvaluationOptions,
     ) -> Result<u64, String> {
-        self.request_scoped(document, revision, tag, options, None)
+        self.request_scoped(document, revision, tag, options, RequestScope::Full)
+    }
+    /// Resolve members on the worker, keeping the UI thread free of geometry work.
+    pub fn request_submodel(
+        &mut self,
+        document: &Document,
+        revision: u64,
+        tag: u64,
+        focus: multicad_core::document::EntityId,
+        options: &EvaluationOptions,
+    ) -> Result<u64, String> {
+        self.request_scoped(
+            document,
+            revision,
+            tag,
+            options,
+            RequestScope::Submodel(focus),
+        )
     }
     pub fn request_sources(
         &mut self,
@@ -500,7 +540,7 @@ impl<T: Send + 'static> Runtime<T> {
             revision,
             tag,
             &EvaluationOptions::default(),
-            Some(roots),
+            RequestScope::Sources(roots),
         )
     }
     fn request_scoped(
@@ -509,7 +549,7 @@ impl<T: Send + 'static> Runtime<T> {
         revision: u64,
         tag: u64,
         options: &EvaluationOptions,
-        sources: Option<Vec<multicad_core::document::EntityId>>,
+        scope: RequestScope,
     ) -> Result<u64, String> {
         options.validate().map_err(|error| error.to_string())?;
         let mut worker = self
@@ -538,7 +578,7 @@ impl<T: Send + 'static> Runtime<T> {
             revision,
             tag,
             options: options.clone(),
-            sources,
+            scope,
         });
         slots.reply = None;
         slots.stats = None;

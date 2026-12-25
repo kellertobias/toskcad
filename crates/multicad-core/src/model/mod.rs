@@ -6,6 +6,8 @@ mod patch;
 pub use patch::*;
 mod alignment;
 mod assembly;
+mod submodel;
+pub use submodel::*;
 mod boolean;
 mod cabinetry;
 mod common;

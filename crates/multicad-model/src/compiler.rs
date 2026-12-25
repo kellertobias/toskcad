@@ -60,6 +60,8 @@ pub struct SurfaceShapeSnapshot {
 pub enum EvaluationScope {
     Full,
     Sources(Vec<EntityId>),
+    /// An editable focus, never a full-document manufacturing receipt.
+    Submodel(EntityId),
 }
 #[derive(Clone, Debug)]
 pub struct ModelSnapshot {
@@ -706,11 +708,12 @@ pub enum GeometryBackend {
 }
 
 struct EvaluationMode {
+    focus: Option<EntityId>,
     roots: Option<Vec<EntityId>>,
     backend: GeometryBackend,
 }
 
-pub const MAX_MODEL_FEATURES: usize = 4096;
+pub const MAX_MODEL_FEATURES: usize = 16_384;
 pub const MAX_MODEL_TRIANGLES: usize = 4_000_000;
 impl Compiler {
     pub fn compile(&self, document: &Document, revision: u64) -> Result<Model, ModelError> {
@@ -734,6 +737,7 @@ impl Compiler {
         interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<Model, ModelError> {
         let mode = EvaluationMode {
+            focus: None,
             roots: None,
             backend,
         };
@@ -773,6 +777,7 @@ impl Compiler {
             document,
             revision,
             EvaluationMode {
+                focus: None,
                 roots: None,
                 backend,
             },
@@ -780,6 +785,59 @@ impl Compiler {
             Some(cache),
         )
     }
+    /// Evaluate only the focused roots and dependencies. Reusable assembly
+    /// definitions can be edited directly in their own local coordinates.
+    pub fn compile_submodel_cached_with_backend(
+        &self,
+        cache: &mut crate::EvaluationCache,
+        document: &Document,
+        revision: u64,
+        focus: EntityId,
+        backend: GeometryBackend,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<Model, ModelError> {
+        cache.reset_compile_stats();
+        checkpoint(interrupt)?;
+        let roots =
+            model::submodel_roots(document, focus).map_err(|why| error(Some(focus), why))?;
+        self.compile_scoped(
+            document,
+            revision,
+            EvaluationMode {
+                focus: Some(focus),
+                roots: Some(roots),
+                backend,
+            },
+            interrupt,
+            Some(cache),
+        )
+    }
+
+    /// Use the current owner thread's cache when invoked by a native tool worker.
+    pub fn evaluate_submodel(
+        &self,
+        document: &Document,
+        revision: u64,
+        focus: EntityId,
+        backend: GeometryBackend,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<(Model, crate::CompileStats), ModelError> {
+        crate::worker_cache::with_current_cache(|cache| {
+            let mut temporary;
+            let cache = match cache {
+                Some(cache) => cache,
+                None => {
+                    temporary = crate::EvaluationCache::default();
+                    &mut temporary
+                }
+            };
+            let model = self.compile_submodel_cached_with_backend(
+                cache, document, revision, focus, backend, interrupt,
+            )?;
+            Ok((model, cache.last_compile().clone()))
+        })
+    }
+
     /// [`Self::compile_sources_interruptible`] through an evaluation cache.
     pub fn compile_sources_cached(
         &self,
@@ -815,6 +873,7 @@ impl Compiler {
             document,
             revision,
             EvaluationMode {
+                focus: None,
                 roots: Some(roots),
                 backend,
             },
@@ -881,6 +940,7 @@ impl Compiler {
                 }
             })?;
             let mode = EvaluationMode {
+                focus: None,
                 roots: Some(roots),
                 backend,
             };
@@ -1022,7 +1082,11 @@ impl Compiler {
         mut cache: Option<&mut crate::EvaluationCache>,
         pair_proofs: &mut crate::pair_cycle_proofs::CycleTransaction,
     ) -> Result<Model, ModelError> {
-        let EvaluationMode { roots, backend } = mode;
+        let EvaluationMode {
+            focus,
+            roots,
+            backend,
+        } = mode;
         let mut timings = ModelTimings::default();
         let preparation_started = std::time::Instant::now();
         checkpoint(interrupt)?;
@@ -1231,7 +1295,7 @@ impl Compiler {
                 }
                 let assembly_started = std::time::Instant::now();
                 // CAD-396: an unchanged composition of the same member solids.
-                let composition = if roots.is_none() && symbol_key.is_none() {
+                let composition = if (roots.is_none() || focus.is_some()) && symbol_key.is_none() {
                     cached.as_ref().and_then(|c| {
                         crate::assemblies::component_inputs(
                             document,
@@ -1405,7 +1469,7 @@ impl Compiler {
                 };
                 let placement = crate::occurrences::resolve(&inputs, id, revision)?;
                 // CAD-396: the same resolved placement of the same source solid.
-                let composition = if roots.is_none() && symbol_key.is_none() {
+                let composition = if (roots.is_none() || focus.is_some()) && symbol_key.is_none() {
                     cached.as_ref().and_then(|c| {
                         crate::occurrences::placement_inputs(
                             &inputs, &leaves, id, revision, placement,
@@ -2737,6 +2801,11 @@ impl Compiler {
             .take()
             .unwrap_or_else(|| references::ReferenceInspector::new(document, revision))
             .inspect(&topologies);
+        if focus.is_some() {
+            references
+                .entries
+                .retain(|entry| needed.contains(&entry.address.owner));
+        }
         crate::external::complete_report(
             self,
             &crate::external::Sources {
@@ -2803,8 +2872,9 @@ impl Compiler {
             .collect::<BTreeSet<_>>();
         for entity in document.entities() {
             if matches!(&entity.data,EntityData::Assembly{instances}if !instances.is_empty())
-                && !reusable.contains(&entity.id)
-                && !referenced_components.contains(&entity.id)
+                && (focus == Some(entity.id)
+                    || (!reusable.contains(&entity.id)
+                        && !referenced_components.contains(&entity.id)))
                 && let Some(shape) = shapes.get(&entity.id)
             {
                 occurrences.insert(
@@ -2821,8 +2891,21 @@ impl Compiler {
             }
         }
         let members = model::assembly_member_instances(document).map_err(|e| error(None, e))?;
-        bodies.retain(|body, _| !definitions.contains(body));
-        occurrences.retain(|instance, _| !members.contains(instance));
+        // A placed building's level is edited in its own local frame. Its
+        // physical roots can belong to the enclosing placement's assembly.
+        let local_level = focus.and_then(|id| document.get(id)).is_some_and(|entity|
+            matches!(&entity.data,EntityData::Extension{definition,..} if definition.type_id==model::LEVEL_KIND));
+        bodies.retain(|body, _| local_level || focus == Some(*body) || !definitions.contains(body));
+        occurrences.retain(|instance, _| {
+            local_level || focus == Some(*instance) || !members.contains(instance)
+        });
+        if focus.is_some() {
+            // Assembly dependencies supply geometry, but must not be drawn a
+            // second time as separate parts at the origin.
+            let visible: BTreeSet<_> = roots.iter().flatten().copied().collect();
+            bodies.retain(|id, _| visible.contains(id));
+            occurrences.retain(|id, _| visible.contains(id));
+        }
         for (body, producer) in &body_sources {
             if let Some(shape) = shapes.get(producer) {
                 leaves.part(
@@ -2863,7 +2946,10 @@ impl Compiler {
             timings,
             snapshot: Arc::new(ModelSnapshot {
                 screw_connection_checks: vec![],
-                scope: roots.map_or(EvaluationScope::Full, EvaluationScope::Sources),
+                scope: match focus {
+                    Some(id) => EvaluationScope::Submodel(id),
+                    None => roots.map_or(EvaluationScope::Full, EvaluationScope::Sources),
+                },
                 stamp,
                 shapes,
                 bodies,
