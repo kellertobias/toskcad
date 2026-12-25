@@ -77,16 +77,50 @@ pub fn drawing_preview_sources(document: &Document, page: EntityId) -> Option<Ve
             .into_iter()
             .find(|p| p.id == page)
     })?;
-    // A named pose may drive a joint outside the view's source closure.
-    if !page.view_poses.is_empty() {
+    let roots = drawing_roots(document, &[page])?;
+    crate::validate_source_roots(document, &roots.into_iter().collect::<Vec<_>>()).ok()
+}
+
+/// Derive the complete dependency roots from canonical page IDs. An
+/// unprovable closure, schedule table or published dimension requires the full model.
+/// This is separate from the caller-supplied 128-root inspection API.
+pub(crate) fn publication_roots(
+    document: &Document,
+    pages: &BTreeSet<EntityId>,
+) -> Option<Vec<EntityId>> {
+    let mut pending = pages.clone();
+    let mut selected = Vec::new();
+    for book in books(document) {
+        for page in read(document, book).ok()?.pages {
+            if pending.remove(&page.id) {
+                if page.annotations.iter().any(|a| {
+                    matches!(
+                        a.kind,
+                        AnnotationKind::Dimension { .. }
+                            | AnnotationKind::Table {
+                                schedule: Some(_),
+                                ..
+                            }
+                    )
+                }) {
+                    return None;
+                }
+                selected.push(page);
+            }
+        }
+        if pending.is_empty() {
+            break;
+        }
+    }
+    if !pending.is_empty() {
         return None;
     }
-    // Weld steps come from the complete schedule, even if a view shows only
-    // a subset of its welds. Use the same model scope as drawing export.
-    if !page.weld_symbol_views.is_empty() && multicad_core::model::welds(document).next().is_some()
-    {
-        return None;
-    }
+    let roots = drawing_roots(document, &selected)?;
+    (!roots.is_empty() && roots.len() <= multicad_core::model::MAX_ASSEMBLY_LEAVES)
+        .then(|| roots.into_iter().collect())
+}
+
+fn drawing_roots(document: &Document, pages: &[Page]) -> Option<BTreeSet<EntityId>> {
     let mut roots = BTreeSet::new();
     let mut heads = BTreeSet::new();
     let members = multicad_core::model::assembly_member_instances(document).ok()?;
@@ -111,23 +145,36 @@ pub fn drawing_preview_sources(document: &Document, page: EntityId) -> Option<Ve
         roots.insert(id);
         Some(())
     };
-    for view in &page.views {
-        let ViewSource::Model { entities } = &view.source else {
-            return None;
-        };
-        // Unguided section and detail regions clip the listed geometry
-        // in the saved frame. They have the same source closure as a projection.
-        if view.guide.is_some() || entities.is_empty() {
+    for page in pages {
+        // A named pose may drive a joint outside the view's source closure.
+        if !page.view_poses.is_empty() {
             return None;
         }
-        for &id in entities {
-            add_source(id)?;
+        // Weld steps come from the complete schedule, even if a view shows only
+        // a subset of its welds. Use the same model scope as drawing export.
+        if !page.weld_symbol_views.is_empty()
+            && multicad_core::model::welds(document).next().is_some()
+        {
+            return None;
         }
-    }
-    for annotation in &page.annotations {
-        if let AnnotationKind::Dimension { measure, .. } = &annotation.kind {
-            for reference in measure.references() {
-                add_source(reference.source)?;
+        for view in &page.views {
+            let ViewSource::Model { entities } = &view.source else {
+                return None;
+            };
+            // Unguided section and detail regions clip the listed geometry
+            // in the saved frame. They have the same source closure as a projection.
+            if view.guide.is_some() || entities.is_empty() {
+                return None;
+            }
+            for &id in entities {
+                add_source(id)?;
+            }
+        }
+        for annotation in &page.annotations {
+            if let AnnotationKind::Dimension { measure, .. } = &annotation.kind {
+                for reference in measure.references() {
+                    add_source(reference.source)?;
+                }
             }
         }
     }
@@ -140,7 +187,7 @@ pub fn drawing_preview_sources(document: &Document, page: EntityId) -> Option<Ve
     }) {
         return None;
     }
-    crate::validate_source_roots(document, &roots.into_iter().collect::<Vec<_>>()).ok()
+    Some(roots)
 }
 pub struct DrawingProviders {
     measuring: BTreeSet<EntityId>,
@@ -333,13 +380,13 @@ impl DrawingSourceProvider for ModelDrawingSource {
                     Some(EntityData::Part { .. })
                 )
             {
-                let leaves: Vec<_> = model
-                    .snapshot()
-                    .leaf_occurrences
-                    .values()
-                    .filter(|leaf| leaf.path.root == id)
-                    .collect();
-                if leaves.is_empty() {
+                // Paths are ordered by root, then member sequence. A view of
+                // hundreds of instances must not scan the ship for each one.
+                let mut leaves =
+                    crate::assemblies::LeafStore::paths(&model.snapshot().leaf_occurrences, id)
+                        .map(|(_, leaf)| leaf)
+                        .peekable();
+                if leaves.peek().is_none() {
                     return Err(error(Some(id), "Placed component has no leaf Parts"));
                 }
                 for leaf in leaves {
@@ -873,6 +920,24 @@ impl Model {
     ) -> Result<DrawingEvaluation, ModelError> {
         self.drawings_selected(document, revision, providers, budget, None, false)
     }
+    /// Evaluate only the requested sheets. Other books never consume the
+    /// selection's vector, point and view budgets.
+    pub fn drawing_pages(
+        &self,
+        document: &Document,
+        revision: u64,
+        providers: &DrawingProviders,
+        pages: &BTreeSet<EntityId>,
+    ) -> Result<DrawingEvaluation, ModelError> {
+        self.drawings_selected(
+            document,
+            revision,
+            providers,
+            DrawingBudget::default(),
+            Some(pages),
+            false,
+        )
+    }
     /// Publish only the page currently being inspected. Other pages do not
     /// delay its dimensions or consume its preview budget.
     pub fn drawing_page(
@@ -882,14 +947,7 @@ impl Model {
         providers: &DrawingProviders,
         page: EntityId,
     ) -> Result<DrawingEvaluation, ModelError> {
-        self.drawings_selected(
-            document,
-            revision,
-            providers,
-            DrawingBudget::default(),
-            Some(page),
-            false,
-        )
+        self.drawing_pages(document, revision, providers, &BTreeSet::from([page]))
     }
     /// Preview one page using exact native solids. A scoped model must cover
     /// the page's complete eligible source selection.
@@ -905,7 +963,7 @@ impl Model {
             revision,
             providers,
             DrawingBudget::default(),
-            Some(page),
+            Some(&BTreeSet::from([page])),
             true,
         )
     }
@@ -915,15 +973,20 @@ impl Model {
         revision: u64,
         providers: &DrawingProviders,
         budget: DrawingBudget,
-        selected_page: Option<EntityId>,
+        selected_pages: Option<&BTreeSet<EntityId>>,
         preview: bool,
     ) -> Result<DrawingEvaluation, ModelError> {
         if let crate::EvaluationScope::Sources(roots) = &self.snapshot().scope
-            && !(preview
-                && selected_page
-                    .and_then(|page| drawing_preview_sources(document, page))
-                    .as_ref()
-                    == Some(roots))
+            && selected_pages
+                .and_then(|pages| {
+                    if preview {
+                        drawing_preview_sources(document, *pages.first()?)
+                    } else {
+                        publication_roots(document, pages)
+                    }
+                })
+                .as_ref()
+                != Some(roots)
         {
             return Err(error(
                 None,
@@ -940,20 +1003,18 @@ impl Model {
         {
             return Err(error(None, "Invalid drawing publication budget"));
         }
-        if let Some(selected) = selected_page {
-            let mut found = false;
-            for id in books(document) {
-                found |= read(document, id)
-                    .map_err(|e| error(Some(id), e))?
-                    .pages
-                    .iter()
-                    .any(|page| page.id == selected);
+        if let Some(selected) = selected_pages {
+            if selected.is_empty() {
+                return Err(error(None, "Select a drawing page"));
             }
-            if !found {
-                return Err(error(
-                    Some(selected),
-                    "The selected drawing page is missing",
-                ));
+            let mut missing = selected.clone();
+            for id in books(document) {
+                for page in read(document, id).map_err(|e| error(Some(id), e))?.pages {
+                    missing.remove(&page.id);
+                }
+            }
+            if let Some(id) = missing.first() {
+                return Err(error(Some(*id), "The selected drawing page is missing"));
             }
         }
         let mut views = BTreeMap::new();
@@ -974,7 +1035,7 @@ impl Model {
             for (page, view) in book
                 .pages
                 .iter()
-                .filter(|p| selected_page.is_none_or(|id| p.id == id))
+                .filter(|p| selected_pages.is_none_or(|ids| ids.contains(&p.id)))
                 .flat_map(|p| p.views.iter().map(move |v| (p, v)))
             {
                 let pose = page.view_poses.get(&view.id).copied();
@@ -1124,7 +1185,7 @@ impl Model {
             for page in book
                 .pages
                 .iter()
-                .filter(|p| selected_page.is_none_or(|id| p.id == id))
+                .filter(|p| selected_pages.is_none_or(|ids| ids.contains(&p.id)))
             {
                 for annotation in &page.annotations {
                     if let AnnotationKind::Dimension { view, .. } = annotation.kind {

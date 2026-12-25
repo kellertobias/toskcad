@@ -1214,3 +1214,110 @@ fn stale_or_detached_pages_block_export_with_a_visible_reason() {
     );
     let _ = f.block;
 }
+
+#[test]
+fn selected_sheets_keep_their_budget_when_an_earlier_page_exhausts_publication() {
+    use multicad_core::drawings;
+    use multicad_model::{DrawingBudget, DrawingProviders, EvaluationScope};
+    let mut f = Fixture::new();
+    let mut book = drawings::read(f.s.document(), f.book).unwrap();
+    // The global evaluator must still reject over-budget work. These views
+    // are intentionally unresolved, so no expensive projection is necessary.
+    let mut other = Page::new("Earlier");
+    other.views = (0..DrawingBudget::default().views)
+        .map(|i| {
+            view(
+                &format!("Unrelated {i}"),
+                vec![EntityId::new()],
+                [25., 25.],
+                1,
+                ViewKind::Projection,
+            )
+        })
+        .collect();
+    let unrelated = other.views[0].id;
+    book.pages.insert(0, other);
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Earlier sheet".into(),
+        edits: drawings::replace_edits(f.s.document(), f.book, &book).unwrap(),
+    })
+    .unwrap();
+    let mut definition = multicad_core::exchange::read(f.s.document(), f.set).unwrap();
+    definition.pages = Pages::Selected {
+        pages: f
+            .pages
+            .iter()
+            .map(|&page| PageRef { book: f.book, page })
+            .collect(),
+    };
+    let update = prepare_set(&f.s, f.s.revision(), actor(), f.set, "Sheets", &definition).unwrap();
+    f.s.commit(update).unwrap();
+    let pages = f.pages.into_iter().collect();
+    let doc = f.s.document();
+    let rev = f.s.revision();
+    let providers = DrawingProviders::default();
+    let model = Compiler::default()
+        .compile_drawing_pages(doc, rev, &pages, GeometryBackend::default(), None)
+        .unwrap();
+    // Persisted dimensions require complete measurement context.
+    assert_eq!(model.snapshot().scope, EvaluationScope::Full);
+    let selected = model.drawing_pages(doc, rev, &providers, &pages).unwrap();
+    assert_eq!(selected.views.len(), 3);
+    assert!(!selected.views.contains_key(&unrelated));
+    for page in f.pages {
+        selected.checked_page(doc, rev, f.book, page).unwrap();
+    }
+    let published = f.preview();
+    assert!(published.can_run(), "{:?}", published.recipes);
+    assert_eq!(published.artifacts.len(), 3);
+}
+
+#[test]
+fn large_sheet_sources_are_derived_from_the_book_not_an_unbounded_inspection_request() {
+    use multicad_core::{document::Placement, drawings};
+    use multicad_model::EvaluationScope;
+    let f = Fixture::new();
+    let mut book = drawings::read(f.s.document(), f.book).unwrap();
+    let mut edits = vec![];
+    let instances: Vec<_> = (0..160)
+        .map(|i| {
+            let item = Entity::new(
+                format!("Module {i}"),
+                EntityData::Instance {
+                    component: f.block,
+                    placement: Placement {
+                        translation_mm: [f64::from(i) * 50., 0., 0.],
+                        ..Default::default()
+                    },
+                    placement_source: None,
+                },
+            );
+            let id = item.id;
+            edits.push(Mutation::Insert(item));
+            id
+        })
+        .collect();
+    book.pages[0].annotations.clear();
+    book.pages[0].views[0].source = ViewSource::Model {
+        entities: instances.clone(),
+    };
+    let source = f.s.document().edited(&edits).unwrap();
+    let doc = source
+        .edited(&drawings::replace_edits(&source, f.book, &book).unwrap())
+        .unwrap();
+    assert!(multicad_model::validate_source_roots(&doc, &instances).is_err());
+    let pages = [f.pages[0]].into_iter().collect();
+    let model = Compiler::default()
+        .compile_drawing_pages(&doc, 0, &pages, GeometryBackend::Rust, None)
+        .unwrap();
+    assert!(matches!(&model.snapshot().scope, EvaluationScope::Sources(roots) if roots.len()==160));
+    assert_eq!(model.snapshot().occurrences.len(), 160);
+    assert!(model.drawings(&doc, 0, &Default::default()).is_err());
+    assert!(
+        model
+            .drawing_page(&doc, 0, &Default::default(), f.pages[1])
+            .is_err()
+    );
+}

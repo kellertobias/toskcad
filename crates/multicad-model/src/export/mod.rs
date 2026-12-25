@@ -1028,10 +1028,15 @@ impl GeometryExporter<'_> {
                 if drawing_evaluation.is_none() {
                     drawing_evaluation = Some(
                         model
-                            .drawings(
+                            .drawing_pages(
                                 document,
                                 revision,
                                 &crate::drawings::DrawingProviders::default(),
+                                &selection
+                                    .pages
+                                    .iter()
+                                    .map(|page| page.reference.page)
+                                    .collect(),
                             )
                             .map_err(|e| failure(ErrorKind::Invalid, e.entity, e.message))?,
                     );

@@ -15,6 +15,15 @@ hatch, dimension, note, leader, weld, table, draft or view label. The SVG, PDF a
 writers all consume this render, so every format shows the same geometry,
 text and weights.
 
+## Selected sheets
+
+The view, vector and sample limits apply to the requested sheets together.
+Unselected pages and other books do not consume that budget. CLI and MCP
+exports derive the model inputs from the selected views. They evaluate the
+whole model when a drawing depends on a schedule, model dimension, named pose,
+guide or other sources outside a provable dependency set. This leaves the
+separate 128-root limit on user-supplied inspection requests unchanged.
+
 ## Current-result policy
 
 A page renders only from a `DrawingEvaluation` that `checked_page` accepts: the

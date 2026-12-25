@@ -1,6 +1,6 @@
 //! Native paper exports use the same checked sheet plan as the desktop.
 use super::{
-    Request, ToolResult, compile_without_display,
+    Request, ToolResult,
     drawings::{book_id, selector},
     output,
 };
@@ -9,7 +9,7 @@ use multicad_core::{
     drawings::{self, dxf, pdf, svg},
     exchange::{LengthUnit, PageRef},
 };
-use multicad_model::{DrawingProviders, export};
+use multicad_model::{Compiler, DrawingProviders, export};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -71,12 +71,24 @@ pub(super) fn export_drawing(
         ));
     }
 
-    let model = compile_without_display(&document, revision, call)?;
-    let providers = DrawingProviders::default();
-    let evaluation = call.finish(match pages {
-        [one] => model.drawing_page(&document, revision, &providers, one.id),
-        _ => model.drawings(&document, revision, &providers),
-    })?;
+    let selected = pages.iter().map(|page| page.id).collect();
+    let compiler = Compiler {
+        omit_display: true,
+        ..Compiler::default()
+    };
+    let model = call.finish(compiler.compile_drawing_pages(
+        &document,
+        revision,
+        &selected,
+        call.backend,
+        Some(&|| call.cancelled()),
+    ))?;
+    let evaluation = call.finish(model.drawing_pages(
+        &document,
+        revision,
+        &DrawingProviders::default(),
+        &selected,
+    ))?;
     let mut sheets = Vec::with_capacity(pages.len());
     for page in pages {
         call.check()?;

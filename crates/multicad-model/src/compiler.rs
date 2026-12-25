@@ -947,6 +947,29 @@ impl Compiler {
             self.compile_scoped(document, revision, mode, interrupt, cache)
         })
     }
+    /// Compile the dependencies proven necessary for these saved drawing
+    /// pages, or the full model when the pages depend on global information.
+    pub fn compile_drawing_pages(
+        &self,
+        document: &Document,
+        revision: u64,
+        pages: &BTreeSet<EntityId>,
+        backend: GeometryBackend,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<Model, ModelError> {
+        if pages.is_empty() {
+            return Err(error(None, "Select a drawing page"));
+        }
+        let mode = EvaluationMode {
+            focus: None,
+            roots: crate::drawings::publication_roots(document, pages),
+            backend,
+        };
+        crate::worker_cache::with_current_cache(|cache| {
+            self.compile_scoped(document, revision, mode, interrupt, cache)
+        })
+    }
+
     /// Nested evaluators report their own cancellation wording (for example
     /// a sketch "cancelled" or a wrapped native failure). A failure observed
     /// while the request is interrupted is reported as supersession so that
