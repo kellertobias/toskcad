@@ -615,6 +615,9 @@ pub struct Model {
     pub(crate) policy: GeometryPolicy,
     pub(crate) solids: Rc<BTreeMap<EntityId, Solid>>,
     pub(crate) surfaces: Rc<BTreeMap<EntityId, multicad_kernel::Surface>>,
+    // Only the drawing compiler can authorize a partial model for
+    // publication. Identical inspection roots are still preview-only.
+    pub(crate) publication_pages: Option<BTreeSet<EntityId>>,
     snapshot: Arc<ModelSnapshot>,
     leaves: Rc<crate::assemblies::LeafStore>,
     gear_pair_checks: Rc<BTreeMap<EntityId, crate::GearPairCheck>>,
@@ -627,6 +630,7 @@ impl Model {
             policy: self.policy,
             solids: self.solids.clone(),
             surfaces: self.surfaces.clone(),
+            publication_pages: self.publication_pages.clone(),
             snapshot: self.snapshot.clone(),
             leaves: self.leaves.clone(),
             gear_pair_checks: self.gear_pair_checks.clone(),
@@ -974,7 +978,11 @@ impl Compiler {
             backend,
         };
         crate::worker_cache::with_current_cache(|cache| {
-            self.compile_scoped(document, revision, mode, interrupt, cache)
+            let mut model = self.compile_scoped(document, revision, mode, interrupt, cache)?;
+            if matches!(model.snapshot.scope, EvaluationScope::Sources(_)) {
+                model.publication_pages = Some(pages.clone());
+            }
+            Ok(model)
         })
     }
 
@@ -2975,6 +2983,7 @@ impl Compiler {
             leaves: Rc::new(leaves),
             gear_pair_checks: Rc::new(gear_pair_checks),
             timings,
+            publication_pages: None,
             snapshot: Arc::new(ModelSnapshot {
                 screw_connection_checks: vec![],
                 scope: match focus {

@@ -479,6 +479,19 @@ fn bundled_plywood_drawing_stays_inside_its_printable_area() {
     preview.dimension_points.clear();
     preview.dimension_edges.clear();
     assert_eq!(preview, drawing);
+    let publication = compiler()
+        .compile_drawing_pages(
+            document,
+            revision,
+            &[page.id].into_iter().collect(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+    let published = publication
+        .drawing_page(document, revision, &DrawingProviders::default(), page.id)
+        .unwrap();
+    assert_eq!(published, drawing);
     assert_eq!(
         drawing
             .checked_page(document, revision, book, page.id)

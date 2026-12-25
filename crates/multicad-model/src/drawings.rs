@@ -1002,18 +1002,21 @@ impl Model {
         selected_pages: Option<&BTreeSet<EntityId>>,
         preview: bool,
     ) -> Result<DrawingEvaluation, ModelError> {
-        if let crate::EvaluationScope::Sources(roots) = &self.snapshot().scope
-            && selected_pages
-                .and_then(|pages| {
-                    if preview {
-                        drawing_preview_sources(document, *pages.first()?)
-                    } else {
-                        publication_roots(document, pages)
-                    }
-                })
-                .as_ref()
-                != Some(roots)
-        {
+        let permitted = match &self.snapshot().scope {
+            crate::EvaluationScope::Full => true,
+            crate::EvaluationScope::Submodel(_) => false,
+            crate::EvaluationScope::Sources(roots) if preview => {
+                selected_pages
+                    .and_then(|pages| drawing_preview_sources(document, *pages.first()?))
+                    .as_ref()
+                    == Some(roots)
+            }
+            crate::EvaluationScope::Sources(roots) => selected_pages.is_some_and(|pages| {
+                self.publication_pages.as_ref() == Some(pages)
+                    && publication_roots(document, pages).as_ref() == Some(roots)
+            }),
+        };
+        if !permitted {
             return Err(error(
                 None,
                 "A source-only inspection model cannot generate drawings",
