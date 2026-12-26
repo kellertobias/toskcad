@@ -29,6 +29,8 @@ extension. Only the file name changed; the container below is unchanged.
 - **macOS:** the app bundle exports `de.tokenet.toskcad.project` (`.tcd`) and
   `de.tokenet.multicad.project` (legacy `.multicad`), both conforming to
   `public.data`, and declares both as Editor document types with rank Owner.
+  Finder uses the blue document icon for `.tcd` projects. The application
+  and legacy files keep the original app icon.
   The app replaces AppKit's open-documents Apple Event handler when it starts
   launching, so a Finder double-click, *Open With* or a drop on the Dock icon
   queues the files. Each opens through the ordinary open path in its own tab; an
@@ -36,8 +38,14 @@ extension. Only the file name changed; the container below is unchanged.
 - **Linux:** the archive layout's `toskcad.desktop` passes `%f` and lists
   `application/x-toskcad-project` and `application/x-multicad-project`.
   `share/mime/packages/toskcad.xml` defines both globs case-insensitively.
-  Debian packages install both declarations and the application icon.
-- **Windows:** no installer or registry association exists yet.
+  Debian packages install both declarations, the application icon and the
+  `.tcd` icon in the hicolor theme’s `mimetypes` directory.
+- **Windows** users can unpack the ZIP to a permanent folder and run
+  `.\register-tcd.ps1` from PowerShell in that folder. This registers the
+  blue project icon and Open command for the current user. Existing defaults
+  are preserved. To switch, choose ToskCAD for `.tcd` in Settings → Apps →
+  Default apps. Run the script again after moving the folder. Launching the
+  portable executable alone leaves file associations untouched.
 - **Recovery migration** copies old snapshots into the new profile with the
   suffix `.recovery.tcd`. The reader still accepts `.recovery.multicad`.
   New saves use a persistent `.toskcad-save.lock` and also observe legacy

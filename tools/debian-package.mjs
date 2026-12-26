@@ -8,6 +8,7 @@ const cli = 'usr/bin/toskcad';
 const app = 'usr/lib/toskcad';
 const desktop = 'usr/share/applications/toskcad.desktop';
 const icon = 'share/icons/hicolor/512x512/apps/toskcad.png';
+const projectIcon = 'share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png';
 const mime = 'share/mime/packages/toskcad.xml';
 const run = (command,args,cwd) => execFileSync(command,args,{cwd,encoding:'utf8'}).trim();
 
@@ -60,6 +61,7 @@ export function stageDebian(stage,root) {
     ['resources/LICENSE','usr/share/doc/toskcad/copyright'],
     ['toskcad.desktop',desktop],
     [icon,`usr/${icon}`],
+    [projectIcon,`usr/${projectIcon}`],
     [mime,`usr/${mime}`],
   ];
   for(const [from,to] of files) {

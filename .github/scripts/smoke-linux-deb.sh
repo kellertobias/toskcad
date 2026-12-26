@@ -15,6 +15,7 @@ apt-get -o Acquire::Retries=3 install -y --no-install-recommends /tmp/toskcad.de
 test "$(dpkg-query -W -f='${Architecture}' toskcad)" = "$(dpkg --print-architecture)"
 test "$(command -v toskcad)" = /usr/bin/toskcad
 test -s /usr/share/icons/hicolor/512x512/apps/toskcad.png
+test -s /usr/share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png
 test -s /usr/share/mime/packages/toskcad.xml
 grep -Fx 'Exec=toskcad %f' /usr/share/applications/toskcad.desktop
 grep -Fx 'Icon=toskcad' /usr/share/applications/toskcad.desktop

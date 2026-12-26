@@ -34,6 +34,9 @@ pub(in super::super) fn check_owned_tree(
         owned.insert(PathBuf::from(format!(
             "share/icons/hicolor/512x512/apps/{stem}.png"
         )));
+        owned.insert(PathBuf::from(
+            "share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png",
+        ));
         owned.insert(PathBuf::from("resources/AppIcon.png"));
         owned.insert(PathBuf::from("share/mime/packages/toskcad.xml"));
         owned.insert(PathBuf::from(stem));
@@ -47,6 +50,7 @@ pub(in super::super) fn check_owned_tree(
         }
         owned.insert(PathBuf::from("multicad"));
     } else {
+        owned.insert(PathBuf::from("register-tcd.ps1"));
         owned.insert(PathBuf::from("resources/AppIcon.ico"));
         owned.insert(PathBuf::from("toskcad.exe"));
         owned.insert(PathBuf::from("multicad.exe"));

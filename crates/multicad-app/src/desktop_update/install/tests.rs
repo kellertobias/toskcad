@@ -72,6 +72,11 @@ fn check_staged_candidate(layout: Layout, brand: Brand) {
         "launcher",
     )
     .unwrap();
+    let icon = current
+        .root
+        .join("share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png");
+    fs::create_dir_all(icon.parent().unwrap()).unwrap();
+    fs::write(icon, b"project icon").unwrap();
     let build = BuildInfo {
         version: "1.0.0",
         target_os: "linux",

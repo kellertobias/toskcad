@@ -13,13 +13,13 @@ export const rustBuildArgs=Object.freeze(['--workspace','--release','--locked'])
 // Native project files: .tcd for new projects; .multicad stays openable. Both
 // name the same container, so both document types open in ToskCAD as Editor.
 export const PROJECT_TYPES=[
-  {uti:'de.tokenet.toskcad.project',mime:'application/x-toskcad-project',extension:'tcd',name:'ToskCAD Project'},
-  {uti:'de.tokenet.multicad.project',mime:'application/x-multicad-project',extension:'multicad',name:'ToskCAD Project (legacy .multicad)'},
+  {uti:'de.tokenet.toskcad.project',mime:'application/x-toskcad-project',extension:'tcd',icon:'ProjectIcon.icns',name:'ToskCAD Project'},
+  {uti:'de.tokenet.multicad.project',mime:'application/x-multicad-project',extension:'multicad',icon:'AppIcon.icns',name:'ToskCAD Project (legacy .multicad)'},
 ];
 function macOSDocumentTypes(){
   const strings=values=>`<array>${values.map(value=>`<string>${escapeXML(value)}</string>`).join('')}</array>`;
-  const documents=PROJECT_TYPES.map(type=>`<dict><key>CFBundleTypeName</key><string>${escapeXML(type.name)}</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string><key>CFBundleTypeIconFile</key><string>AppIcon.icns</string><key>LSItemContentTypes</key>${strings([type.uti])}</dict>`).join('');
-  const exported=PROJECT_TYPES.map(type=>`<dict><key>UTTypeIdentifier</key><string>${type.uti}</string><key>UTTypeDescription</key><string>${escapeXML(type.name)}</string><key>UTTypeConformsTo</key>${strings(['public.data','public.content'])}<key>UTTypeIconFile</key><string>AppIcon.icns</string><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key>${strings([type.extension])}<key>public.mime-type</key>${strings([type.mime])}</dict></dict>`).join('');
+  const documents=PROJECT_TYPES.map(type=>`<dict><key>CFBundleTypeName</key><string>${escapeXML(type.name)}</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string><key>CFBundleTypeIconFile</key><string>${type.icon}</string><key>LSItemContentTypes</key>${strings([type.uti])}</dict>`).join('');
+  const exported=PROJECT_TYPES.map(type=>`<dict><key>UTTypeIdentifier</key><string>${type.uti}</string><key>UTTypeDescription</key><string>${escapeXML(type.name)}</string><key>UTTypeConformsTo</key>${strings(['public.data','public.content'])}<key>UTTypeIconFile</key><string>${type.icon}</string><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key>${strings([type.extension])}<key>public.mime-type</key>${strings([type.mime])}</dict></dict>`).join('');
   return `<key>CFBundleDocumentTypes</key><array>${documents}</array><key>UTExportedTypeDeclarations</key><array>${exported}</array>`;
 }
 // Bundled example projects (CAD-186): examples/examples.json lists every
@@ -226,6 +226,7 @@ export function stagePortableResources(source,metadata){
   collectNotices(resources,source,metadata);
   return resources;
 }
+const windowsRegistration='Optional: run .\\register-tcd.ps1 in PowerShell from the extracted folder to register the .tcd icon and Open command for this user. Existing defaults are preserved.\n';
 export function assembleRuntime(stage,binary,version){
   mkdirSync(stage,{recursive:true});
   const executable=runtimeExecutable(stage);mkdirSync(dirname(executable),{recursive:true});copyFileSync(binary,executable);
@@ -235,19 +236,24 @@ export function assembleRuntime(stage,binary,version){
   }else if(process.platform==='linux'){
     writeFileSync(join(stage,'toskcad.desktop'),`[Desktop Entry]\nType=Application\nName=ToskCAD\nExec=toskcad %f\nIcon=toskcad\nTerminal=false\nCategories=Graphics;Engineering;\nMimeType=${PROJECT_TYPES.map(type=>type.mime).join(';')};\n`);
     const mime=join(stage,'share/mime/packages');mkdirSync(mime,{recursive:true});
-    writeFileSync(join(mime,'toskcad.xml'),`<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n${PROJECT_TYPES.map(type=>`  <mime-type type="${type.mime}">\n    <comment>${escapeXML(type.name)}</comment>\n    <glob pattern="*.${type.extension}" case-sensitive="false"/>\n  </mime-type>\n`).join('')}</mime-info>\n`);
+    writeFileSync(join(mime,'toskcad.xml'),`<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n${PROJECT_TYPES.map(type=>`  <mime-type type="${type.mime}">\n    <comment>${escapeXML(type.name)}</comment>${type.extension==='tcd'?'\n    <icon name="application-x-toskcad-project"/>':''}\n    <glob pattern="*.${type.extension}" case-sensitive="false"/>\n  </mime-type>\n`).join('')}</mime-info>\n`);
     const icons=join(stage,'share/icons/hicolor/512x512/apps');mkdirSync(icons,{recursive:true});
     copyFileSync(join(root,'assets/branding/app/toskcad.png'),join(icons,'toskcad.png'));
+    const mimeIcons=join(stage,'share/icons/hicolor/512x512/mimetypes');mkdirSync(mimeIcons,{recursive:true});
+    copyFileSync(join(root,'assets/branding/app/ProjectIcon.png'),join(mimeIcons,'application-x-toskcad-project.png'));
   }
   const resources=process.platform==='darwin'?join(stage,'ToskCAD.app/Contents/Resources'):join(stage,'resources');
   const iconName=process.platform==='darwin'?'AppIcon.icns':process.platform==='win32'?'AppIcon.ico':'AppIcon.png';
   const examples=bundleResources(resources,iconName);
+  if(process.platform==='darwin')copyFileSync(join(root,'assets/branding/app/ProjectIcon.icns'),join(resources,'ProjectIcon.icns'));
   const build='native development build with the ToskCAD Rust kernel.';
-  writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window, or pass one PROJECT.tcd to open it; --diagnostics is headless.\ntoskcad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open ToskCAD.app. Windows: run toskcad.exe. Linux: run ./toskcad on an Ubuntu 24.04+ desktop with graphics drivers. On Raspberry Pi, use the Linux ARM64 archive and Raspberry Pi OS (64-bit) Desktop based on Debian Trixie.\nNo Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
+  writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window, or pass one PROJECT.tcd to open it; --diagnostics is headless.\ntoskcad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open ToskCAD.app. Windows: run toskcad.exe. Linux: run ./toskcad on an Ubuntu 24.04+ desktop with graphics drivers. On Raspberry Pi, use the Linux ARM64 archive and Raspberry Pi OS (64-bit) Desktop based on Debian Trixie.\n${process.platform==='win32'?windowsRegistration:''}No Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
   // Old MCP clients and scripts may use a fixed executable path. The POSIX
   // launcher replaces itself, preserving stdin/stdout and signal handling.
-  if(process.platform==='win32')copyFileSync(executable,join(stage,'multicad.exe'));
-  else if(process.platform==='darwin'){
+  if(process.platform==='win32'){
+    copyFileSync(executable,join(stage,'multicad.exe'));
+    copyFileSync(join(root,'tools/register-tcd.ps1'),join(stage,'register-tcd.ps1'));
+  }else if(process.platform==='darwin'){
     // Contents/MacOS must contain sealed native code, even for an alias.
     const launcher=join(dirname(executable),'multicad');
     run('rustc',['--edition=2024','-O','tools/macos-legacy-launcher.rs','-o',launcher],
@@ -277,6 +283,12 @@ export function stageLegacyUpdate(stage,legacy) {
       .replace('<string>de.tokenet.toskcad</string>','<string>de.tokenet.multicad</string>'));
     sealMacOSBundle(join(contents,'Resources'));
     return join(contents,'MacOS/multicad');
+  }
+  if(process.platform==='win32'){
+    // This helper targets toskcad.exe, which the legacy archive does not ship.
+    rmSync(join(legacy,'register-tcd.ps1'));
+    const readme=join(legacy,'README.txt');
+    writeFileSync(readme,readFileSync(readme,'utf8').replace(windowsRegistration,''));
   }
   if(process.platform==='linux'){
     const icons=join(legacy,'share/icons/hicolor/512x512/apps');

@@ -8,6 +8,19 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class ToskWindowProbe {
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    static extern uint ExtractIconExW(string file, int index, out IntPtr large, IntPtr small, uint count);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+    public static void CheckIcons(string executable) {
+        // Negative indexes select the exact resource IDs used by the shell.
+        foreach (int id in new[] { 1, 2 }) {
+            IntPtr icon;
+            uint found = ExtractIconExW(executable, -id, out icon, IntPtr.Zero, 1);
+            if (found != 1 || icon == IntPtr.Zero)
+                throw new Exception("Missing or invalid ToskCAD icon resource " + id);
+            DestroyIcon(icon);
+        }
+    }
     [DllImport("kernel32.dll")] public static extern bool FreeConsole();
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool AttachConsole(uint id);
     public static void Check(uint id) {
@@ -21,6 +34,8 @@ public static class ToskWindowProbe {
     }
 }
 '@
+
+[ToskWindowProbe]::CheckIcons($Executable)
 
 function Test-DesktopLaunch([string]$Target, [switch]$OpenProject) {
     $launch = [System.Diagnostics.ProcessStartInfo]::new()

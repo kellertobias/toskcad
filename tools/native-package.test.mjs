@@ -9,6 +9,34 @@ import {windowsImageFixture} from './windows-image.fixture.mjs';
 import {readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 
+test('project icons have distinct artwork and native file manager sizes',()=>{
+  const asset=name=>readFileSync(new URL('../assets/branding/app/'+name,import.meta.url));
+  const icns=asset('ProjectIcon.icns');
+  assert.equal(icns.toString('ascii',0,4),'icns');
+  assert.equal(icns.readUInt32BE(4),icns.length);
+  assert(!icns.equals(asset('AppIcon.icns')));
+  function checkPng(bytes,size){
+    assert.equal(bytes.toString('hex',0,8),'89504e470d0a1a0a');
+    assert.equal(bytes.readUInt32BE(16),size);
+    assert.equal(bytes.readUInt32BE(20),size);
+  }
+  checkPng(asset('ProjectIcon.png'),512);
+  assert(!asset('ProjectIcon.png').equals(asset('toskcad.png')));
+  const ico=asset('ProjectIcon.ico');
+  assert(!ico.equals(asset('AppIcon.ico')));
+  assert.equal(ico.readUInt16LE(0),0);
+  assert.equal(ico.readUInt16LE(2),1);
+  const sizes=[16,24,32,48,64,128,256];
+  assert.equal(ico.readUInt16LE(4),sizes.length);
+  for(const [index,size] of sizes.entries()){
+    const entry=6+index*16;
+    assert.equal(ico[entry]||256,size);
+    assert.equal(ico[entry+1]||256,size);
+    const start=ico.readUInt32LE(entry+12);
+    checkPng(ico.subarray(start,start+ico.readUInt32LE(entry+8)),size);
+  }
+});
+
 // Use a real Mach-O to exercise native executable signing. This fixture never
 // creates a window and is not an application runtime or a shipped product.
 function executableFixture(directory){
@@ -191,9 +219,19 @@ test('native development layout preserves executable, bundle identity and notice
       assert.match(desktop,/^Exec=toskcad %f$/m);
       assert.match(desktop,/^MimeType=application\/x-toskcad-project;application\/x-multicad-project;$/m);
       const mime=readFileSync(join(stage,'share/mime/packages/toskcad.xml'),'utf8');
-      assert.match(mime,/<glob pattern="\*\.tcd" case-sensitive="false"\/>/);
+      assert.match(mime,/<icon name="application-x-toskcad-project"\/>\s*<glob pattern="\*\.tcd" case-sensitive="false"\/>/);
+      assert.equal(mime.match(/<icon /g).length,1);
+      assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png')),readFileSync(new URL('../assets/branding/app/ProjectIcon.png',import.meta.url)));
       assert.match(mime,/<glob pattern="\*\.multicad" case-sensitive="false"\/>/);
       assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/apps/toskcad.png')),readFileSync(new URL('../assets/branding/app/toskcad.png',import.meta.url)));
+    }
+    if(process.platform==='win32'){
+      assert.deepEqual(readFileSync(join(stage,'register-tcd.ps1')),readFileSync(new URL('./register-tcd.ps1',import.meta.url)));
+      assert.match(readFileSync(join(stage,'README.txt'),'utf8'),/register-tcd\.ps1/);
+      const old=join(directory,'old');
+      stageLegacyUpdate(stage,old);
+      assert(!existsSync(join(old,'register-tcd.ps1')));
+      assert.doesNotMatch(readFileSync(join(old,'README.txt'),'utf8'),/register-tcd\.ps1/);
     }
     assert(!existsSync(join(layout.resources,'OCCT-LGPL-EXCEPTION.txt')));
     const cantarell=readFileSync(join(layout.resources,'third-party/bundled-fonts/Cantarell-Regular.txt'),'utf8');
@@ -248,6 +286,12 @@ test('macOS development bundle declares its principal class and seals every reso
     assert.deepEqual(exported['de.tokenet.toskcad.project'].UTTypeTagSpecification['public.filename-extension'],['tcd']);
     assert.deepEqual(exported['de.tokenet.multicad.project'].UTTypeTagSpecification['public.filename-extension'],['multicad']);
     assert.equal(exported['de.tokenet.toskcad.project'].UTTypeDescription,'ToskCAD Project');
+    assert.equal(exported['de.tokenet.toskcad.project'].UTTypeIconFile,'ProjectIcon.icns');
+    assert.equal(exported['de.tokenet.multicad.project'].UTTypeIconFile,'AppIcon.icns');
+    for(const doc of info.CFBundleDocumentTypes){
+      assert.equal(doc.CFBundleTypeIconFile,exported[doc.LSItemContentTypes[0]].UTTypeIconFile);
+    }
+    assert.deepEqual(readFileSync(join(layout.resources,'ProjectIcon.icns')),readFileSync(new URL('../assets/branding/app/ProjectIcon.icns',import.meta.url)));
     for(const type of Object.values(exported))assert(type.UTTypeConformsTo.includes('public.data'));
     assert.deepEqual(info.CFBundleDocumentTypes.map(type=>[type.LSItemContentTypes,type.CFBundleTypeRole,type.LSHandlerRank]),
       [[['de.tokenet.toskcad.project'],'Editor','Owner'],[['de.tokenet.multicad.project'],'Editor','Owner']]);
