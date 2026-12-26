@@ -398,6 +398,16 @@ impl Driver {
                     let p = app.current_mut();
                     let ready = match arg {
                         "saved" => p.path.is_some(),
+                        "sketches" => {
+                            use multicad_ui::sketch_evaluation::EvaluationStatus;
+                            match p.sketch.sketch_evaluation_status() {
+                                EvaluationStatus::Ready => true,
+                                EvaluationStatus::Pending | EvaluationStatus::Idle => false,
+                                status => {
+                                    return Err(format!("Sketch evaluation: {status:?}").into());
+                                }
+                            }
+                        }
                         "import" => {
                             let import = p.sketch.mechanical_import();
                             if let Some(message) = import.error() {
