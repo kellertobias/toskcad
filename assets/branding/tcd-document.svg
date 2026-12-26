@@ -1,0 +1,51 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>ToskCAD .tcd project</title>
+  <defs>
+    <linearGradient id="paper" x2="0.35" y2="1">
+      <stop stop-color="#51bdf8"/><stop offset=".54" stop-color="#168adb"/><stop offset="1" stop-color="#0761bd"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#9adfff"/><stop offset=".5" stop-color="#dbf6ff"/><stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <pattern id="grid" width="13" height="13" patternUnits="userSpaceOnUse">
+      <path d="M0 13V0H13" stroke="white" opacity=".29" fill="none" stroke-width=".8"/>
+    </pattern>
+    <path id="page" d="M52 7H165Q172 7 177 12L220 55Q225 60 225 67V227Q225 248 204 248H52Q31 248 31 227V28Q31 7 52 7Z"/>
+    <clipPath id="bounds"><use xlink:href="#page"/></clipPath>
+  </defs>
+  <use xlink:href="#page" y="2" fill="#062c62" opacity=".22" stroke="#062c62" stroke-width="2"/>
+  <use xlink:href="#page" fill="url(#paper)" stroke="#075497" stroke-opacity=".65"/>
+  <g clip-path="url(#bounds)">
+    <path fill="url(#grid)" d="M31 7H225V184H31Z"/>
+    <path d="M170 48L225 103V57Z" fill="#004e9d" opacity=".24"/>
+    <path d="M169 7V45Q169 64 188 64H225V7Z" fill="#004c91" opacity=".36"/>
+    <path d="M169 7V43Q169 61 187 61H225V7Z" fill="url(#fold)"/>
+    <path fill="#044d9e" opacity=".52" d="M31 184H225V248H31Z"/>
+    <path d="M31 184H225" stroke="#bceaff" opacity=".65"/>
+  </g>
+  <!-- Isometric C and the vertical TOSK inscription from the application mark. -->
+  <g transform="translate(24 0) scale(.84)" fill="none" stroke="white" stroke-linejoin="round" stroke-linecap="round">
+    <g id="mark" stroke-width="3.3">
+      <path d="M93 85L143 61 186 81V101L136 124 118 114V159L127 164 160 148 186 160V180L143 201 93 166Z"/>
+      <path d="M93 85L136 107 186 81M136 107V124M127 164L143 174 186 160M143 174V201"/>
+      <path d="M127 119V152L139 158"/>
+    </g>
+    <g id="tosk" transform="translate(62 177) rotate(-90)" stroke-width="2">
+      <path d="M0 0H22V5H14V23H8V5H0Z"/>
+      <rect x="26" width="22" height="23" rx="8"/><rect x="32" y="5" width="10" height="13" rx="4"/>
+      <path d="M72 3Q67 -1 60 0Q52 0 52 7Q52 13 61 14Q67 15 66 17Q65 20 55 16L52 20Q57 24 65 23Q73 22 73 16Q73 10 64 9Q58 8 59 6Q60 3 69 7Z"/>
+      <path d="M78 0H84V9L92 0H100L90 11L101 23H93L84 13V23H78Z"/>
+    </g>
+    <g id="guides" stroke-width="1" opacity=".8">
+      <path d="M46 74H58M46 179H58M51 74V179M94 46V58M167 46V58M94 52H167M94 194V207M135 194V207M94 202H135"/>
+      <path d="M47 81L51 74L55 81M47 172L51 179L55 172M101 48L94 52L101 56M160 48L167 52L160 56M101 198L94 202L101 206M128 198L135 202L128 206"/>
+    </g>
+  </g>
+  <!-- Outlined lowercase extension so all hosts render the same lettering. -->
+  <g fill="white" transform="translate(74 194)">
+    <circle cx="6" cy="36" r="5.6"/>
+    <path d="M20 3H30V12H38V20H30V30Q30 35 38 33V41Q20 45 20 31V20H15V12H20Z"/>
+    <path d="M72 21L63 23Q62 19 58 19Q52 19 52 27Q52 35 58 35Q62 35 63 30L72 32Q70 43 58 43Q42 43 42 27Q42 11 58 11Q70 11 72 21Z"/>
+    <path fill-rule="evenodd" d="M98 0H108V42H98V38Q95 43 89 43Q76 43 76 27Q76 11 89 11Q95 11 98 16ZM92 19Q86 19 86 27Q86 35 92 35Q98 35 98 27Q98 19 92 19Z"/>
+  </g>
+</svg>
