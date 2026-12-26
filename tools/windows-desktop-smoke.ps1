@@ -8,17 +8,26 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class ToskWindowProbe {
-    [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
-    static extern uint ExtractIconExW(string file, int index, out IntPtr large, IntPtr small, uint count);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+    static extern IntPtr LoadLibraryExW(string file, IntPtr reserved, uint flags);
+    [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+    [DllImport("user32.dll", ExactSpelling=true, SetLastError=true)]
+    static extern IntPtr LoadImageW(IntPtr module, IntPtr name, uint type, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
     public static void CheckIcons(string executable) {
-        // Negative indexes select the exact resource IDs used by the shell.
-        foreach (int id in new[] { 1, 2 }) {
-            IntPtr icon;
-            uint found = ExtractIconExW(executable, -id, out icon, IntPtr.Zero, 1);
-            if (found != 1 || icon == IntPtr.Zero)
-                throw new Exception("Missing or invalid ToskCAD icon resource " + id);
-            DestroyIcon(icon);
+        // Read the packaged resources by ID, independent of shell indexes and icon caches.
+        const uint LOAD_LIBRARY_AS_DATAFILE = 2, IMAGE_ICON = 1;
+        IntPtr module = LoadLibraryExW(executable, IntPtr.Zero, LOAD_LIBRARY_AS_DATAFILE);
+        if (module == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        try {
+            foreach (int id in new[] { 1, 2 }) {
+                IntPtr icon = LoadImageW(module, new IntPtr(id), IMAGE_ICON, 32, 32, 0);
+                if (icon == IntPtr.Zero)
+                    throw new Exception("Cannot load ToskCAD icon " + id + ", Win32 error " + Marshal.GetLastWin32Error());
+                DestroyIcon(icon);
+            }
+        } finally {
+            FreeLibrary(module);
         }
     }
     [DllImport("kernel32.dll")] public static extern bool FreeConsole();
