@@ -179,10 +179,32 @@ pub fn evaluate_document_sketches(
     interrupt: Option<&dyn Fn() -> bool>,
 ) -> Result<SketchBatch, InputError> {
     cancelled(interrupt)?;
-    let ids=bounded_ids(document.entities().filter_map(|e|matches!(&e.data,EntityData::Sketch {definition,..} if definition.type_id==multicad_core::constraint_sketch::source::TYPE).then_some(e.id)))?;
     let context = SketchEvaluationContext::new(document, revision)?;
     cancelled(interrupt)?;
-    context.evaluate_requested(ids, report, interrupt)
+    // The limit belongs to a solver request. Keep one snapshot across requests
+    // and publish only after the last batch has completed.
+    let mut ids = document
+        .entities()
+        .filter_map(|entity| match &entity.data {
+            EntityData::Sketch { definition, .. }
+                if definition.type_id == multicad_core::constraint_sketch::source::TYPE =>
+            {
+                Some(entity.id)
+            }
+            _ => None,
+        })
+        .peekable();
+    let mut sketches = BTreeMap::new();
+    while ids.peek().is_some() {
+        let batch =
+            context.evaluate_requested(ids.by_ref().take(MAX_BATCH_SKETCHES), report, interrupt)?;
+        sketches.extend(batch.sketches);
+    }
+    cancelled(interrupt)?;
+    Ok(SketchBatch {
+        stamp: context.stamp(),
+        sketches,
+    })
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct EvaluatedSketch {

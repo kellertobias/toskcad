@@ -60,6 +60,18 @@ fn semantic(doc: &Document, name: &str, value: &str) -> (Vec<Mutation>, EntityId
         .unwrap();
     (edits, id)
 }
+fn deleted_parameter_dimension() -> Dimension {
+    Dimension::Expression {
+        expression: BoundExpression {
+            text: "=$deleted".into(),
+            unit: "mm".into(),
+            bindings: vec![parameters::ParameterBinding {
+                alias: "deleted".into(),
+                target: EntityId::new(),
+            }],
+        },
+    }
+}
 #[test]
 fn mixed_versions_and_local_failures_share_one_original_canonical_stamp() {
     let mut doc = Document::new("Batch").unwrap();
@@ -70,7 +82,6 @@ fn mixed_versions_and_local_failures_share_one_original_canonical_stamp() {
     let (edits, missing) = semantic(&doc, "Deleted parameter", "=70");
     doc = doc.edited(&edits).unwrap();
     let (mut source, _, _) = Source::read_for_evaluation(&doc, missing, 4, None).unwrap();
-    let fake = EntityId::new();
     let dimension = source
         .sketch
         .constraints
@@ -79,16 +90,7 @@ fn mixed_versions_and_local_failures_share_one_original_canonical_stamp() {
         .kind
         .dimension_mut()
         .unwrap();
-    *dimension = Dimension::Expression {
-        expression: BoundExpression {
-            text: "=$deleted".into(),
-            unit: "mm".into(),
-            bindings: vec![parameters::ParameterBinding {
-                alias: "deleted".into(),
-                target: fake,
-            }],
-        },
-    };
+    *dimension = deleted_parameter_dimension();
     doc = doc.edited(&source.replace(&doc, missing).unwrap()).unwrap();
     let (legacy, edits) = sketch::create(Datum::Xy, "Legacy").unwrap();
     doc = doc.edited(&edits).unwrap();
@@ -220,21 +222,29 @@ fn numerical_conflict_is_a_per_sketch_result_with_no_geometry_candidate() {
     assert!(conflict.regions().is_err());
 }
 #[test]
-fn one_thousand_independent_profiles_share_the_batch_stamp_and_keep_canonical_source() {
+fn whole_document_crosses_the_request_limit_and_keeps_late_errors_local() {
     let mut edits = vec![];
-    for i in 0..1000 {
+    for i in 0..MAX_BATCH_SKETCHES + 2 {
         let (id, mut created) = Source::create(Datum::Xy, &format!("Circle {i}")).unwrap();
         let mut source = Source {
             u: [1., 0., 0.],
             sketch: Default::default(),
         };
         let center = source.add_point([i as f64 * 20., 0.]);
+        let curve = EntityId::new();
         source.sketch.curves.push(Curve {
-            id: EntityId::new(),
+            id: curve,
             construction: false,
             kind: CurveKind::Circle {
                 center,
                 radius_mm: 5.,
+            },
+        });
+        source.add_constraint(ConstraintKind::Radius {
+            curve,
+            dimension: Dimension::Literal {
+                value: 5.,
+                unit: "mm".into(),
             },
         });
         let definition = source.definition().unwrap();
@@ -248,18 +258,59 @@ fn one_thousand_independent_profiles_share_the_batch_stamp_and_keep_canonical_so
         }
         edits.extend(created);
     }
-    let doc = Document::new("One thousand profiles")
+    let doc = Document::new("Multiple sketch batches")
         .unwrap()
         .edited(&edits)
         .unwrap();
+    // Entity order is by UUID. Break the first sketch after the request
+    // boundary and leave another valid profile after it.
+    let ids: Vec<_> = doc
+        .entities()
+        .filter(|e| matches!(e.data, EntityData::Sketch { .. }))
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(ids.len(), MAX_BATCH_SKETCHES + 2);
+    let invalid = ids[MAX_BATCH_SKETCHES];
+    let (mut source, _, _) = Source::read(&doc, invalid).unwrap();
+    let constraint = &mut source.sketch.constraints[0];
+    *constraint.kind.dimension_mut().unwrap() = deleted_parameter_dimension();
+    let broken_dimension = constraint.id;
+    let doc = doc.edited(&source.replace(&doc, invalid).unwrap()).unwrap();
     let before = doc.clone();
-    let batch = evaluate_document_sketches(&doc, 11, None, None).unwrap();
-    assert_eq!(batch.sketches.len(), 1000);
-    for (id, result) in &batch.sketches {
+    let context = SketchEvaluationContext::new(&doc, 11).unwrap();
+    assert!(
+        context
+            .evaluate_requested(ids.iter().copied(), None, None)
+            .is_err()
+    );
+    let polls = Cell::new(0);
+    let count = || {
+        polls.set(polls.get() + 1);
+        false
+    };
+    let batch = evaluate_document_sketches(&doc, 11, None, Some(&count)).unwrap();
+    assert_eq!(batch.stamp, context.stamp());
+    assert_eq!(batch.sketches.len(), ids.len());
+    for id in ids {
+        let result = &batch.sketches[&id];
+        if id == invalid {
+            assert_eq!(result.as_ref().unwrap_err().source, Some(broken_dimension));
+            continue;
+        }
         let result = result.as_ref().unwrap();
-        assert_eq!(result.sketch, *id);
+        assert_eq!(result.sketch, id);
         assert_eq!(result.stamp, batch.stamp);
         assert!(result.solved().is_some());
     }
+    // Replay the same work and cancel at the last poll, without assuming
+    // a specific number of cancellation checks per solver invocation.
+    let last = polls.replace(0);
+    assert!(last > MAX_BATCH_SKETCHES);
+    let cancel = || {
+        polls.set(polls.get() + 1);
+        polls.get() >= last
+    };
+    let error = evaluate_document_sketches(&doc, 11, None, Some(&cancel)).unwrap_err();
+    assert!(error.message.contains("cancelled"));
     assert_eq!(doc, before);
 }
