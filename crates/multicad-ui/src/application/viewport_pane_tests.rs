@@ -1234,8 +1234,7 @@ fn cabinet_pairs_live_front_guides_with_a_clean_preview_and_restores_layout() {
     }
 }
 
-#[test]
-fn elevation_lines_follow_the_level_only_in_front_and_side_views() {
+fn architecture_with_test_story() -> Harness {
     let mut session = Session::new(Document::new("Datum").unwrap()).unwrap();
     let (_, create) = model::prepare_level(
         &session,
@@ -1252,9 +1251,14 @@ fn elevation_lines_follow_the_level_only_in_front_and_side_views() {
     session.commit(create).unwrap();
     let mut h = Harness::new(session.document().clone());
     h.click_label("Architecture");
-    choose_layout(&mut h, "Multi-view", 4);
+    h.frame(vec![]);
+    h
+}
+
+fn assert_multi_view_elevations(h: &mut Harness, enabled: bool) {
     let output = h.render(vec![]);
     let views = h.app.current().sketch.viewport_panes_for_tests();
+    assert_eq!(views.len(), 4);
     let dashed = |rect: egui::Rect, y: f32| {
         output
             .shapes
@@ -1278,7 +1282,7 @@ fn elevation_lines_follow_the_level_only_in_front_and_side_views() {
     for (camera, rect) in &views {
         let elevation = camera.project([0.; 3], *rect)[1];
         let count = dashed(*rect, elevation);
-        if !camera.perspective && camera.basis()[2][2].abs() < 0.001 {
+        if enabled && !camera.perspective && camera.basis()[2][2].abs() < 0.001 {
             assert!(
                 count > (rect.width() / 14.) as usize,
                 "expected full width dashes in {rect:?}, got {count}"
@@ -1294,6 +1298,40 @@ fn elevation_lines_follow_the_level_only_in_front_and_side_views() {
             .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text()=="Wall 2800 mm"))
     );
     output.drop_without_applying_deltas();
+}
+
+#[test]
+fn elevation_lines_follow_the_level_only_in_front_and_side_views() {
+    let mut h = architecture_with_test_story();
+    choose_layout(&mut h, "Multi-view", 4);
+    assert_multi_view_elevations(&mut h, true);
+}
+
+#[test]
+fn elevation_overlay_choice_survives_viewport_layout_changes() {
+    let mut h = architecture_with_test_story();
+    let revision = h.revision();
+    let wall_visible = |h: &mut Harness| h.texts().iter().any(|text| text == "Wall 2800 mm");
+    let toggle = |h: &mut Harness| {
+        h.click_label("Viewport settings");
+        h.frame(vec![]);
+        h.click_label("Elevation overlay");
+        h.key(egui::Key::Escape);
+    };
+
+    let settings = h.label_position("Viewport settings");
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    assert!(settings.distance(viewport.left_bottom()) < 64.);
+    assert!(wall_visible(&mut h));
+    toggle(&mut h);
+    assert!(!wall_visible(&mut h));
+    choose_layout(&mut h, "Multi-view", 4);
+    assert_multi_view_elevations(&mut h, false);
+    toggle(&mut h);
+    assert_multi_view_elevations(&mut h, true);
+    choose_layout(&mut h, "Single view", 1);
+    assert!(wall_visible(&mut h));
+    assert_eq!(h.revision(), revision);
 }
 
 fn choose_sketch_from_common_ribbon(choice: &str) -> Harness {

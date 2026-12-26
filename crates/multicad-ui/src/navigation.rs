@@ -402,23 +402,36 @@ pub fn toolbar_with_tools(
     grid_controls: impl FnOnce(&mut egui::Ui),
     extra: impl FnOnce(&mut egui::Ui),
 ) -> CameraActions {
-    toolbar_for_model(
-        ui,
-        camera,
-        style,
-        CameraControls::Free,
-        None,
-        grid_controls,
-        extra,
-    )
+    toolbar_for_model(ui, camera, style, CameraControls::Free, None, |ui| {
+        extra(ui);
+        ui.separator();
+        settings_button(
+            ui,
+            "Configure XY grid",
+            egui::RectAlign::TOP_END,
+            grid_controls,
+        );
+    })
 }
+pub(crate) fn settings_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    align: egui::RectAlign,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    let grid = icons::compact_button(ui, Icon::Grid, crate::localization::text(label));
+    egui::Popup::menu(&grid)
+        .align(align)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(contents);
+}
+
 pub(crate) fn toolbar_for_model(
     ui: &mut egui::Ui,
     camera: &mut Camera,
     style: &mut DisplayStyle,
     controls: CameraControls,
     selection: Option<SelectionNavigation>,
-    grid_controls: impl FnOnce(&mut egui::Ui),
     extra: impl FnOnce(&mut egui::Ui),
 ) -> CameraActions {
     let mut actions = CameraActions::default();
@@ -534,20 +547,6 @@ pub(crate) fn toolbar_for_model(
                     style.label()
                 ));
                 extra(ui);
-                ui.separator();
-                let grid = icons::compact_button(
-                    ui,
-                    Icon::Grid,
-                    crate::localization::text(if matches!(controls, CameraControls::Model { .. }) {
-                        "Viewport settings"
-                    } else {
-                        "Configure XY grid"
-                    }),
-                );
-                egui::Popup::menu(&grid)
-                    .align(egui::RectAlign::TOP_END)
-                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                    .show(grid_controls);
             });
         });
     actions

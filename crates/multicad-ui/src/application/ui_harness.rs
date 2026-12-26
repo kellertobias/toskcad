@@ -275,7 +275,7 @@ impl Harness {
     /// Where `label` shows once it stays in place: a widget that just
     /// appeared can still move on the next frame, so the position must
     /// repeat in two consecutive frames.
-    fn label_position(&mut self, label: &str) -> egui::Pos2 {
+    pub(super) fn label_position(&mut self, label: &str) -> egui::Pos2 {
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut previous = self.label_position_once(label);
         loop {

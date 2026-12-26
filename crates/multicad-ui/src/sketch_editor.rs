@@ -330,6 +330,7 @@ pub struct SketchEditor {
     grid: bool,
     envelopes: bool,
     guides: bool,
+    elevation_overlay: bool,
     spacing: f64,
     snap: bool,
     geometry_snap: bool,
@@ -475,6 +476,7 @@ impl Default for SketchEditor {
             grid: true,
             envelopes: true,
             guides: true,
+            elevation_overlay: true,
             spacing: 10.,
             snap: true,
             geometry_snap: true,
@@ -6746,6 +6748,7 @@ impl SketchEditor {
             && !developed_view
             && self.architecture.enabled
             && !self.architecture.planar()
+            && self.elevation_overlay
         {
             let levels = scene
                 .as_ref()
@@ -8383,12 +8386,6 @@ impl SketchEditor {
         }
         let mut coordinates = self.coordinates;
         let mut moving = self.moving;
-        let mut grid = self.grid;
-        let mut envelopes = self.envelopes;
-        let mut guides = self.guides;
-        let mut spacing = self.spacing;
-        let mut snap = self.snap;
-        let mut geometry_snap = self.geometry_snap;
         let selection_navigation = (!sketch_mode).then(|| navigation::SelectionNavigation {
             fit_available: selected_bounds.is_some()
                 || self.selected.is_some() && !points.is_empty(),
@@ -8425,43 +8422,48 @@ impl SketchEditor {
                     .corner_radius(8)
                     .inner_margin(5)
                     .show(ui, |ui| {
-                        if let Some(pick) = &self.gizmo_reference_pick {
-                            let error = pick.error.as_deref();
-                            ui.horizontal(|ui| {
-                                ui.label(crate::localization::localized_format!(
-                                    "Pick an object to use its axes",
-                                    "Wählen Sie ein Objekt, um seine Achsen zu verwenden"
-                                ));
-                                if ui
-                                    .button(crate::localization::localized_format!(
-                                        "Cancel reference pick",
-                                        "Auswahl abbrechen"
-                                    ))
-                                    .clicked()
-                                {
-                                    cancel_reference_pick = true;
+                        ui.horizontal(|ui| {
+                            self.viewport_settings(ui, split_available, cabinet);
+                            ui.vertical(|ui| {
+                                if let Some(pick) = &self.gizmo_reference_pick {
+                                    let error = pick.error.as_deref();
+                                    ui.horizontal(|ui| {
+                                        ui.label(crate::localization::localized_format!(
+                                            "Pick an object to use its axes",
+                                            "Wählen Sie ein Objekt, um seine Achsen zu verwenden"
+                                        ));
+                                        if ui
+                                            .button(crate::localization::localized_format!(
+                                                "Cancel reference pick",
+                                                "Auswahl abbrechen"
+                                            ))
+                                            .clicked()
+                                        {
+                                            cancel_reference_pick = true;
+                                        }
+                                    });
+                                    if let Some(error) = error {
+                                        ui.colored_label(Color32::LIGHT_RED, error);
+                                    }
+                                } else if let Some(error) = &orientation_error {
+                                    ui.colored_label(Color32::LIGHT_RED, error);
+                                } else if let Some(target) = selection_target {
+                                    ui.label(crate::localization::localized_format!(
+                                        "Pick · {}",
+                                        "Auswählen · {}",
+                                        crate::localization::text(target)
+                                    ));
+                                } else if developed_view {
+                                    ui.label(crate::localization::text("Flat pattern inspection"));
+                                } else if self.measurement.active() || self.has_pending_edits() {
+                                    ui.label(crate::localization::text("Selection · Tool active"));
+                                } else if self.architecture.planar() {
+                                    ui.label(crate::localization::text("Selection · Plan objects"));
+                                } else {
+                                    self.solid.filter_control(ui);
                                 }
                             });
-                            if let Some(error) = error {
-                                ui.colored_label(Color32::LIGHT_RED, error);
-                            }
-                        } else if let Some(error) = &orientation_error {
-                            ui.colored_label(Color32::LIGHT_RED, error);
-                        } else if let Some(target) = selection_target {
-                            ui.label(crate::localization::localized_format!(
-                                "Pick · {}",
-                                "Auswählen · {}",
-                                crate::localization::text(target)
-                            ));
-                        } else if developed_view {
-                            ui.label(crate::localization::text("Flat pattern inspection"));
-                        } else if self.measurement.active() || self.has_pending_edits() {
-                            ui.label(crate::localization::text("Selection · Tool active"));
-                        } else if self.architecture.planar() {
-                            ui.label(crate::localization::text("Selection · Plan objects"));
-                        } else {
-                            self.solid.filter_control(ui);
-                        }
+                        });
                     });
             });
         if cancel_reference_pick {
@@ -8505,21 +8507,6 @@ impl SketchEditor {
                     &mut self.style,
                     camera_controls,
                     selection_navigation,
-                    |ui| {
-                        if split_available && !cabinet {
-                            self.viewport_panes.layout_settings(ui);
-                            ui.separator();
-                        }
-                        ui.checkbox(&mut grid, crate::localization::text("XY grid"));
-                        ui.horizontal(|ui| {
-                            ui.label(crate::localization::text("Spacing · mm"));
-                            ui.add(egui::DragValue::new(&mut spacing).range(0.01..=10000.));
-                        });
-                        ui.checkbox(&mut snap, crate::localization::text("Snap sketch points to grid spacing"));
-                        ui.checkbox(&mut geometry_snap, crate::localization::text("Snap to geometry and assistive lines"));
-                        ui.checkbox(&mut envelopes, crate::localization::text("Service envelopes"));
-                        ui.checkbox(&mut guides, crate::localization::text("Drawing guides"));
-                    },
                     |ui| {
                         if developed_view {return;}
                         if self.architecture.enabled && !self.mechanical.active() {
@@ -8640,15 +8627,41 @@ impl SketchEditor {
         }
         self.coordinates = coordinates;
         self.moving = moving;
-        self.grid = grid;
-        self.envelopes = envelopes;
-        self.guides = guides;
-        self.spacing = spacing;
-        self.snap = snap;
-        if self.geometry_snap != geometry_snap {
-            self.snap_assist.clear();
-        }
-        self.geometry_snap = geometry_snap;
+    }
+
+    fn viewport_settings(&mut self, ui: &mut egui::Ui, split_available: bool, cabinet: bool) {
+        use crate::localization::text;
+        let label = if split_available || self.architecture.enabled {
+            "Viewport settings"
+        } else {
+            "Configure XY grid"
+        };
+        navigation::settings_button(ui, label, egui::RectAlign::TOP_START, |ui| {
+            if split_available && !cabinet {
+                self.viewport_panes.layout_settings(ui);
+                ui.separator();
+            }
+            ui.checkbox(&mut self.grid, text("XY grid"));
+            ui.horizontal(|ui| {
+                ui.label(text("Spacing · mm"));
+                ui.add(egui::DragValue::new(&mut self.spacing).range(0.01..=10000.));
+            });
+            ui.checkbox(&mut self.snap, text("Snap sketch points to grid spacing"));
+            if ui
+                .checkbox(
+                    &mut self.geometry_snap,
+                    text("Snap to geometry and assistive lines"),
+                )
+                .changed()
+            {
+                self.snap_assist.clear();
+            }
+            ui.checkbox(&mut self.envelopes, text("Service envelopes"));
+            ui.checkbox(&mut self.guides, text("Drawing guides"));
+            if self.architecture.enabled {
+                ui.checkbox(&mut self.elevation_overlay, text("Elevation overlay"));
+            }
+        });
     }
 
     fn viewport_pick_label(
