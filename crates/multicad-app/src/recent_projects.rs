@@ -15,6 +15,7 @@ use std::{
 
 const MAX_BYTES: usize = 128 * 1024;
 const APPLICATION: &str = "toskcad.recent-projects";
+const VERSION: u64 = 4;
 
 pub struct RecentFileStore {
     path: PathBuf,
@@ -70,7 +71,7 @@ fn decode(bytes: &[u8]) -> Result<Vec<RecentProject>, String> {
     if !matches!(
         value["application"].as_str(),
         Some(APPLICATION | "multicad.recent-projects")
-    ) || !matches!(version, Some(1..=3))
+    ) || !matches!(version, Some(1..=VERSION))
     {
         return Err(invalid("foreign application or unsupported version"));
     }
@@ -90,11 +91,19 @@ fn decode(bytes: &[u8]) -> Result<Vec<RecentProject>, String> {
             if project["view"].is_null() {
                 None
             } else {
-                if version == Some(2) {
-                    fields(&project["view"], &["mode", "workspace"])?;
-                } else {
-                    fields(&project["view"], &["mode", "workspace", "architecture"])?;
-                }
+                let keys: &[&str] = match version {
+                    Some(2) => &["mode", "workspace"],
+                    Some(3) => &["mode", "workspace", "architecture"],
+                    _ => &["mode", "workspace", "architecture", "elevation_overlay"],
+                };
+                fields(&project["view"], keys)?;
+                // Earlier formats had no choice to restore. A missing key in
+                // those versions reads as JSON null after schema validation.
+                let elevation_overlay = match &project["view"]["elevation_overlay"] {
+                    Value::Null => None,
+                    Value::Bool(visible) => Some(*visible),
+                    _ => return Err(invalid("Elevation overlay must be a boolean or null")),
+                };
                 let architecture =
                     if version == Some(2) || project["view"]["architecture"].is_null() {
                         None
@@ -127,6 +136,7 @@ fn decode(bytes: &[u8]) -> Result<Vec<RecentProject>, String> {
                     mode,
                     workspace,
                     architecture,
+                    elevation_overlay,
                 })
             }
         };
@@ -154,15 +164,21 @@ fn encode(entries: &[RecentProject]) -> Result<Vec<u8>, String> {
     let mut projects = Vec::with_capacity(entries.len());
     for entry in entries {
         let path = validate(entry)?;
-        let view = entry
-            .view
-            .as_ref()
-            .map(|v| json!({"mode":stored_mode(v.mode).title(),"workspace":v.workspace,
-                "architecture":v.architecture.map(|context|json!({"plan":context.plan,"level":context.level.map(|id|id.to_string())}))}));
+        let view = entry.view.as_ref().map(|v| {
+            json!({
+                "mode": stored_mode(v.mode).title(),
+                "workspace": v.workspace,
+                "elevation_overlay": v.elevation_overlay,
+                "architecture": v.architecture.map(|context| json!({
+                    "plan": context.plan,
+                    "level": context.level.map(|id| id.to_string()),
+                })),
+            })
+        });
         projects.push(json!({"path":path,"title":entry.title,"last_opened_unix_ms":entry.last_opened_unix_ms,"view":view}));
     }
     let bytes = serde_json::to_vec_pretty(
-        &json!({"application":APPLICATION,"version":3,"projects":projects}),
+        &json!({"application":APPLICATION,"version":VERSION,"projects":projects}),
     )
     .map_err(invalid)?;
     if bytes.len() > MAX_BYTES {
@@ -282,6 +298,7 @@ mod tests {
             mode: multicad_ui::registry::Mode::Model,
             workspace: "Architecture".into(),
             architecture: Some(saved),
+            elevation_overlay: Some(false),
         });
         store.record(&visit).unwrap();
         visit.last_opened_unix_ms = 2;
@@ -289,17 +306,20 @@ mod tests {
             mode: multicad_ui::registry::Mode::Motion,
             workspace: "Common".into(),
             architecture: None,
+            elevation_overlay: None,
         });
         let entries = store.record(&visit).unwrap();
         let view = entries[0].view.as_ref().unwrap();
         assert_eq!(view.mode, multicad_ui::registry::Mode::Motion);
         assert_eq!(view.architecture, Some(saved));
+        assert_eq!(view.elevation_overlay, Some(false));
         visit.last_opened_unix_ms = 3;
         let world = Recall {
             plan: false,
             level: None,
         };
         visit.view.as_mut().unwrap().architecture = Some(world);
+        visit.view.as_mut().unwrap().elevation_overlay = Some(true);
         assert_eq!(
             store.record(&visit).unwrap()[0]
                 .view
@@ -308,9 +328,17 @@ mod tests {
                 .architecture,
             Some(world)
         );
+        assert_eq!(
+            store.load().unwrap()[0]
+                .view
+                .as_ref()
+                .unwrap()
+                .elevation_overlay,
+            Some(true)
+        );
     }
     #[test]
-    fn architecture_context_survives_native_project_reopen_and_v2_metadata_migration() {
+    fn architecture_context_survives_native_project_reopen_and_legacy_metadata_migration() {
         use multicad_core::{
             commands::{Actor, Channel, Session},
             document::Document,
@@ -350,6 +378,7 @@ mod tests {
             view: Some(RecentView {
                 mode: multicad_ui::registry::Mode::Model,
                 workspace: "Architecture / Electrical".into(),
+                elevation_overlay: Some(false),
                 architecture: Some(Recall {
                     plan: true,
                     level: Some(level),
@@ -369,6 +398,15 @@ mod tests {
         );
         assert_eq!(fs::read(&path).unwrap(), source_bytes);
         let mut legacy: Value = serde_json::from_slice(&fs::read(&metadata_path).unwrap()).unwrap();
+        legacy["version"] = json!(3);
+        legacy["projects"][0]["view"]
+            .as_object_mut()
+            .unwrap()
+            .remove("elevation_overlay");
+        fs::write(&metadata_path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let mut v3 = visit.clone();
+        v3.view.as_mut().unwrap().elevation_overlay = None;
+        assert_eq!(restarted.load().unwrap(), vec![v3]);
         legacy["version"] = json!(2);
         legacy["projects"][0]["view"]
             .as_object_mut()
@@ -384,7 +422,7 @@ mod tests {
         assert_eq!(migrated[0].view.as_ref().unwrap().architecture, None);
         restarted.record(&visit).unwrap();
         let saved: Value = serde_json::from_slice(&fs::read(&metadata_path).unwrap()).unwrap();
-        assert_eq!(saved["version"], json!(3));
+        assert_eq!(saved["version"], json!(4));
         assert_eq!(restarted.load().unwrap(), vec![visit]);
         assert_eq!(fs::read(path).unwrap(), source_bytes);
     }
@@ -395,6 +433,7 @@ mod tests {
         visit.view = Some(RecentView {
             mode: multicad_ui::registry::Mode::Model,
             workspace: "Architecture".into(),
+            elevation_overlay: None,
             architecture: Some(Recall {
                 plan: true,
                 level: Some(EntityId::new()),
@@ -402,6 +441,15 @@ mod tests {
         });
         let valid: Value = serde_json::from_slice(&encode(&[visit.clone()]).unwrap()).unwrap();
         let mut cases = vec![];
+        let mut bad = valid.clone();
+        bad["projects"][0]["view"]["elevation_overlay"] = json!("false");
+        cases.push(bad);
+        let mut bad = valid.clone();
+        bad["projects"][0]["view"]
+            .as_object_mut()
+            .unwrap()
+            .remove("elevation_overlay");
+        cases.push(bad);
         for value in [
             json!(0),
             json!("invalid"),
@@ -731,7 +779,7 @@ mod tests {
         first.last_opened_unix_ms = 3;
         store.record(&first).unwrap();
         let migrated = serde_json::from_slice::<Value>(&fs::read(&store.path).unwrap()).unwrap();
-        assert_eq!(migrated["version"], json!(3));
+        assert_eq!(migrated["version"], json!(4));
         assert_eq!(store.load().unwrap()[0], first);
         let mut invalid = migrated;
         invalid["projects"][0]["view"]["mode"] = json!("Unknown");

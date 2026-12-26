@@ -11,6 +11,8 @@ pub struct RecentView {
     pub mode: crate::registry::Mode,
     pub workspace: String,
     pub architecture: Option<crate::architecture_view::Recall>,
+    /// None means the user has not chosen yet, including while history is loading.
+    pub elevation_overlay: Option<bool>,
 }
 impl Default for RecentView {
     fn default() -> Self {
@@ -18,6 +20,7 @@ impl Default for RecentView {
             mode: crate::registry::Mode::Parameters,
             workspace: "General".into(),
             architecture: None,
+            elevation_overlay: None,
         }
     }
 }
@@ -51,6 +54,8 @@ impl RecentProject {
     pub fn inherit_view(&mut self, previous: Option<&RecentView>) {
         if let Some(previous) = previous {
             if let Some(current) = &mut self.view {
+                current.elevation_overlay =
+                    current.elevation_overlay.or(previous.elevation_overlay);
                 if current.architecture.is_none() {
                     current.architecture = previous.architecture;
                 }
@@ -340,6 +345,7 @@ mod backpressure_tests {
                 mode: crate::registry::Mode::Model,
                 workspace: format!("Workspace {index}"),
                 architecture: (index == 50).then_some(saved_context),
+                elevation_overlay: (index == 51).then_some(false),
             });
             worker.record(entry.clone()).unwrap();
         }
@@ -356,6 +362,7 @@ mod backpressure_tests {
             std::thread::yield_now();
         }
         entry.view.as_mut().unwrap().architecture = Some(saved_context);
+        entry.view.as_mut().unwrap().elevation_overlay = Some(false);
         assert_eq!(last.lock().unwrap().as_ref(), Some(&entry));
         assert!(!worker.writing());
     }

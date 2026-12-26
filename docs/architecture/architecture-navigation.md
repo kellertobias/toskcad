@@ -45,9 +45,11 @@ the canonical document or Undo. Existing `Architecture` records restore the root
 An unknown Architecture child restores its parent without executing a command.
 CAD-246 adds a separate optional Architecture context to version 3 local recent
 metadata: `architecture` is null before that context is initialized, or holds
-`plan` (boolean) and `level` (UUID or null for World). The store reads version 1
-visits and version 2 mode/workspace records and writes version 3. Other workspace
-routes keep their existing meanings. See
+`plan` (boolean) and `level` (UUID or null for World). Version 4 also stores
+`elevation_overlay` for each recent project path. The default is visible until
+the user makes a choice in **Viewport settings**. The store reads versions 1–3
+with no previous choice. The setting stays on this computer and lasts while the
+project remains in the 20 most recent entries. See
 [view recall](../../crates/multicad-ui/src/application/welcome.rs) and the
 [recent-file store](../../crates/multicad-app/src/recent_projects.rs).
 

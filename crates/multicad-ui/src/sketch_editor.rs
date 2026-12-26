@@ -330,7 +330,7 @@ pub struct SketchEditor {
     grid: bool,
     envelopes: bool,
     guides: bool,
-    elevation_overlay: bool,
+    pub(crate) elevation_overlay: Option<bool>,
     spacing: f64,
     snap: bool,
     geometry_snap: bool,
@@ -476,7 +476,7 @@ impl Default for SketchEditor {
             grid: true,
             envelopes: true,
             guides: true,
-            elevation_overlay: true,
+            elevation_overlay: None,
             spacing: 10.,
             snap: true,
             geometry_snap: true,
@@ -6748,7 +6748,7 @@ impl SketchEditor {
             && !developed_view
             && self.architecture.enabled
             && !self.architecture.planar()
-            && self.elevation_overlay
+            && self.elevation_overlay.unwrap_or(true)
         {
             let levels = scene
                 .as_ref()
@@ -8659,7 +8659,13 @@ impl SketchEditor {
             ui.checkbox(&mut self.envelopes, text("Service envelopes"));
             ui.checkbox(&mut self.guides, text("Drawing guides"));
             if self.architecture.enabled {
-                ui.checkbox(&mut self.elevation_overlay, text("Elevation overlay"));
+                let mut visible = self.elevation_overlay.unwrap_or(true);
+                if ui
+                    .checkbox(&mut visible, text("Elevation overlay"))
+                    .changed()
+                {
+                    self.elevation_overlay = Some(visible);
+                }
             }
         });
     }

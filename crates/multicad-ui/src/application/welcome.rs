@@ -114,22 +114,30 @@ impl Application {
                 match result {
                     Ok(entries) => {
                         for (index, p) in self.projects.iter_mut().enumerate() {
-                            if p.view_restore_pending {
-                                p.view_restore_pending = false;
-                                if let Some(view) = entries
-                                    .iter()
-                                    .find(|e| Some(&e.path) == p.path.as_ref())
-                                    .and_then(|e| e.view.clone())
-                                {
-                                    p.view = view;
-                                    restore_active |= index == self.active;
-                                }
-                            } else if p.sketch.saved_architecture_view().is_none()
-                                && let Some(context) = entries
-                                    .iter()
-                                    .find(|e| Some(&e.path) == p.path.as_ref())
-                                    .and_then(|e| e.view.as_ref())
-                                    .and_then(|view| view.architecture)
+                            let pending = std::mem::take(&mut p.view_restore_pending);
+                            let Some(view) = entries
+                                .iter()
+                                .find(|e| Some(&e.path) == p.path.as_ref())
+                                .and_then(|e| e.view.as_ref())
+                            else {
+                                continue;
+                            };
+                            if pending {
+                                p.view = view.clone();
+                                restore_active |= index == self.active;
+                                continue;
+                            }
+                            // A workspace change can precede the initial history read.
+                            // Fill in untouched choices without undoing a newer click.
+                            if p.sketch.elevation_overlay.is_none()
+                                && view.elevation_overlay.is_some()
+                            {
+                                p.sketch.elevation_overlay = view.elevation_overlay;
+                                p.view.elevation_overlay = view.elevation_overlay;
+                                ctx.request_repaint();
+                            }
+                            if p.sketch.saved_architecture_view().is_none()
+                                && let Some(context) = view.architecture
                             {
                                 p.sketch.restore_architecture_view(context);
                                 p.view.architecture = Some(context);
@@ -158,6 +166,7 @@ impl Application {
     }
     pub(super) fn restore_current_view(&mut self) {
         let view = self.current().view.clone();
+        self.current_mut().sketch.elevation_overlay = view.elevation_overlay;
         if let Some(architecture) = view.architecture {
             self.current_mut()
                 .sketch
@@ -237,6 +246,7 @@ impl Application {
         let view = RecentView {
             mode,
             architecture: self.current().sketch.saved_architecture_view(),
+            elevation_overlay: self.current().sketch.elevation_overlay,
             workspace: workspace.into(),
         };
         if self.current().view == view && !self.current().view_needs_record {
@@ -793,6 +803,7 @@ mod tests {
         drain(&mut app);
         assert_eq!(app.mode, Mode::Model);
         assert_eq!(app.registry.workspace(app.mode).tabs[app.tab].title, "Wood");
+        app.current_mut().sketch.elevation_overlay = Some(false);
         app.mode = Mode::Drawings;
         app.tab = 0;
         app.remember_current_view();
@@ -800,12 +811,14 @@ mod tests {
             .unwrap();
         drain(&mut app);
         assert_eq!((app.mode, app.tab), (Mode::Parameters, 0));
+        assert_eq!(app.current().sketch.elevation_overlay, None);
         assert_eq!(
             app.registry.workspace(app.mode).tabs[app.tab].title,
             "General"
         );
         app.activate_project(0);
         assert_eq!(app.mode, Mode::Drawings);
+        assert_eq!(app.current().sketch.elevation_overlay, Some(false));
         for project in &app.projects {
             assert_eq!(project.session.document(), &source);
             assert_eq!(project.session.revision(), 0);
@@ -824,6 +837,7 @@ mod tests {
             .unwrap();
         drain(&mut reopened);
         assert_eq!(reopened.mode, Mode::Drawings);
+        assert_eq!(reopened.current().sketch.elevation_overlay, Some(false));
         assert_eq!(reopened.projects.len(), 1);
     }
     #[test]
@@ -954,6 +968,7 @@ mod tests {
                 mode: Mode::Model,
                 workspace: "Wood".into(),
                 architecture: Some(saved_context),
+                elevation_overlay: Some(false),
             }),
         }]));
         let (release, gate) = mpsc::channel();
@@ -990,6 +1005,7 @@ mod tests {
             app.current().sketch.saved_architecture_view(),
             Some(saved_context)
         );
+        assert_eq!(app.current().sketch.elevation_overlay, Some(false));
         assert_eq!(
             entries
                 .lock()

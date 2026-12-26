@@ -1325,10 +1325,17 @@ fn elevation_overlay_choice_survives_viewport_layout_changes() {
     assert!(wall_visible(&mut h));
     toggle(&mut h);
     assert!(!wall_visible(&mut h));
+    let mut reopened = architecture_with_test_story();
+    reopened.app.current_mut().view = h.app.current().view.clone();
+    reopened.app.restore_current_view();
+    assert!(!wall_visible(&mut reopened), "restoring a hidden overlay");
     choose_layout(&mut h, "Multi-view", 4);
     assert_multi_view_elevations(&mut h, false);
     toggle(&mut h);
     assert_multi_view_elevations(&mut h, true);
+    reopened.app.current_mut().view = h.app.current().view.clone();
+    reopened.app.restore_current_view();
+    assert!(wall_visible(&mut reopened), "restoring a visible overlay");
     choose_layout(&mut h, "Single view", 1);
     assert!(wall_visible(&mut h));
     assert_eq!(h.revision(), revision);

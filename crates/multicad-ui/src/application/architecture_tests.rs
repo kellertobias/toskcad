@@ -1229,7 +1229,7 @@ fn saved_architecture_views_restore_known_world_and_missing_levels_without_chang
     app.current_mut().view = RecentView {
         mode: Mode::Model,
         workspace: "Architecture".into(),
-        architecture: None,
+        ..Default::default()
     };
     app.restore_current_view();
     paint(&mut app, &context(1.), egui::vec2(1360., 860.), vec![]);
