@@ -199,11 +199,14 @@ impl Diagnostics {
 pub(crate) struct Collector {
     pub paths: Vec<Path>,
     pub layers: Vec<String>,
+    seen_layers: std::collections::BTreeSet<String>,
     segments: usize,
+    segment_limit: Option<usize>,
 }
 impl Collector {
     pub fn layer(&mut self, name: &str) {
-        if !self.layers.iter().any(|l| l == name) {
+        if !self.seen_layers.contains(name) {
+            self.seen_layers.insert(name.into());
             self.layers.push(name.into());
         }
     }
@@ -218,10 +221,9 @@ impl Collector {
         }
         self.layer(layer);
         self.segments += segments.len();
-        if self.segments > MAX_SEGMENTS {
-            return fail(format!(
-                "Artwork exceeds the {MAX_SEGMENTS}-curve parsing budget"
-            ));
+        let limit = self.segment_limit.unwrap_or(MAX_SEGMENTS);
+        if self.segments > limit {
+            return fail(format!("Artwork exceeds the {limit}-curve parsing budget"));
         }
         self.paths.push(Path {
             layer: layer.into(),

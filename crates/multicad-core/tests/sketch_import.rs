@@ -4,6 +4,7 @@ use multicad_core::{
     sketch::Datum,
     sketch_import::{
         self, Format, ImportOptions, SourceUnit, UnitChoice,
+        dxf::preview,
         geometry::{P, Segment},
         plan::plan,
     },
@@ -114,12 +115,154 @@ fn dxf_entities_bulges_ocs_units_and_unsupported_content_are_interpreted_explici
 }
 
 #[test]
+fn dxf_preview_expands_the_plate_block_and_preserves_layered_geometry_and_notes() {
+    let view = preview(DXF).unwrap();
+    assert!(!view.unitless);
+    assert_eq!(view.artwork.layers, ["CUT", "ENGRAVE", "MIRROR", "NOTES"]);
+    assert_eq!(view.labels[0].text, "PLATE");
+    assert_eq!(view.labels[0].layer, "NOTES");
+    pnear(view.labels[0].at, [0., -10.]);
+    let bolt = view.artwork.paths.last().unwrap();
+    assert_eq!(bolt.layer, "NOTES");
+    assert_eq!(
+        bolt.segments,
+        [Segment::Circle {
+            center: [5., 5.],
+            radius: 3.
+        }]
+    );
+    assert_eq!(view.artwork.unsupported.len(), 1);
+    assert_eq!(view.artwork.unsupported[0].kind, "dxf.paper_space");
+    let import = sketch_import::parse(Format::Dxf, DXF, UnitChoice::FromFile).unwrap();
+    assert_eq!(&view.artwork.paths[..import.paths.len()], import.paths);
+}
+
+#[test]
+fn dxf_preview_shows_all_drill_centres_in_the_exported_front_panel() {
+    let panel = preview(include_bytes!(
+        "../../../website/assets/front-panel-developed.dxf"
+    ))
+    .unwrap();
+    assert!(panel.artwork.unsupported.is_empty());
+    assert_eq!(panel.points.len(), 14);
+    assert!(panel.points.iter().all(|p| p.layer == "DRILL"));
+    assert_eq!(panel.labels.len(), 17);
+}
+
+#[test]
+fn dxf_preview_reads_toskcad_sheet_labels_and_filled_triangles_at_paper_scale() {
+    use multicad_core::{
+        document::EntityId,
+        drawings::{
+            dxf::render_dxf,
+            render::{Fill, Layer, PageRender, Text},
+        },
+    };
+    let page = PageRender {
+        images: vec![],
+        id: EntityId::new(),
+        number: "1".into(),
+        title: "Test sheet".into(),
+        size_mm: [297., 210.],
+        polylines: vec![],
+        arcs: vec![],
+        fills: vec![Fill {
+            color_rgb: None,
+            layer: Layer::Hatch,
+            points: vec![[20., 60.], [80., 60.], [80., 90.]],
+        }],
+        texts: vec![Text {
+            layer: Layer::Dimension,
+            at: [10., 20.],
+            height_mm: 3.,
+            angle_deg: 90.,
+            text: "Ø20 ±1°".into(),
+        }],
+        logos: vec![],
+    };
+    let dxf = render_dxf(&page, 0.1, 5);
+    let view = preview(dxf.as_bytes()).unwrap();
+    assert!(view.artwork.unsupported.is_empty());
+    assert!(view.artwork.paths.is_empty());
+    let label = &view.labels[0];
+    assert_eq!(label.layer, "DIMENSIONS");
+    assert_eq!(label.text, page.texts[0].text);
+    near(label.height, 3.);
+    near(label.angle, -FRAC_PI_2);
+    pnear(label.at, [10., 190.]);
+    pnear(label.align, [0., 0.]);
+    assert_eq!(view.fills[0].layer, "VIEW_HATCH");
+    assert_eq!(
+        view.fills[0].points,
+        [[20., 150.], [80., 150.], [80., 120.]]
+    );
+}
+
+#[test]
+fn dxf_preview_applies_nested_block_origins_rotation_and_scale_and_limits_recursion() {
+    let file = "0\nSECTION\n2\nBLOCKS\n\
+        0\nBLOCK\n2\nA\n10\n1\n20\n1\n\
+        0\nLINE\n10\n1\n20\n1\n11\n3\n21\n1\n0\nENDBLK\n\
+        0\nBLOCK\n2\nB\n10\n0\n20\n0\n\
+        0\nINSERT\n2\nA\n10\n4\n20\n5\n41\n2\n0\nENDBLK\n0\nENDSEC\n\
+        0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\nCUT\n2\nB\n10\n10\n20\n20\n50\n90\n0\nENDSEC\n0\nEOF\n";
+    let view = preview(file.as_bytes()).unwrap();
+    assert!(view.unitless);
+    assert_eq!(view.artwork.layers, ["CUT"]);
+    let line = &view.artwork.paths[0].segments[0];
+    pnear(line.start().unwrap(), [5., 24.]);
+    pnear(line.end().unwrap(), [5., 28.]);
+    let cycle = file.replace("INSERT\n2\nA", "INSERT\n2\nB");
+    assert!(
+        preview(cycle.as_bytes())
+            .unwrap_err()
+            .0
+            .contains("recursive")
+    );
+}
+
+#[test]
+fn dxf_preview_handles_unitless_annotations_and_rejects_bad_coordinates() {
+    let file = "0\nSECTION\n2\nENTITIES\n\
+        0\nMTEXT\n10\n11\n20\n12\n40\n2\n71\n3\n3\nRow\\P\n1\nTwo\n\
+        0\nSOLID\n10\n0\n20\n0\n11\n1\n21\n0\n12\n0\n22\n1\n13\n1\n23\n1\n\
+        0\nENDSEC\n0\nEOF\n";
+    let view = preview(file.as_bytes()).unwrap();
+    assert!(view.unitless);
+    assert_eq!(view.labels[0].text, "Row\nTwo");
+    pnear(view.labels[0].align, [1., 1.]);
+    assert_eq!(
+        view.fills[0].points,
+        [[0., 0.], [1., 0.], [1., 1.], [0., 1.]]
+    );
+    assert!(preview(file.replace("10\n11", "10\nNaN").as_bytes()).is_err());
+    assert!(preview(b"AutoCAD Binary DXF\r\n\x1a\0").is_err());
+    assert!(preview(b"0\nEOF\n").is_err());
+    assert!(preview(&vec![0; sketch_import::MAX_FILE_BYTES + 1]).is_err());
+}
+
+#[test]
+fn dxf_preview_accepts_dense_sheets_without_raising_the_sketch_import_budget() {
+    let lines = "0\nLINE\n10\n0\n20\n0\n11\n1\n21\n1\n".repeat(sketch_import::MAX_SEGMENTS + 1);
+    let file = format!(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n\
+         0\nSECTION\n2\nENTITIES\n{lines}0\nENDSEC\n0\nEOF\n"
+    );
+    let view = preview(file.as_bytes()).unwrap();
+    assert_eq!(view.artwork.paths.len(), sketch_import::MAX_SEGMENTS + 1);
+    let error =
+        sketch_import::parse(Format::Dxf, file.as_bytes(), UnitChoice::FromFile).unwrap_err();
+    assert!(error.0.contains("curve parsing budget"));
+}
+
+#[test]
 fn unitless_binary_and_malformed_dxf_fail_without_guessing() {
     let unitless = String::from_utf8_lossy(DXF)
         .replace("\r\n", "\n")
         .replace("$INSUNITS\n70\n4", "$INSUNITS\n70\n0");
     let e =
         sketch_import::parse(Format::Dxf, unitless.as_bytes(), UnitChoice::FromFile).unwrap_err();
+    assert!(preview(unitless.as_bytes()).unwrap().unitless);
     assert!(e.0.contains("choose source units"), "{e}");
     assert!(
         sketch_import::parse(

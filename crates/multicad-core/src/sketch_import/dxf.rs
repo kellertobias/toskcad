@@ -1,5 +1,5 @@
-//! ASCII DXF model-space reader. Only the ENTITIES section and `$INSUNITS`
-//! are interpreted; blocks, paper space and annotation content are reported.
+//! ASCII DXF model-space reader. The read-only viewer can expand planar
+//! blocks and display annotations without changing sketch import semantics.
 //! Entity semantics follow Autodesk's DXF reference: OCS entities with a
 //! negative Z extrusion are mirrored by the arbitrary-axis rule.
 use super::{
@@ -9,13 +9,24 @@ use super::{
 use multicad_precision::PortableMath as _;
 use std::f64::consts::TAU;
 
+mod display;
+use display::{Details, Frame};
+pub use display::{Fill, Label, Point, Preview};
+
 const MAX_PAIRS: usize = 8_000_000;
 
 type Pair<'a> = (i32, &'a str);
 
 struct Record<'a> {
     kind: &'a str,
-    codes: Vec<Pair<'a>>,
+    codes: &'a [Pair<'a>],
+}
+
+fn records<'a>(section: &'a [Pair<'a>]) -> impl Iterator<Item = Record<'a>> {
+    section.chunk_by(|_, next| next.0 != 0).filter_map(|chunk| {
+        let (&(code, kind), codes) = chunk.split_first()?;
+        (code == 0).then_some(Record { kind, codes })
+    })
 }
 impl<'a> Record<'a> {
     fn text(&self, code: i32) -> Option<&'a str> {
@@ -99,13 +110,30 @@ fn insunits(code: i64) -> Option<(f64, &'static str)> {
 }
 
 pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
+    Ok(read(bytes, Some(units))?.artwork)
+}
+
+/// Read model space for display only. Files with no recognized unit stay
+/// in drawing coordinates. Use `parse` with an explicit unit policy for sketches.
+pub fn preview(bytes: &[u8]) -> Result<Preview, ImportError> {
+    if bytes.len() > super::MAX_FILE_BYTES {
+        return fail(format!(
+            "DXF exceeds the {} MiB preview limit",
+            super::MAX_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    read(bytes, None)
+}
+
+fn read(bytes: &[u8], import: Option<UnitChoice>) -> Result<Preview, ImportError> {
     if bytes.starts_with(b"AutoCAD Binary DXF") {
         return fail("Binary DXF is not supported; save the drawing as ASCII DXF");
     }
     let text = String::from_utf8_lossy(bytes);
-    let pairs = pairs(&text)?;
+    let pairs = pairs(text.trim_start_matches('\u{feff}'))?;
     let mut declared = None;
     let mut entities: Vec<Record> = Vec::new();
+    let mut blocks = Vec::new();
     let mut i = 0;
     let mut saw_entities = false;
     while i < pairs.len() {
@@ -127,17 +155,9 @@ pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
                 }
                 Some("ENTITIES") => {
                     saw_entities = true;
-                    for pair in section {
-                        if pair.0 == 0 {
-                            entities.push(Record {
-                                kind: pair.1,
-                                codes: Vec::new(),
-                            });
-                        } else if let Some(last) = entities.last_mut() {
-                            last.codes.push(*pair);
-                        }
-                    }
+                    entities.extend(records(section));
                 }
+                Some("BLOCKS") if import.is_none() => blocks.extend(records(section)),
                 _ => {}
             }
             i = end + 1;
@@ -150,12 +170,14 @@ pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
     if !saw_entities {
         return fail("DXF has no ENTITIES section");
     }
-    let (millimeters, unit_note) = match units {
-        UnitChoice::Explicit(unit) => (
+    let unitless = import.is_none() && declared.and_then(insunits).is_none();
+    let (millimeters, unit_note) = match import {
+        None if unitless => (1., "No recognized DXF units. Showing drawing units.".into()),
+        Some(UnitChoice::Explicit(unit)) => (
             unit.millimeters(),
             format!("Drawing units explicitly interpreted as {}", unit.label()),
         ),
-        UnitChoice::FromFile => match declared {
+        Some(UnitChoice::FromFile) | None => match declared {
             Some(code) => match insunits(code) {
                 Some((mm, name)) => (mm, format!("$INSUNITS {code} declares {name}")),
                 None if code == 0 => {
@@ -170,9 +192,52 @@ pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
             None => return fail("DXF declares no $INSUNITS; choose source units explicitly"),
         },
     };
-    let mut out = Collector::default();
+    let mut out = Collector {
+        segment_limit: import.is_none().then_some(display::MAX_ITEMS),
+        ..Default::default()
+    };
     let mut diagnostics = Diagnostics::default();
     let mut notes = vec![unit_note];
+    let mut details = Details::new(&blocks);
+    let projected = decode(
+        &entities,
+        &mut out,
+        &mut diagnostics,
+        Frame {
+            transform: Affine::scale(millimeters, millimeters),
+            layer: "0",
+            depth: 0,
+        },
+        import.is_none().then_some(&mut details),
+    )?;
+    if projected > 0 {
+        notes.push(format!(
+            "{projected} entities had Z coordinates; they were projected onto the XY plane"
+        ));
+    }
+    Ok(Preview {
+        artwork: Artwork {
+            format: Format::Dxf,
+            paths: out.paths,
+            layers: out.layers,
+            unsupported: diagnostics.finish(),
+            notes,
+            millimeters_per_unit: millimeters,
+        },
+        labels: details.labels,
+        fills: details.fills,
+        points: details.points,
+        unitless,
+    })
+}
+
+fn decode(
+    entities: &[Record],
+    out: &mut Collector,
+    diagnostics: &mut Diagnostics,
+    frame: Frame,
+    mut display: Option<&mut Details>,
+) -> Result<usize, ImportError> {
     let mut projected = 0usize;
     let mut index = 0;
     while index < entities.len() {
@@ -189,8 +254,31 @@ pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
             diagnostics.add("dxf.invisible", "Invisible entities are not imported");
             continue;
         }
-        let layer = record.layer();
+        let layer = match record.layer() {
+            "0" => frame.layer,
+            name => name,
+        };
+        if let Some(details) = display.as_deref_mut() {
+            details.charge(layer.len() + 1)?;
+            match record.kind {
+                "INSERT" => {
+                    if let Some((children, nested)) =
+                        details.insert(record, frame, layer, diagnostics)?
+                    {
+                        projected += decode(children, out, diagnostics, nested, Some(details))?;
+                    }
+                    continue;
+                }
+                "SOLID" | "TRACE" | "TEXT" | "MTEXT" | "POINT" => {
+                    out.layer(layer);
+                    details.annotation(record, frame.transform, layer, diagnostics)?;
+                    continue;
+                }
+                _ => {}
+            }
+        }
         out.layer(layer);
+        let start = out.paths.len();
         match record.kind {
             "LINE" => {
                 let a = [record.required(10)?, record.required(20)?];
@@ -248,7 +336,7 @@ pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
                     continue;
                 };
                 let mut vertices: Vec<(P, f64)> = Vec::new();
-                for (code, value) in &record.codes {
+                for (code, value) in record.codes {
                     match code {
                         10 => vertices.push(([number(value, 10)?, 0.], 0.)),
                         20 => {
@@ -265,7 +353,7 @@ pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
                     }
                 }
                 let closed = record.int(70)? & 1 == 1;
-                emit_polyline(&mut out, &mut diagnostics, layer, &vertices, closed, up)?;
+                emit_polyline(out, diagnostics, layer, &vertices, closed, up)?;
             }
             "POLYLINE" => {
                 let flags = record.int(70)?;
@@ -305,14 +393,7 @@ pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
                     );
                     continue;
                 };
-                emit_polyline(
-                    &mut out,
-                    &mut diagnostics,
-                    layer,
-                    &vertices,
-                    flags & 1 == 1,
-                    up,
-                )?;
+                emit_polyline(out, diagnostics, layer, &vertices, flags & 1 == 1, up)?;
             }
             "SPLINE" => match spline(record)? {
                 Ok(segment) => {
@@ -370,34 +451,25 @@ pub fn parse(bytes: &[u8], units: UnitChoice) -> Result<Artwork, ImportError> {
                 "Block references (INSERT) are not exploded; explode them before export",
             ),
             "VERTEX" | "SEQEND" => {}
+            other if display.is_some() => diagnostics.add(
+                &format!("dxf.{}", other.to_ascii_lowercase()),
+                format!("{other} entities were skipped in the DXF preview"),
+            ),
             other => diagnostics.add(
                 &format!("dxf.{}", other.to_ascii_lowercase()),
                 format!("{other} entities are not sketch geometry"),
             ),
         }
+        for path in &mut out.paths[start..] {
+            for segment in &mut path.segments {
+                *segment = transform(segment, &frame.transform);
+                if display.is_some() && !segment.finite() {
+                    return fail("DXF geometry is outside the preview range");
+                }
+            }
+        }
     }
-    if projected > 0 {
-        notes.push(format!(
-            "{projected} entities had Z coordinates; they were projected onto the XY plane"
-        ));
-    }
-    let scale = Affine::scale(millimeters, millimeters);
-    let paths = out
-        .paths
-        .into_iter()
-        .map(|mut p| {
-            p.segments = p.segments.iter().map(|s| transform(s, &scale)).collect();
-            p
-        })
-        .collect();
-    Ok(Artwork {
-        format: Format::Dxf,
-        paths,
-        layers: out.layers,
-        unsupported: diagnostics.finish(),
-        notes,
-        millimeters_per_unit: millimeters,
-    })
+    Ok(projected)
 }
 
 fn line(a: P, b: P) -> Option<Segment> {
@@ -469,7 +541,7 @@ fn spline(record: &Record) -> Result<Result<Segment, Unsupported>, ImportError> 
     let mut knots = Vec::new();
     let mut weights = Vec::new();
     let mut fit = 0;
-    for (code, value) in &record.codes {
+    for (code, value) in record.codes {
         match code {
             10 => poles.push([number(value, 10)?, 0.]),
             20 => {
