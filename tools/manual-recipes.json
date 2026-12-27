@@ -11,7 +11,7 @@
   {"id":"recover-projects","mode":"Project","fixture":"drill-guide","steps":["click:File","press:Recover Projects…"],"expected":["Recover Projects…"]},
   {"id":"examples","mode":"Project","fixture":"drill-guide","steps":["click:File","press:Examples…"],"expected":["Examples…"]},
   {"id":"recovery-snapshot","mode":"Project","fixture":"drill-guide","steps":["click:File","press:Create recovery snapshot"],"expected":["Create recovery snapshot"]},
-  {"id":"open","mode":"Project","fixture":"drill-guide","steps":["click:File","press:Open project or DXF…"],"expected":["Open project or DXF…"]},
+  {"id":"open","mode":"Project","fixture":"drill-guide","steps":["click:File","press:Open Project…"],"expected":["Open Project…"]},
   {"id":"new","mode":"Project","fixture":"drill-guide","steps":["click:File","press:New Document"],"expected":["New Document"]},
   {"id":"new-window","mode":"Project","fixture":"drill-guide","steps":["click:File","press:New Window"],"expected":["New Window"]},
   {"id":"parameters","mode":"Project","fixture":"drill-guide","steps":["click:Parameters"],"expected":["guide_width","Search parameters…"]},
