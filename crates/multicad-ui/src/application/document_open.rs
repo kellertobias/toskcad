@@ -1,23 +1,19 @@
-//! Projects handed to the application from outside the window: a file path on
-//! the command line, or an operating-system "open document" request for an
-//! associated `.tcd` (or legacy `.multicad`) file. Requests use the ordinary
-//! open path, one at a time, so each opens in its own tab and never replaces
-//! or renames another document.
+//! Command-line, drop and OS open requests use the ordinary File → Open route.
+//! Native projects get tabs. DXFs are previewed one at a time.
 use super::*;
-use multicad_core::project_path::is_project_path;
+use multicad_core::project_path::{is_dxf_path, is_project_path};
 
 /// Bounded so a flood of external requests cannot grow without limit.
 const MAX_QUEUED: usize = 64;
 
 impl Application {
-    /// Queue native project files for opening. Non-project paths are refused
-    /// with a visible message instead of being read as projects.
+    /// Only read formats supported by File → Open.
     pub fn request_open_documents(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
         for path in paths {
-            if !is_project_path(&path) {
+            if !is_project_path(&path) && !is_dxf_path(&path) {
                 self.message = crate::localization::localized_format!(
-                    "{} is not a ToskCAD project (.tcd or legacy .multicad)",
-                    "{} ist kein ToskCAD-Projekt (.tcd oder älteres .multicad-Format)",
+                    "{} is not a ToskCAD project (.tcd or .multicad) or DXF drawing",
+                    "{} ist kein ToskCAD-Projekt (.tcd oder .multicad) und keine DXF-Zeichnung",
                     path.display()
                 );
                 self.message_error = true;
@@ -29,15 +25,31 @@ impl Application {
                 self.message_error = true;
                 break;
             }
-            if !self.document_opens.contains(&path) {
+            if !self.document_opens.contains(&path)
+                && !self
+                    .dxf_preview
+                    .as_ref()
+                    .is_some_and(|viewer| viewer.path == path)
+            {
                 self.document_opens.push_back(path);
             }
         }
     }
     /// Start the next queued open when no file operation is running.
-    pub(super) fn drive_document_opens(&mut self, _ctx: &egui::Context) -> bool {
+    pub(super) fn drive_document_opens(&mut self, ctx: &egui::Context) -> bool {
         #[cfg(all(target_os = "macos", not(test)))]
-        self.request_open_documents(crate::native_window::take_opened_documents(_ctx));
+        self.request_open_documents(crate::native_window::take_opened_documents(ctx));
+        ctx.input(|i| {
+            self.request_open_documents(
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .map(|file| file.path().to_path_buf()),
+            )
+        });
+        if self.dxf_preview.is_some() || self.close_confirm {
+            return false;
+        }
         if self.document_opens.is_empty() || self.file_busy() || self.file_action.is_some() {
             return !self.document_opens.is_empty();
         }

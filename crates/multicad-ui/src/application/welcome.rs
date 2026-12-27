@@ -393,7 +393,7 @@ impl Application {
                     });
                     ui.add_space(if compact { 12. } else { 20. });
                     ui.horizontal(|ui| {
-                        if ui.add_sized([156.,40.],egui::Button::new(crate::localization::text("Open project…"))).on_hover_text(crate::localization::text("Choose a .tcd project (or a legacy .multicad project) with the operating system file picker")).clicked(){command=Some(Command::Open);}
+                        if ui.add_sized([182.,40.],egui::Button::new(crate::localization::text("Open project or DXF…"))).on_hover_text(crate::localization::text("Open a .tcd or .multicad project, or preview a .dxf drawing")).clicked(){command=Some(Command::Open);}
                         if ui.add_sized([156.,40.],egui::Button::new(crate::localization::text("New project"))).on_hover_text(crate::localization::text("Create a new editable project")).clicked(){command=Some(Command::New);}
                         if ui.add_sized([156.,40.],egui::Button::new(crate::localization::text("Examples…"))).on_hover_text(crate::localization::text("Browse the bundled example projects; each opens as your own editable copy")).clicked(){command=Some(Command::Examples);}
                     });

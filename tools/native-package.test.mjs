@@ -198,6 +198,13 @@ test('native build entry loads without a pre-existing node_modules directory',()
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
 
+test('optional Windows registration offers DXF previews without claiming the extension',()=>{
+  const script=readFileSync(new URL('./register-tcd.ps1',import.meta.url),'utf8');
+  const dxfWrites=script.split(/\r?\n/).filter(line=>line.includes('SetValue(')&&line.includes('.dxf'));
+  assert.deepEqual(dxfWrites,[String.raw`[Microsoft.Win32.Registry]::SetValue("$classes\.dxf\OpenWithProgids", $viewer, '')`]);
+  assert(script.includes(String.raw`"$classes\$viewer\shell\open\command", '', ('"{0}" "%1"' -f $executable)`));
+});
+
 test('native development layout preserves executable, bundle identity and notices',()=>{
   const directory=mkdtempSync(join(tmpdir(),'multicad-layout-'));
   try{
@@ -217,8 +224,9 @@ test('native development layout preserves executable, bundle identity and notice
       const desktop=readFileSync(join(stage,'toskcad.desktop'),'utf8');
       assert.match(desktop,/^Icon=toskcad$/m);
       assert.match(desktop,/^Exec=toskcad %f$/m);
-      assert.match(desktop,/^MimeType=application\/x-toskcad-project;application\/x-multicad-project;$/m);
+      assert.match(desktop,/^MimeType=application\/x-toskcad-project;application\/x-multicad-project;image\/vnd\.dxf;$/m);
       const mime=readFileSync(join(stage,'share/mime/packages/toskcad.xml'),'utf8');
+      assert.doesNotMatch(mime,/dxf/i);
       assert.match(mime,/<icon name="application-x-toskcad-project"\/>\s*<glob pattern="\*\.tcd" case-sensitive="false"\/>/);
       assert.equal(mime.match(/<icon /g).length,1);
       assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png')),readFileSync(new URL('../assets/branding/app/ProjectIcon.png',import.meta.url)));
@@ -240,6 +248,7 @@ test('native development layout preserves executable, bundle identity and notice
     const readme=readFileSync(join(stage,'README.txt'),'utf8');
     assert.match(readme,/constrained sketches and initial native solid extrusion/);
     assert.match(readme,/Native \.tcd projects support save\/open/);
+    assert.match(readme,/DRAWING\.dxf to preview a drawing read-only/);
     assert.match(readme,/existing \.multicad projects still open and save in place/);
     assert.match(readme,/workflows remain under development/);
     assert.match(readme,/toskcad --mcp serves a local MCP client over stdin\/stdout; it opens no network port/);
@@ -288,13 +297,19 @@ test('macOS development bundle declares its principal class and seals every reso
     assert.equal(exported['de.tokenet.toskcad.project'].UTTypeDescription,'ToskCAD Project');
     assert.equal(exported['de.tokenet.toskcad.project'].UTTypeIconFile,'ProjectIcon.icns');
     assert.equal(exported['de.tokenet.multicad.project'].UTTypeIconFile,'AppIcon.icns');
-    for(const doc of info.CFBundleDocumentTypes){
+    for(const doc of info.CFBundleDocumentTypes.filter(doc=>doc.CFBundleTypeRole==='Editor')){
       assert.equal(doc.CFBundleTypeIconFile,exported[doc.LSItemContentTypes[0]].UTTypeIconFile);
     }
+    assert(!exported['com.autodesk.dxf']);
+    const [drawing]=info.UTImportedTypeDeclarations;
+    assert.equal(drawing.UTTypeIdentifier,'com.autodesk.dxf');
+    assert.deepEqual(drawing.UTTypeTagSpecification['public.filename-extension'],['dxf']);
+    assert.deepEqual(drawing.UTTypeTagSpecification['public.mime-type'],['image/vnd.dxf']);
+    assert.equal(info.CFBundleDocumentTypes.find(doc=>doc.CFBundleTypeRole==='Viewer').CFBundleTypeIconFile,undefined);
     assert.deepEqual(readFileSync(join(layout.resources,'ProjectIcon.icns')),readFileSync(new URL('../assets/branding/app/ProjectIcon.icns',import.meta.url)));
     for(const type of Object.values(exported))assert(type.UTTypeConformsTo.includes('public.data'));
     assert.deepEqual(info.CFBundleDocumentTypes.map(type=>[type.LSItemContentTypes,type.CFBundleTypeRole,type.LSHandlerRank]),
-      [[['de.tokenet.toskcad.project'],'Editor','Owner'],[['de.tokenet.multicad.project'],'Editor','Owner']]);
+      [[['de.tokenet.toskcad.project'],'Editor','Owner'],[['de.tokenet.multicad.project'],'Editor','Owner'],[['com.autodesk.dxf'],'Viewer','Alternate']]);
     execFileSync('plutil',['-lint',plist]);
     execFileSync('codesign',['--verify','--deep','--strict',bundle]);
     const signature=spawnSync('codesign',['--display','--verbose=2',bundle],{encoding:'utf8'});

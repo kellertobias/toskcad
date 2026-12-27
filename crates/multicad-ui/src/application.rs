@@ -19,6 +19,7 @@ mod curved_wall_tests;
 mod document_open;
 mod drawing_pdf;
 mod duplicate;
+mod dxf_preview;
 mod examples_gallery;
 mod export_folder;
 mod export_workspace;
@@ -293,6 +294,7 @@ pub struct Application {
     picker_started: bool,
     picker_generation: u64,
     document_opens: std::collections::VecDeque<PathBuf>,
+    dxf_preview: Option<dxf_preview::Viewer>,
     find_open: bool,
     find: String,
     find_index: usize,
@@ -386,6 +388,7 @@ impl Application {
             picker_started: false,
             picker_generation: 0,
             document_opens: Default::default(),
+            dxf_preview: None,
             find_open: false,
             find: String::new(),
             find_index: 0,
@@ -2649,7 +2652,7 @@ impl Application {
                     egui::Popup::menu(&file).show(|ui| {
                     let groups: &[&[(&str, Command)]] = &[
                         &[("New Document", Command::New), ("New Window", Command::NewWindow)],
-                        &[("Open Project…", Command::Open), ("Examples…", Command::Examples), ("Recover Projects…", Command::RecoverProjects)],
+                        &[("Open project or DXF…", Command::Open), ("Examples…", Command::Examples), ("Recover Projects…", Command::RecoverProjects)],
                         &[("Save Project", Command::Save), ("Save Project As…", Command::SaveAs), ("Close Project", Command::CloseProject)],
                         &[("Export viewport PNG…", Command::ExportViewportPng), ("Import…", Command::Import), ("Create recovery snapshot", Command::RecoverySnapshot)],
                     ];
@@ -4009,6 +4012,11 @@ impl Application {
         }
         self.drive_connection_hardware_reads();
         self.handle_close_request(&ctx);
+        // The preview owns input, including Escape and Cmd/Ctrl+W. Never route
+        // a preview gesture or save shortcut to the project underneath it.
+        if self.show_dxf_preview(ui) {
+            return;
+        }
         self.prepare_startup_update_frame(&ctx);
         let help_open = context_help::modal_open(&ctx);
         controls::block_modal_background(

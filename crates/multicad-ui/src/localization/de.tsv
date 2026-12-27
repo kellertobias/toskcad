@@ -175,6 +175,28 @@ All tags	Alle Schlagwörter
 All visible bodies	Alle sichtbaren Körper
 Allow exact geometry behind other visible faces. Explicit source inspection can display a retained source definition	Auch exakte Geometrie hinter sichtbaren Flächen zulassen. Bei der Quellprüfung kann eine erhaltene Quelldefinition angezeigt werden.
 Allow local MCP connections	Lokale MCP-Verbindungen zulassen
+Binary DXF is not supported; save the drawing as ASCII DXF	Bitte die Zeichnung im ASCII-DXF-Format speichern. Binäre DXF-Dateien werden nicht unterstützt.
+Close preview	Vorschau schließen
+Could not preview this DXF	Keine Vorschau für diese DXF-Datei möglich
+DXF has no ENTITIES section	Der Abschnitt ENTITIES fehlt in der DXF-Datei.
+DXF preview	DXF-Vorschau
+DXF preview exceeds the display point limit	Zu viele Punkte für die DXF-Vorschau
+DXF preview exceeds the text limit	Zu viel Text für die DXF-Vorschau
+DXF preview stopped	DXF-Vorschau abgebrochen
+Drag to pan · Scroll to zoom · Double-click to fit	Ziehen zum Verschieben · Scrollen zum Zoomen · Doppelklick zum Einpassen
+Fit drawing	Zeichnung einpassen
+Layers	Ebenen
+No recognized DXF units. Showing drawing units.	Keine DXF-Einheit erkannt. Maße in Zeichnungseinheiten.
+No visible geometry in this DXF	Keine sichtbare Geometrie in dieser DXF-Datei
+Open a .tcd or .multicad project, or preview a .dxf drawing	Ein .tcd- oder .multicad-Projekt öffnen oder eine .dxf-Zeichnung ansehen
+Open project or DXF	Projekt oder DXF öffnen
+Open project or DXF…	Projekt oder DXF öffnen…
+Partial preview	Unvollständige Vorschau
+Preview bounds	Abmessungen der Vorschau
+Read-only	Schreibgeschützt
+Reading DXF…	DXF-Datei wird gelesen…
+Show all	Alle anzeigen
+Show all layers	Alle Ebenen anzeigen
 Start MCP when ToskCAD opens	MCP beim Öffnen von ToskCAD starten
 Applies to future launches on this device. Use Allow local MCP connections for this session.	Gilt für künftige Starts auf diesem Gerät. Für diese Sitzung „Lokale MCP-Verbindungen zulassen“ verwenden.
 Open or create a project in ToskCAD, then retry this call.	Öffnen oder erstellen Sie ein Projekt in ToskCAD und versuchen Sie es erneut.
@@ -951,6 +973,7 @@ Plain washer	Unterlegscheibe
 Hex nut	Sechskantmutter
 Machine screw	Maschinenschraube
 The Model viewport changed during capture. Export it again.	Die Modellansicht hat sich während der Aufnahme geändert. Den Export erneut starten.
+ToskCAD projects and DXF drawings	ToskCAD-Projekte und DXF-Zeichnungen
 Wood screw envelope	Hüllkörper für Holzschraube
 Bearing mounting envelope	Einbauhülle für Lager
 Create level above	Geschoss darüber anlegen
@@ -4443,8 +4466,11 @@ Z lock (draw along the plane normal)	Z-Sperre (entlang der Ebenennormale zeichne
 ZA axial-straight worm / generated wheel · axial module 0.5–2 mm · NORMAL pressure 20° · one right-hand start · diameter quotient 10.	Axialgerade ZA-Schnecke / erzeugtes Schneckenrad · Axialmodul 0.5–2 mm · Normaleingriffswinkel 20° · ein rechtsgängiger Gewindegang · Durchmesserfaktor 10.
 Zero extrusion distance creates no solid; drag or type a nonzero signed distance	Eine Extrusionslänge von null erzeugt keinen Volumenkörper. Ziehen oder eine von null verschiedene Länge mit Vorzeichen eingeben.
 Zero revolution angle creates no solid; drag or type a nonzero signed angle	Ein Drehwinkel von null erzeugt keinen Volumenkörper. Ziehen oder einen von null verschiedenen Winkel mit Vorzeichen eingeben.
+Zoom in	Vergrößern
+Zoom out	Verkleinern
 at	Pos.
 choose a tool	Werkzeug auswählen
+drawing units	Zeichnungseinheiten
 from end	vom Ende
 from start	vom Anfang
 hole	Bohrung

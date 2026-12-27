@@ -175,6 +175,17 @@ impl Application {
         Ok(())
     }
     pub(super) fn load_path(&mut self, path: PathBuf) -> Result<(), String> {
+        if multicad_core::project_path::is_dxf_path(&path) {
+            if self.file_busy() || self.dxf_preview.is_some() {
+                return Err("A file operation is still running".into());
+            }
+            self.dxf_preview = Some(super::dxf_preview::Viewer::open(path)?);
+            self.file_action = None;
+            self.file_document = None;
+            self.message_error = false;
+            self.message.clear();
+            return Ok(());
+        }
         if let Some(result) = self.redirect_bundled_open(&path) {
             return result;
         }

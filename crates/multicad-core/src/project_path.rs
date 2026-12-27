@@ -21,6 +21,13 @@ pub fn is_project_path(path: &Path) -> bool {
     })
 }
 
+/// DXF is a read-only desktop preview, separate from native project I/O.
+pub fn is_dxf_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("dxf"))
+}
+
 /// True only for the current `.tcd` extension (any case).
 pub fn is_current_project_path(path: &Path) -> bool {
     path.extension()
@@ -83,6 +90,17 @@ mod tests {
         }
         assert!(is_current_project_path(Path::new("x.TCD")));
         assert!(!is_current_project_path(Path::new("x.multicad")));
+    }
+    #[test]
+    fn preview_files_are_never_native_projects() {
+        for name in ["part.dxf", "Folder/Plate.DXF", "drawing.v1.DxF"] {
+            let path = Path::new(name);
+            assert!(is_dxf_path(path));
+            assert!(!is_project_path(path));
+        }
+        for name in [".dxf", "part.dxf.tcd", "plate.multicad", "file.dwg"] {
+            assert!(!is_dxf_path(Path::new(name)));
+        }
     }
     #[test]
     fn new_copies_get_one_tcd_extension() {

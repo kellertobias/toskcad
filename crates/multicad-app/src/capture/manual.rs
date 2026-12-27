@@ -357,6 +357,14 @@ impl Driver {
                     }
                     self.command = Some(action);
                 }
+                "open-dxf" => {
+                    let file = match arg {
+                        "plate" => "crates/multicad-core/tests/fixtures/sketch_import/plate.dxf",
+                        "panel" => "website/assets/front-panel-developed.dxf",
+                        _ => return Err("Unknown DXF fixture".into()),
+                    };
+                    app.request_open_documents([PathBuf::from(file)]);
+                }
                 "import" => {
                     use multicad_ui::mechanical_import::{SourceKind, Target};
                     let p = app.current_mut();
@@ -646,6 +654,7 @@ impl Driver {
             matches!(
                 label.as_str(),
                 "Building the current schedule…"
+                    | "Reading DXF…"
                     | "Building native preview…"
                     | "Generating native preview…"
                     | "Generating drawing…"

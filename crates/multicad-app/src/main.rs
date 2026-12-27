@@ -36,7 +36,7 @@ use multicad_model::GeometryBackend;
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
 
 enum Action {
-    /// Launch the window, optionally opening one native project file.
+    /// Launch the window, optionally opening one project or DXF preview.
     Run(Option<PathBuf>),
     RunRustModel(Option<PathBuf>),
     Help,
@@ -51,6 +51,12 @@ enum Action {
     Command(command::Options),
     Drawing(drawing_cli::Options),
 }
+fn desktop_document(value: &str) -> bool {
+    use multicad_core::project_path::{is_dxf_path, is_project_path};
+    let path = std::path::Path::new(value);
+    !value.starts_with('-') && (is_project_path(path) || is_dxf_path(path))
+}
+
 fn parse_action(arguments: impl Iterator<Item = OsString>) -> Result<Action, String> {
     let arguments: Vec<_> = arguments.collect();
     if matches!(
@@ -74,12 +80,7 @@ fn parse_action(arguments: impl Iterator<Item = OsString>) -> Result<Action, Str
             Some("--notices") => Ok(Action::Notices),
             Some("--rust-model") => Ok(Action::RunRustModel(None)),
             // File associations on Windows and Linux pass the document path.
-            Some(path)
-                if !path.starts_with('-')
-                    && multicad_core::project_path::is_project_path(std::path::Path::new(path)) =>
-            {
-                Ok(Action::Run(Some(PathBuf::from(path))))
-            }
+            Some(path) if desktop_document(path) => Ok(Action::Run(Some(PathBuf::from(path)))),
             _ => Err(format!(
                 "unsupported argument {:?}; see --help",
                 option.to_string_lossy()
@@ -96,11 +97,7 @@ fn parse_action(arguments: impl Iterator<Item = OsString>) -> Result<Action, Str
             Ok(Action::FinishUpdate(PathBuf::from(path)))
         }
         [option, path]
-            if option == "--rust-model"
-                && path.to_str().is_some_and(|path| {
-                    !path.starts_with('-')
-                        && multicad_core::project_path::is_project_path(std::path::Path::new(path))
-                }) =>
+            if option == "--rust-model" && path.to_str().is_some_and(desktop_document) =>
         {
             Ok(Action::RunRustModel(Some(PathBuf::from(path))))
         }
@@ -165,7 +162,7 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
             .inspect_err(|error| record_startup_error(error)),
         Action::Help => {
             println!(
-                "{} {}\n\nUsage: toskcad [PROJECT.tcd | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       toskcad --record TRUSTED_TIMELINE.json NEW_OUTPUT_DIRECTORY\n       toskcad --capture TRUSTED_RECIPE.json NEW_OUTPUT_DIRECTORY\n       toskcad --rust-model [PROJECT.tcd]\n       toskcad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       toskcad --mcp --app [--socket PATH]\n       toskcad --list-drawings --project FILE.tcd\n       toskcad --export-drawing BOOK --project FILE.tcd [--page PAGE] --output FILE.pdf|FILE.dxf|FILE.svg\n       toskcad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\nDrawing commands read an existing project and print a JSON receipt. Select a book by ID or unique name and a page by ID, sheet number or unique title. PDF includes the whole book by default. DXF and SVG require one page. Select a new file in an existing folder.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
+                "{} {}\n\nUsage: toskcad [PROJECT.tcd | DRAWING.dxf | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       toskcad --record TRUSTED_TIMELINE.json NEW_OUTPUT_DIRECTORY\n       toskcad --capture TRUSTED_RECIPE.json NEW_OUTPUT_DIRECTORY\n       toskcad --rust-model [PROJECT.tcd | DRAWING.dxf]\n       toskcad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       toskcad --mcp --app [--socket PATH]\n       toskcad --list-drawings --project FILE.tcd\n       toskcad --export-drawing BOOK --project FILE.tcd [--page PAGE] --output FILE.pdf|FILE.dxf|FILE.svg\n       toskcad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host. Pass PROJECT.tcd to open a project or DRAWING.dxf to preview a drawing read-only.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\nDrawing commands read an existing project and print a JSON receipt. Select a book by ID or unique name and a page by ID, sheet number or unique title. PDF includes the whole book by default. DXF and SVG require one page. Select a new file in an existing folder.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
                 build.product, build.version
             );
             if portable_resources::embedded() {
@@ -398,6 +395,24 @@ mod tests {
             assert!(parse(&[rejected]).is_err(), "{rejected}");
         }
         assert!(parse(&["a.tcd", "b.tcd"]).is_err());
+    }
+
+    #[test]
+    fn desktop_launchers_accept_one_dxf_preview() {
+        for name in ["dimensions.dxf", "/p/PART.DXF", "Folder/My plate.DxF"] {
+            let action = parse(&[name]);
+            assert!(!needs_terminal(&action));
+            assert!(matches!(action, Ok(Action::Run(Some(path))) if path == Path::new(name)));
+            let action = parse(&["--rust-model", name]);
+            assert!(!needs_terminal(&action));
+            assert!(
+                matches!(action, Ok(Action::RunRustModel(Some(path))) if path == Path::new(name))
+            );
+        }
+        assert!(parse(&["-option.dxf"]).is_err());
+        assert!(parse(&["--rust-model", "-option.dxf"]).is_err());
+        assert!(parse(&["one.dxf", "two.dxf"]).is_err());
+        assert!(parse(&["--mcp", "--project", "drawing.dxf"]).is_err());
     }
 
     #[test]

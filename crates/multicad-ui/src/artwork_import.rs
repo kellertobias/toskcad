@@ -81,6 +81,23 @@ fn read_bounded(path: &Path) -> Result<Loaded, String> {
         .ok_or("The selected file has no readable name")?
         .to_string();
     let format = Format::from_file_name(&file_name).ok_or("Choose a .dxf or .svg file")?;
+    let bytes = read_artwork_bytes(path)?;
+    Ok(Loaded {
+        file_name,
+        format,
+        bytes,
+    })
+}
+
+pub(crate) fn read_artwork_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+    if !path
+        .metadata()
+        .map_err(|e| format!("Cannot open {file_name}: {e}"))?
+        .is_file()
+    {
+        return Err(format!("{file_name} is not a regular file"));
+    }
     let file = std::fs::File::open(path).map_err(|e| format!("Cannot open {file_name}: {e}"))?;
     let mut bytes = Vec::new();
     file.take(sketch_import::MAX_FILE_BYTES as u64 + 1)
@@ -92,11 +109,7 @@ fn read_bounded(path: &Path) -> Result<Loaded, String> {
             sketch_import::MAX_FILE_BYTES / (1024 * 1024)
         ));
     }
-    Ok(Loaded {
-        file_name,
-        format,
-        bytes,
-    })
+    Ok(bytes)
 }
 
 impl ImportController {

@@ -5,6 +5,25 @@ local DXF or SVG file into ordinary constrained-sketch curves. Imported lines,
 arcs, circles and B-splines get fresh entity IDs and are edited, constrained,
 extruded and cut like drawn geometry. Nothing is rasterized or tessellated.
 
+## Preview a DXF without importing
+
+Choose **Open project or DXF…** in the File menu or on the welcome screen.
+You can also drop a local DXF into the window or run `toskcad drawing.dxf`.
+The preview fits the drawing to the window. Drag to pan, scroll or pinch to
+zoom, double-click to fit, and use **Layers** to hide or restore individual
+layers. Escape or the close button returns to the previous project or welcome
+screen. The preview leaves the file, undo history and recent projects alone.
+
+The viewer reads ASCII DXF model space up to 16 MiB. It can show up to 250,000
+curves, plus simple text, planar block references and solid fills. It uses
+layer colors and a substitute font. View bounds use sampled spline curves and
+estimated text sizes. Unrecognized or missing units stay in drawing units.
+**Partial preview** lists skipped content such as paper space, hatch entities
+and block arrays. Save binary DXF as ASCII first.
+
+To edit curves, use **Import** and choose the sketch artwork importer. Its
+placement, units and sketch complexity limits still apply.
+
 ## Pipeline
 
 1. **Read.** The UI reads the chosen file on a worker and stops at 16 MiB plus

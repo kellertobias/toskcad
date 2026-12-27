@@ -54,8 +54,8 @@ impl Application {
                 FileAction::ScriptEditor => Kind::ScriptEditor,
                 FileAction::ImportPreferences => Kind::ImportPreferences,
                 FileAction::ExportPreferences => Kind::ExportPreferences,
-                FileAction::Open
-                | FileAction::SymbolOpen
+                FileAction::Open => Kind::OpenDocument,
+                FileAction::SymbolOpen
                 | FileAction::PlaceProject(_)
                 | FileAction::IncludeFile(_) => Kind::OpenProject,
                 FileAction::Save | FileAction::SymbolSave(_) => Kind::SaveProject,
@@ -183,6 +183,7 @@ impl Application {
     pub(super) fn native_picker_window(&mut self, ctx: &egui::Context) {
         while let Some(reply) = self.file_picker.as_mut().and_then(|picker| picker.poll()) {
             self.accept_picker_reply(reply);
+            ctx.request_repaint();
         }
         if self.file_action.is_none() {
             return;
