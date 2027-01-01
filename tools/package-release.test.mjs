@@ -7,6 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import { archiveName, sourceName, digest, targets, validateDescriptor, validateDiagnostics, verifyPackageSet, verifyPackage, zip } from './package-release.mjs';
 import {debianName,writeDebianPayload} from './debian-package.mjs';
+import {linuxDocumentIcons} from './native-package.mjs';
 import {portableName} from './windows-portable.mjs';
 import {windowsImageFixture} from './windows-image.fixture.mjs';
 
@@ -48,7 +49,7 @@ function fixture({omitPortableSource}={}){
           writeFileSync(join(stage,stem,'BUILD-IDENTITY.txt'),`ToskCAD ${version}\nTarget: ${os}/${{x64:'x86_64',arm64:'aarch64'}[arch]}\nSource commit: ${commit}\nCAD kernel: ToskCAD Rust\n`);
           if(windows)writeFileSync(join(stage,stem,'toskcad.exe'),bytes);
           if(target.startsWith('linux-')){
-            for(const input of ['toskcad','resources/LICENSE','toskcad.desktop','README.txt','share/icons/hicolor/512x512/apps/toskcad.png','share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png','share/mime/packages/toskcad.xml']){
+            for(const input of ['toskcad','resources/LICENSE','toskcad.desktop','README.txt','share/icons/hicolor/512x512/apps/toskcad.png',...linuxDocumentIcons,'share/mime/packages/toskcad.xml']){
               const file=join(stage,stem,input);
               mkdirSync(dirname(file),{recursive:true});writeFileSync(file,input);
             }

@@ -1,5 +1,6 @@
 // Developer-only conversion of the approved artwork; generated assets are committed.
 // Run on macOS: node tools/generate-app-icons.mjs [--project-only] (requires librsvg).
+// --project-only generates all document icons and leaves the application mark alone.
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
@@ -40,16 +41,20 @@ try{
     resize(512,join(output,'toskcad.png'));
   }
   const document=join(root,'assets/branding/tcd-document.svg');
-  function project(size,path){
-    const args=['--width',String(size),'--output',path];
-    if(size<=64){
+  // Color bands keep documents distinguishable even at small list sizes.
+  for(const [name,id,color] of [
+    ['ProjectIcon','tcd'],['DxfIcon','dxf','#00756f'],
+    ['StepIcon','step','#5141aa'],['ThreeMfIcon','three-mf','#b64b10'],
+  ]){
+    const style=color?`#tcd {display:none} #${id} {display:inline} #band {fill:${color};opacity:1}`:'';
+    const css=join(temporary,name+'.css');
+    function render(size,path){
       // Drop fine dimensions and strengthen the mark at list and toolbar sizes.
-      const css=join(temporary,'small.css');
-      writeFileSync(css,'#guides {display:none} #mark {stroke-width:'+(size<=32?9:5)+'} #tosk {stroke-width:'+(size<=32?4:3)+'}');
-      args.push('--stylesheet',css);
+      const small=size<=64?`#guides {display:none} #mark {stroke-width:${size<=32?9:5}} #tosk {stroke-width:${size<=32?4:3}}`:'';
+      writeFileSync(css,style+small);
+      execFileSync('rsvg-convert',['--width',String(size),'--output',path,'--stylesheet',css,document]);
     }
-    execFileSync('rsvg-convert',[...args,document]);
+    generate(name,render);
+    render(512,join(output,name+'.png'));
   }
-  generate('ProjectIcon',project);
-  project(512,join(output,'ProjectIcon.png'));
 }finally{rmSync(temporary,{recursive:true,force:true});}

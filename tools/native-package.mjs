@@ -10,21 +10,68 @@ const run=(command,args,options={})=>execFileSync(command,args,{cwd:root,encodin
 const escapeXML=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 export const rustBuildArgs=Object.freeze(['--workspace','--release','--locked']);
 
-// Native project files: .tcd for new projects; .multicad stays openable. Both
-// name the same container, so both document types open in ToskCAD as Editor.
+// Native projects belong to ToskCAD. Exchange files are alternate viewer
+// registrations. Also recognize slicer UTIs already in use on macOS.
 export const PROJECT_TYPES=[
-  {uti:'de.tokenet.toskcad.project',mime:'application/x-toskcad-project',extension:'tcd',icon:'ProjectIcon.icns',name:'ToskCAD Project'},
-  {uti:'de.tokenet.multicad.project',mime:'application/x-multicad-project',extension:'multicad',icon:'AppIcon.icns',name:'ToskCAD Project (legacy .multicad)'},
+  {uti:'de.tokenet.toskcad.project',mime:'application/x-toskcad-project',extensions:['tcd'],icon:'ProjectIcon',linuxIcon:'application-x-toskcad-project',name:'ToskCAD Project'},
+  {uti:'de.tokenet.multicad.project',mime:'application/x-multicad-project',extensions:['multicad'],icon:'AppIcon',name:'ToskCAD Project (legacy .multicad)'},
 ];
-// Advertise DXF as a viewer without taking over the format or its icon.
-const DXF={uti:'com.autodesk.dxf',mime:'image/vnd.dxf',extension:'dxf',name:'DXF Drawing'};
+const VIEWER_TYPES=[
+  {uti:'com.autodesk.dxf',mime:'image/vnd.dxf',extensions:['dxf'],icon:'DxfIcon',linuxIcon:'toskcad-dxf',name:'DXF Drawing'},
+  {uti:'org.iso.step',compatible:['com.bambulab.step'],mime:'model/step',extensions:['step','stp'],icon:'StepIcon',linuxIcon:'toskcad-step',name:'STEP Model'},
+  {uti:'org.3mfconsortium.3mf',compatible:['com.bambulab.3mf'],mime:'model/3mf',extensions:['3mf'],icon:'ThreeMfIcon',linuxIcon:'toskcad-3mf',name:'3MF Model'},
+];
+const documentTypes=[...PROJECT_TYPES,...VIEWER_TYPES];
+const fileIcons=documentTypes.filter(type=>type.linuxIcon);
+export const linuxDocumentIcons=fileIcons.map(type=>`share/icons/hicolor/512x512/mimetypes/${type.linuxIcon}.png`);
+
 function macOSDocumentTypes(){
   const strings=values=>`<array>${values.map(value=>`<string>${escapeXML(value)}</string>`).join('')}</array>`;
-  const documents=PROJECT_TYPES.map(type=>`<dict><key>CFBundleTypeName</key><string>${escapeXML(type.name)}</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string><key>CFBundleTypeIconFile</key><string>${type.icon}</string><key>LSItemContentTypes</key>${strings([type.uti])}</dict>`).join('');
-  const exported=PROJECT_TYPES.map(type=>`<dict><key>UTTypeIdentifier</key><string>${type.uti}</string><key>UTTypeDescription</key><string>${escapeXML(type.name)}</string><key>UTTypeConformsTo</key>${strings(['public.data','public.content'])}<key>UTTypeIconFile</key><string>${type.icon}</string><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key>${strings([type.extension])}<key>public.mime-type</key>${strings([type.mime])}</dict></dict>`).join('');
-  const viewer=`<dict><key>CFBundleTypeName</key><string>${DXF.name}</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key>${strings([DXF.uti])}</dict>`;
-  const imported=`<dict><key>UTTypeIdentifier</key><string>${DXF.uti}</string><key>UTTypeDescription</key><string>${DXF.name}</string><key>UTTypeConformsTo</key>${strings(['public.data','public.content'])}<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key>${strings([DXF.extension])}<key>public.mime-type</key>${strings([DXF.mime])}</dict></dict>`;
-  return `<key>CFBundleDocumentTypes</key><array>${documents}${viewer}</array><key>UTExportedTypeDeclarations</key><array>${exported}</array><key>UTImportedTypeDeclarations</key><array>${imported}</array>`;
+  const documents=documentTypes.map(type=>{
+    const editor=PROJECT_TYPES.includes(type);
+    return `<dict>
+      <key>CFBundleTypeName</key><string>${escapeXML(type.name)}</string>
+      <key>CFBundleTypeRole</key><string>${editor?'Editor':'Viewer'}</string>
+      <key>LSHandlerRank</key><string>${editor?'Owner':'Alternate'}</string>
+      <key>CFBundleTypeIconFile</key><string>${type.icon}.icns</string>
+      <key>LSItemContentTypes</key>${strings([type.uti,...type.compatible??[]])}
+    </dict>`;
+  }).join('');
+  const declarations=types=>types.map(type=>`<dict>
+    <key>UTTypeIdentifier</key><string>${type.uti}</string>
+    <key>UTTypeDescription</key><string>${escapeXML(type.name)}</string>
+    <key>UTTypeConformsTo</key>${strings(['public.data','public.content'])}
+    <key>UTTypeIconFile</key><string>${type.icon}.icns</string>
+    <key>UTTypeTagSpecification</key><dict>
+      <key>public.filename-extension</key>${strings(type.extensions)}
+      <key>public.mime-type</key>${strings([type.mime])}
+    </dict>
+  </dict>`).join('');
+  return `<key>CFBundleDocumentTypes</key><array>${documents}</array>
+    <key>UTExportedTypeDeclarations</key><array>${declarations(PROJECT_TYPES)}</array>
+    <key>UTImportedTypeDeclarations</key><array>${declarations(VIEWER_TYPES)}</array>`;
+}
+
+export function stageLinuxAssociations(stage){
+  writeFileSync(join(stage,'toskcad.desktop'),`[Desktop Entry]\nType=Application\nName=ToskCAD\nExec=toskcad %f\nIcon=toskcad\nTerminal=false\nCategories=Graphics;Engineering;\nMimeType=${documentTypes.map(type=>type.mime).join(';')};\n`);
+  const mime=join(stage,'share/mime/packages');
+  mkdirSync(mime,{recursive:true});
+  // Extend the standard exchange MIME types, leaving the user's default
+  // handlers untouched. Namespaced icons avoid collisions with icon themes.
+  const entries=documentTypes.map(type=>{
+    const icon=type.linuxIcon?`\n    <icon name="${type.linuxIcon}"/>`:'';
+    const globs=type.extensions.map(ext=>`    <glob pattern="*.${ext}" case-sensitive="false"/>`).join('\n');
+    return `  <mime-type type="${type.mime}">\n    <comment>${escapeXML(type.name)}</comment>${icon}\n${globs}\n  </mime-type>`;
+  });
+  writeFileSync(join(mime,'toskcad.xml'),`<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n${entries.join('\n')}\n</mime-info>\n`);
+  const icons=join(stage,'share/icons/hicolor/512x512/apps');
+  mkdirSync(icons,{recursive:true});
+  copyFileSync(join(root,'assets/branding/app/toskcad.png'),join(icons,'toskcad.png'));
+  for(const [index,type] of fileIcons.entries()){
+    const destination=join(stage,linuxDocumentIcons[index]);
+    mkdirSync(dirname(destination),{recursive:true});
+    copyFileSync(join(root,'assets/branding/app',type.icon+'.png'),destination);
+  }
 }
 // Bundled example projects (CAD-186): examples/examples.json lists every
 // top-level .tcd demo and the further files each requires. Packaging copies
@@ -230,28 +277,22 @@ export function stagePortableResources(source,metadata){
   collectNotices(resources,source,metadata);
   return resources;
 }
-const windowsRegistration='Optional: run .\\register-tcd.ps1 in PowerShell from the extracted folder to register the .tcd icon and Open command and add ToskCAD to Open With for .dxf files. Existing defaults are preserved.\n';
+const windowsRegistration='Optional: run .\\register-tcd.ps1 in PowerShell from the extracted folder to register the .tcd icon and Open command and add ToskCAD to Open With for .dxf, .step, .stp and .3mf files. Existing defaults are preserved.\n';
 export function assembleRuntime(stage,binary,version){
   mkdirSync(stage,{recursive:true});
   const executable=runtimeExecutable(stage);mkdirSync(dirname(executable),{recursive:true});copyFileSync(binary,executable);
   if(process.platform==='darwin'){
     const contents=join(stage,'ToskCAD.app/Contents');
     writeFileSync(join(contents,'Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>toskcad</string><key>CFBundleIdentifier</key><string>de.tokenet.toskcad</string><key>CFBundleName</key><string>ToskCAD</string><key>CFBundleDisplayName</key><string>ToskCAD</string><key>CFBundleDevelopmentRegion</key><string>en</string><key>CFBundleLocalizations</key><array><string>en</string><string>de</string></array><key>CFBundleIconFile</key><string>AppIcon.icns</string><key>CFBundlePackageType</key><string>APPL</string><key>NSPrincipalClass</key><string>NSApplication</string><key>CFBundleShortVersionString</key><string>${escapeXML(version.split('-')[0])}</string><key>CFBundleVersion</key><string>${escapeXML(version.split('-')[0])}</string><key>LSMinimumSystemVersion</key><string>13.0</string><key>NSHighResolutionCapable</key><true/>${macOSDocumentTypes()}</dict></plist>\n`);
-  }else if(process.platform==='linux'){
-    writeFileSync(join(stage,'toskcad.desktop'),`[Desktop Entry]\nType=Application\nName=ToskCAD\nExec=toskcad %f\nIcon=toskcad\nTerminal=false\nCategories=Graphics;Engineering;\nMimeType=${[...PROJECT_TYPES,DXF].map(type=>type.mime).join(';')};\n`);
-    const mime=join(stage,'share/mime/packages');mkdirSync(mime,{recursive:true});
-    writeFileSync(join(mime,'toskcad.xml'),`<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n${PROJECT_TYPES.map(type=>`  <mime-type type="${type.mime}">\n    <comment>${escapeXML(type.name)}</comment>${type.extension==='tcd'?'\n    <icon name="application-x-toskcad-project"/>':''}\n    <glob pattern="*.${type.extension}" case-sensitive="false"/>\n  </mime-type>\n`).join('')}</mime-info>\n`);
-    const icons=join(stage,'share/icons/hicolor/512x512/apps');mkdirSync(icons,{recursive:true});
-    copyFileSync(join(root,'assets/branding/app/toskcad.png'),join(icons,'toskcad.png'));
-    const mimeIcons=join(stage,'share/icons/hicolor/512x512/mimetypes');mkdirSync(mimeIcons,{recursive:true});
-    copyFileSync(join(root,'assets/branding/app/ProjectIcon.png'),join(mimeIcons,'application-x-toskcad-project.png'));
-  }
+  }else if(process.platform==='linux')stageLinuxAssociations(stage);
   const resources=process.platform==='darwin'?join(stage,'ToskCAD.app/Contents/Resources'):join(stage,'resources');
   const iconName=process.platform==='darwin'?'AppIcon.icns':process.platform==='win32'?'AppIcon.ico':'AppIcon.png';
   const examples=bundleResources(resources,iconName);
-  if(process.platform==='darwin')copyFileSync(join(root,'assets/branding/app/ProjectIcon.icns'),join(resources,'ProjectIcon.icns'));
+  if(process.platform==='darwin'){
+    for(const {icon} of fileIcons)copyFileSync(join(root,'assets/branding/app',icon+'.icns'),join(resources,icon+'.icns'));
+  }
   const build='native development build with the ToskCAD Rust kernel.';
-  writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window. Pass PROJECT.tcd to open a project or DRAWING.dxf to preview a drawing read-only. Use --diagnostics for headless checks.\ntoskcad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open ToskCAD.app. Windows: run toskcad.exe. Linux: run ./toskcad on an Ubuntu 24.04+ desktop with graphics drivers. On Raspberry Pi, use the Linux ARM64 archive and Raspberry Pi OS (64-bit) Desktop based on Debian Trixie.\n${process.platform==='win32'?windowsRegistration:''}No Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
+  writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window. Pass PROJECT.tcd to open a project or DRAWING.dxf to preview a drawing read-only. Pass PART.step, PART.stp or PART.3mf to inspect and measure a model. Use --diagnostics for headless checks.\ntoskcad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open ToskCAD.app. Windows: run toskcad.exe. Linux: run ./toskcad on an Ubuntu 24.04+ desktop with graphics drivers. On Raspberry Pi, use the Linux ARM64 archive and Raspberry Pi OS (64-bit) Desktop based on Debian Trixie.\n${process.platform==='win32'?windowsRegistration:''}No Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
   // Old MCP clients and scripts may use a fixed executable path. The POSIX
   // launcher replaces itself, preserving stdin/stdout and signal handling.
   if(process.platform==='win32'){

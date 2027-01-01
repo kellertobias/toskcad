@@ -72,11 +72,20 @@ fn check_staged_candidate(layout: Layout, brand: Brand) {
         "launcher",
     )
     .unwrap();
-    let icon = current
-        .root
-        .join("share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png");
-    fs::create_dir_all(icon.parent().unwrap()).unwrap();
-    fs::write(icon, b"project icon").unwrap();
+    let icons = current.root.join("share/icons/hicolor/512x512/mimetypes");
+    fs::create_dir_all(&icons).unwrap();
+    for icon in [
+        "application-x-toskcad-project.png",
+        "toskcad-dxf.png",
+        "toskcad-step.png",
+        "toskcad-3mf.png",
+    ] {
+        fs::write(icons.join(icon), b"document icon").unwrap();
+    }
+    let unrelated = icons.join("toskcad-extra.png");
+    fs::write(&unrelated, b"user file").unwrap();
+    assert!(archive::check_owned_tree(&current.root, layout, brand).is_err());
+    fs::remove_file(unrelated).unwrap();
     let build = BuildInfo {
         version: "1.0.0",
         target_os: "linux",

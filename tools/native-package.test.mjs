@@ -4,14 +4,26 @@ import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
-import {assembleRuntime,stageLegacyUpdate,auditRuntime,extractSourceCommit,bundledExamplePath,checkProjectContainer,collectNotices,isNoticeFile,mcpSmoke,MCP_SMOKE_EXAMPLE,peImports,runtimeExecutable,rustBuildArgs,stagePortableResources,stageSourceSupport,validateExamples,validateBundledLibrary,verifyWindowsIcon} from './native-package.mjs';
+import {assembleRuntime,stageLinuxAssociations,stageLegacyUpdate,auditRuntime,extractSourceCommit,bundledExamplePath,checkProjectContainer,collectNotices,isNoticeFile,mcpSmoke,MCP_SMOKE_EXAMPLE,peImports,runtimeExecutable,rustBuildArgs,stagePortableResources,stageSourceSupport,validateExamples,validateBundledLibrary,verifyWindowsIcon} from './native-package.mjs';
 import {windowsImageFixture} from './windows-image.fixture.mjs';
 import {readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 
-test('project icons have distinct artwork and native file manager sizes',()=>{
-  const asset=name=>readFileSync(new URL('../assets/branding/app/'+name,import.meta.url));
-  const icns=asset('ProjectIcon.icns');
+const asset=name=>readFileSync(new URL('../assets/branding/app/'+name,import.meta.url));
+const formats=[
+  {name:'Dxf',uti:'com.autodesk.dxf',mime:'image/vnd.dxf',extensions:['dxf'],id:3},
+  {name:'Step',uti:'org.iso.step',compatible:'com.bambulab.step',mime:'model/step',extensions:['step','stp'],id:4},
+  {name:'ThreeMf',uti:'org.3mfconsortium.3mf',compatible:'com.bambulab.3mf',mime:'model/3mf',extensions:['3mf'],id:5},
+];
+const icons=['Project',...formats.map(format=>format.name)];
+test('each document format has distinct artwork',()=>{
+  for(const ext of ['png','icns','ico']){
+    const hashes=icons.map(name=>createHash('sha256').update(asset(`${name}Icon.${ext}`)).digest('hex'));
+    assert.equal(new Set(hashes).size,icons.length);
+  }
+});
+for(const name of icons)test(`${name} icons have native file manager sizes`,()=>{
+  const icns=asset(name+'Icon.icns');
   assert.equal(icns.toString('ascii',0,4),'icns');
   assert.equal(icns.readUInt32BE(4),icns.length);
   assert(!icns.equals(asset('AppIcon.icns')));
@@ -20,9 +32,9 @@ test('project icons have distinct artwork and native file manager sizes',()=>{
     assert.equal(bytes.readUInt32BE(16),size);
     assert.equal(bytes.readUInt32BE(20),size);
   }
-  checkPng(asset('ProjectIcon.png'),512);
-  assert(!asset('ProjectIcon.png').equals(asset('toskcad.png')));
-  const ico=asset('ProjectIcon.ico');
+  checkPng(asset(name+'Icon.png'),512);
+  assert(!asset(name+'Icon.png').equals(asset('toskcad.png')));
+  const ico=asset(name+'Icon.ico');
   assert(!ico.equals(asset('AppIcon.ico')));
   assert.equal(ico.readUInt16LE(0),0);
   assert.equal(ico.readUInt16LE(2),1);
@@ -198,11 +210,39 @@ test('native build entry loads without a pre-existing node_modules directory',()
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
 
-test('optional Windows registration offers DXF previews without claiming the extension',()=>{
+test('Windows viewer registrations use embedded icons and leave existing defaults alone',()=>{
   const script=readFileSync(new URL('./register-tcd.ps1',import.meta.url),'utf8');
-  const dxfWrites=script.split(/\r?\n/).filter(line=>line.includes('SetValue(')&&line.includes('.dxf'));
-  assert.deepEqual(dxfWrites,[String.raw`[Microsoft.Win32.Registry]::SetValue("$classes\.dxf\OpenWithProgids", $viewer, '')`]);
+  const build=readFileSync(new URL('../crates/multicad-app/build.rs',import.meta.url),'utf8');
+  for(const {name,extensions,id} of formats){
+    const row=script.split(/\r?\n/).find(line=>line.includes(`Id = 'ToskCAD.${name}Preview'`));
+    assert(row.includes(`Icon = ${id}; Extensions = @(${extensions.map(ext=>`'.${ext}'`).join(', ')})`));
+    assert(build.includes(`.set_icon_with_id("../../assets/branding/app/${name}Icon.ico", "${id}")`));
+  }
+  const writes=script.split(/\r?\n/).filter(line=>line.includes('SetValue(')&&line.includes('$extension'));
+  assert.deepEqual(writes.map(line=>line.trim()),[String.raw`[Microsoft.Win32.Registry]::SetValue("$classes\$extension\OpenWithProgids", $viewer, '')`]);
+  assert(script.includes(String.raw`"$classes\$viewer\DefaultIcon", '', ('"{0}",-{1}' -f $executable, $format.Icon)`));
   assert(script.includes(String.raw`"$classes\$viewer\shell\open\command", '', ('"{0}" "%1"' -f $executable)`));
+});
+
+test('Linux registers all exchange extensions with their own MIME icons',t=>{
+  const stage=mkdtempSync(join(tmpdir(),'toskcad-associations-'));
+  t.after(()=>rmSync(stage,{recursive:true,force:true}));
+  stageLinuxAssociations(stage);
+  const desktop=readFileSync(join(stage,'toskcad.desktop'),'utf8');
+  assert.match(desktop,/^Icon=toskcad$/m);
+  assert.match(desktop,/^Exec=toskcad %f$/m);
+  assert.match(desktop,/^MimeType=application\/x-toskcad-project;application\/x-multicad-project;image\/vnd\.dxf;model\/step;model\/3mf;$/m);
+  const mime=readFileSync(join(stage,'share/mime/packages/toskcad.xml'),'utf8');
+  assert.match(mime,/<glob pattern="\*\.multicad" case-sensitive="false"\/>/);
+  assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/apps/toskcad.png')),asset('toskcad.png'));
+  const project={name:'Project',mime:'application/x-toskcad-project',extensions:['tcd']};
+  for(const type of [project,...formats]){
+    const icon=type===project?'application-x-toskcad-project':'toskcad-'+type.extensions[0];
+    const record=mime.split(`<mime-type type="${type.mime}">`)[1].split('</mime-type>')[0];
+    assert(record.includes(`<icon name="${icon}"/>`));
+    for(const extension of type.extensions)assert(record.includes(`<glob pattern="*.${extension}" case-sensitive="false"/>`));
+    assert.deepEqual(readFileSync(join(stage,`share/icons/hicolor/512x512/mimetypes/${icon}.png`)),asset(type.name+'Icon.png'));
+  }
 });
 
 test('native development layout preserves executable, bundle identity and notices',()=>{
@@ -220,19 +260,7 @@ test('native development layout preserves executable, bundle identity and notice
     }
     const iconName=process.platform==='darwin'?'AppIcon.icns':process.platform==='win32'?'AppIcon.ico':'AppIcon.png';
     assert.deepEqual(readFileSync(join(layout.resources,iconName)),readFileSync(new URL(`../assets/branding/app/${iconName}`,import.meta.url)));
-    if(process.platform==='linux'){
-      const desktop=readFileSync(join(stage,'toskcad.desktop'),'utf8');
-      assert.match(desktop,/^Icon=toskcad$/m);
-      assert.match(desktop,/^Exec=toskcad %f$/m);
-      assert.match(desktop,/^MimeType=application\/x-toskcad-project;application\/x-multicad-project;image\/vnd\.dxf;$/m);
-      const mime=readFileSync(join(stage,'share/mime/packages/toskcad.xml'),'utf8');
-      assert.doesNotMatch(mime,/dxf/i);
-      assert.match(mime,/<icon name="application-x-toskcad-project"\/>\s*<glob pattern="\*\.tcd" case-sensitive="false"\/>/);
-      assert.equal(mime.match(/<icon /g).length,1);
-      assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png')),readFileSync(new URL('../assets/branding/app/ProjectIcon.png',import.meta.url)));
-      assert.match(mime,/<glob pattern="\*\.multicad" case-sensitive="false"\/>/);
-      assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/apps/toskcad.png')),readFileSync(new URL('../assets/branding/app/toskcad.png',import.meta.url)));
-    }
+    if(process.platform==='linux')assert(existsSync(join(stage,'toskcad.desktop')));
     if(process.platform==='win32'){
       assert.deepEqual(readFileSync(join(stage,'register-tcd.ps1')),readFileSync(new URL('./register-tcd.ps1',import.meta.url)));
       assert.match(readFileSync(join(stage,'README.txt'),'utf8'),/register-tcd\.ps1/);
@@ -300,16 +328,23 @@ test('macOS development bundle declares its principal class and seals every reso
     for(const doc of info.CFBundleDocumentTypes.filter(doc=>doc.CFBundleTypeRole==='Editor')){
       assert.equal(doc.CFBundleTypeIconFile,exported[doc.LSItemContentTypes[0]].UTTypeIconFile);
     }
-    assert(!exported['com.autodesk.dxf']);
-    const [drawing]=info.UTImportedTypeDeclarations;
-    assert.equal(drawing.UTTypeIdentifier,'com.autodesk.dxf');
-    assert.deepEqual(drawing.UTTypeTagSpecification['public.filename-extension'],['dxf']);
-    assert.deepEqual(drawing.UTTypeTagSpecification['public.mime-type'],['image/vnd.dxf']);
-    assert.equal(info.CFBundleDocumentTypes.find(doc=>doc.CFBundleTypeRole==='Viewer').CFBundleTypeIconFile,undefined);
-    assert.deepEqual(readFileSync(join(layout.resources,'ProjectIcon.icns')),readFileSync(new URL('../assets/branding/app/ProjectIcon.icns',import.meta.url)));
+    assert.deepEqual(readFileSync(join(layout.resources,'ProjectIcon.icns')),asset('ProjectIcon.icns'));
     for(const type of Object.values(exported))assert(type.UTTypeConformsTo.includes('public.data'));
-    assert.deepEqual(info.CFBundleDocumentTypes.map(type=>[type.LSItemContentTypes,type.CFBundleTypeRole,type.LSHandlerRank]),
-      [[['de.tokenet.toskcad.project'],'Editor','Owner'],[['de.tokenet.multicad.project'],'Editor','Owner'],[['com.autodesk.dxf'],'Viewer','Alternate']]);
+    const imported=info.UTImportedTypeDeclarations;
+    assert.equal(imported.length,formats.length);
+    for(const {name,uti,mime,extensions,compatible} of formats){
+      assert(!exported[uti]);
+      const type=imported.find(t=>t.UTTypeIdentifier===uti);
+      assert.deepEqual(type.UTTypeTagSpecification['public.filename-extension'],extensions);
+      assert.deepEqual(type.UTTypeTagSpecification['public.mime-type'],[mime]);
+      assert.equal(type.UTTypeIconFile,name+'Icon.icns');
+      const doc=info.CFBundleDocumentTypes.find(d=>d.LSItemContentTypes.includes(uti));
+      assert.equal(doc.CFBundleTypeIconFile,type.UTTypeIconFile);
+      if(compatible)assert(doc.LSItemContentTypes.includes(compatible));
+      assert.deepEqual(readFileSync(join(layout.resources,type.UTTypeIconFile)),asset(type.UTTypeIconFile));
+    }
+    assert.deepEqual(info.CFBundleDocumentTypes.map(type=>[type.LSItemContentTypes[0],type.CFBundleTypeRole,type.LSHandlerRank]),
+      [['de.tokenet.toskcad.project','Editor','Owner'],['de.tokenet.multicad.project','Editor','Owner'],...formats.map(type=>[type.uti,'Viewer','Alternate'])]);
     execFileSync('plutil',['-lint',plist]);
     execFileSync('codesign',['--verify','--deep','--strict',bundle]);
     const signature=spawnSync('codesign',['--display','--verbose=2',bundle],{encoding:'utf8'});

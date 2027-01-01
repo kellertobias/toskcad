@@ -20,7 +20,7 @@
     <path d="M170 48L225 103V57Z" fill="#004e9d" opacity=".24"/>
     <path d="M169 7V45Q169 64 188 64H225V7Z" fill="#004c91" opacity=".36"/>
     <path d="M169 7V43Q169 61 187 61H225V7Z" fill="url(#fold)"/>
-    <path fill="#044d9e" opacity=".52" d="M31 184H225V248H31Z"/>
+    <path id="band" fill="#044d9e" opacity=".52" d="M31 184H225V248H31Z"/>
     <path d="M31 184H225" stroke="#bceaff" opacity=".65"/>
   </g>
   <!-- Isometric C and the vertical TOSK inscription from the application mark. -->
@@ -42,10 +42,30 @@
     </g>
   </g>
   <!-- Outlined lowercase extension so all hosts render the same lettering. -->
-  <g fill="white" transform="translate(74 194)">
+  <g id="tcd" fill="white" transform="translate(74 194)">
     <circle cx="6" cy="36" r="5.6"/>
     <path d="M20 3H30V12H38V20H30V30Q30 35 38 33V41Q20 45 20 31V20H15V12H20Z"/>
     <path d="M72 21L63 23Q62 19 58 19Q52 19 52 27Q52 35 58 35Q62 35 63 30L72 32Q70 43 58 43Q42 43 42 27Q42 11 58 11Q70 11 72 21Z"/>
     <path fill-rule="evenodd" d="M98 0H108V42H98V38Q95 43 89 43Q76 43 76 27Q76 11 89 11Q95 11 98 16ZM92 19Q86 19 86 27Q86 35 92 35Q98 35 98 27Q98 19 92 19Z"/>
+  </g>
+  <!-- The icon generator activates one extension at a time. -->
+  <g id="dxf" display="none" fill="white" transform="translate(75 194)">
+    <circle cx="6" cy="36" r="5.6"/>
+    <path fill-rule="evenodd" d="M40 0H50V42H40V38Q37 43 31 43Q18 43 18 27Q18 11 31 11Q37 11 40 16ZM34 19Q28 19 28 27Q28 35 34 35Q40 35 40 27Q40 19 34 19Z"/>
+    <path d="M53 12H65L70 20L75 12H86L76 26L87 42H75L69 33L64 42H52L63 27Z"/>
+    <path d="M91 42V20H86V12H91Q91 -2 109 0V8Q101 7 101 12H109V20H101V42Z"/>
+  </g>
+  <g id="step" display="none" fill="white" transform="translate(57 189)">
+    <circle cx="6" cy="36" r="5.6"/>
+    <path d="M45 15L41 21Q37 18 31 18Q27 18 27 20Q27 22 35 23Q46 25 46 33Q46 43 31 43Q21 43 15 38L20 32Q26 36 32 36Q36 36 36 34Q36 32 28 31Q17 29 17 21Q17 11 31 11Q39 11 45 15Z"/>
+    <path d="M52 3H62V12H70V20H62V30Q62 35 70 33V41Q52 45 52 31V20H47V12H52Z"/>
+    <path fill-rule="evenodd" d="M105 30H83Q84 36 90 36Q95 36 97 33L104 37Q100 43 90 43Q73 43 73 27Q73 11 89 11Q105 11 105 27ZM83 24H95Q95 18 89 18Q84 18 83 24Z"/>
+    <path fill-rule="evenodd" d="M109 12H119V16Q122 11 128 11Q141 11 141 27Q141 43 128 43Q122 43 119 38V53H109ZM125 19Q119 19 119 27Q119 35 125 35Q131 35 131 27Q131 19 125 19Z"/>
+  </g>
+  <g id="three-mf" display="none" fill="white" transform="translate(62 194)">
+    <circle cx="6" cy="36" r="5.6"/>
+    <path d="M17 7Q23 0 34 0Q50 0 50 12Q50 19 43 21Q51 23 51 31Q51 43 34 43Q22 43 16 35L23 29Q27 34 34 34Q40 34 40 30Q40 25 33 25H27V17H33Q39 17 39 13Q39 9 33 9Q27 9 24 13Z"/>
+    <path d="M56 12H66V16Q69 11 76 11Q83 11 85 17Q89 11 96 11Q106 11 106 23V42H96V25Q96 19 91 19Q86 19 86 26V42H76V25Q76 19 71 19Q66 19 66 26V42H56Z"/>
+    <path d="M114 42V20H109V12H114Q114 -2 132 0V8Q124 7 124 12H132V20H124V42Z"/>
   </g>
 </svg>

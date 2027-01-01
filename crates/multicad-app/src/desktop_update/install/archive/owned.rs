@@ -34,9 +34,16 @@ pub(in super::super) fn check_owned_tree(
         owned.insert(PathBuf::from(format!(
             "share/icons/hicolor/512x512/apps/{stem}.png"
         )));
-        owned.insert(PathBuf::from(
-            "share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png",
-        ));
+        for icon in [
+            "application-x-toskcad-project",
+            "toskcad-dxf",
+            "toskcad-step",
+            "toskcad-3mf",
+        ] {
+            owned.insert(PathBuf::from(format!(
+                "share/icons/hicolor/512x512/mimetypes/{icon}.png"
+            )));
+        }
         owned.insert(PathBuf::from("resources/AppIcon.png"));
         owned.insert(PathBuf::from("share/mime/packages/toskcad.xml"));
         owned.insert(PathBuf::from(stem));
