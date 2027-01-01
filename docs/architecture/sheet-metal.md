@@ -44,6 +44,31 @@ For assembly fit or installed hardware, JLC requires a combined model.
 Provide matching engineering drawings for tolerances, threads, rivets and
 weld paths. Marking artwork has its own drawing requirements.
 
+### Configure and run the export through MCP
+
+1. Call `sheet_metal` with `{}`. Copy the current `revision` and the
+   `part` IDs of the sheets you want. Use the part ID even for a bent sheet.
+2. Call `set_sheet_step_export` with values like these, substituting your
+   revision and IDs.
+
+   ```json
+   {"expected_revision":4,"name":"Enclosure","parts":["<lid-part-id>","<base-part-id>"],"filename_template":"shop-{part}"}
+   ```
+
+   Use one part ID for a single design. The result gives the set ID and
+   revision. If the desktop queues the change for review, wait for approval.
+   Call `sheet_step_exports` to see the saved selections and current revision.
+   To revise a set, pass its `set` ID and the full new `parts` list.
+   Omitting the name or template keeps its previous value.
+3. Call `export_sheet_step` with
+   `{"expected_revision":5,"set":"<set-id>","preview_only":true}`.
+   Check `can_run`, recipe findings and each file's `sheet_step.warnings`.
+   Preview requires no output directory.
+4. Repeat with `"preview_only":false` to write the files. Each run creates
+   a new folder under the desktop's **MCP Exports** or the headless server's
+   `--export-dir`. Use the returned `files[].path` for each upload. Save the
+   project to keep the configuration.
+
 ## Sheet stock
 
 Sheet parts use stock library entries with a sheet specification. The

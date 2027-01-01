@@ -616,6 +616,27 @@ fn mesh_output(
     ))
 }
 impl Exporter {
+    /// Evaluate a saved set once on an immutable snapshot. A caller requesting
+    /// files supplies a private staging directory and owns final publication.
+    pub fn evaluate_set(
+        &self,
+        source: (&Document, u64),
+        set: EntityId,
+        backend: GeometryBackend,
+        staging: Option<&Path>,
+        actor: &Actor,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<(ExportPreview, Option<RunReceipt>), ExportError> {
+        let built = self
+            .with_backend(backend, None)
+            .build(source.0, source.1, set, actor, interrupt)?;
+        let receipt = staging
+            .filter(|_| built.preview.can_run())
+            .map(|root| publish::run(self, &built, root, actor, interrupt))
+            .transpose()?;
+        Ok((built.preview, receipt))
+    }
+
     /// Build and read back a GLB snapshot without inserting a persistent export
     /// set, changing document history or flattening repeated occurrences.
     pub fn submodel_glb(

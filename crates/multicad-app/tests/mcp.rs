@@ -1530,6 +1530,61 @@ fn nested_submodels_and_independent_native_inclusion() {
 }
 
 #[test]
+fn stdio_reopens_and_exports_a_saved_sheet_step_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("panel.tcd");
+    std::fs::write(
+        &project,
+        include_bytes!("../../../examples/front-panel.tcd"),
+    )
+    .unwrap();
+    let args = [
+        "--project",
+        project.to_str().unwrap(),
+        "--export-dir",
+        dir.path().to_str().unwrap(),
+    ];
+    let mut client = Client::start(&args);
+    let sheets = client.ok("sheet_metal", json!({}));
+    let part = &sheets["sheet_parts"][0]["part"];
+    let set = client.ok(
+        "set_sheet_step_export",
+        json!({
+            "expected_revision":sheets["revision"],"name":"Panel quote","parts":[part]
+        }),
+    );
+    client.ok("save_project", json!({"expected_revision":set["revision"]}));
+    drop(client);
+
+    let mut reopened = Client::start(&args);
+    let saved = reopened.ok("sheet_step_exports", json!({}));
+    assert!(
+        saved["sets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["set"] == set["set"] && entry["parts"] == json!([part]))
+    );
+    let request = json!({"set":set["set"],"expected_revision":saved["revision"]});
+    let export = reopened.ok("export_sheet_step", request.clone());
+    let file = &export["files"][0];
+    assert_eq!(file["part"], *part);
+    assert_eq!(file["sheet_step"]["bends"], 2);
+    assert!(
+        !file["sheet_step"]["warnings"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let read = |file: &Value| std::fs::read_to_string(file["path"].as_str().unwrap()).unwrap();
+    let text = read(file);
+    assert_eq!(text.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+    let repeated = reopened.ok("export_sheet_step", request);
+    assert_ne!(export["directory"], repeated["directory"]);
+    assert_eq!(read(file), text);
+}
+
+#[test]
 fn tool_discovery_is_complete_and_schemas_are_objects() {
     let mut client = Client::start(&[]);
     let tools = client.request("tools/list", json!({}));
@@ -1567,6 +1622,9 @@ fn tool_discovery_is_complete_and_schemas_are_objects() {
         "history",
         "save_project",
         "export_step",
+        "sheet_step_exports",
+        "set_sheet_step_export",
+        "export_sheet_step",
         "import_sketch_artwork",
         "set_fence_type",
         "inspect_fence_type",
@@ -1607,6 +1665,7 @@ fn tool_discovery_is_complete_and_schemas_are_objects() {
             tool["name"].as_str(),
             Some(
                 "inspect_part_pair"
+                    | "export_sheet_step"
                     | "preview_fence"
                     | "preview_compound_cutout"
                     | "preview_wood_box"

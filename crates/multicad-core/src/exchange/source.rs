@@ -283,6 +283,21 @@ impl Default for SetDefinition {
     }
 }
 impl SetDefinition {
+    pub fn sheet_step(entities: Vec<EntityId>) -> Self {
+        Self {
+            scope: Scope {
+                root: ScopeRoot::Explicit { entities },
+                tags: None,
+            },
+            recipes: vec![Recipe {
+                id: EntityId::new(),
+                name: RecipeOutput::SheetStep.format_label().into(),
+                output: RecipeOutput::SheetStep,
+            }],
+            ..Self::default()
+        }
+    }
+
     pub fn is_sheet_step(&self) -> bool {
         matches!(
             self.recipes.as_slice(),

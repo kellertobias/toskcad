@@ -1,7 +1,23 @@
 //! Output-only paths. In window mode this must never expose an input folder.
 use super::{Host, Request, ToolError, revision_guard, with};
 use multicad_core::document::Document;
-use std::{io::Write, path::PathBuf};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+pub(super) fn destination(host: &dyn Host) -> Result<PathBuf, ToolError> {
+    host.drawing_render_directory().ok_or_else(|| {
+        ToolError::new(
+            "out_of_scope",
+            "No output folder in scope. Use --export-dir in headless mode.",
+        )
+    })
+}
+
+pub(super) fn io_error(e: std::io::Error) -> ToolError {
+    ToolError::new("export_failed", e.to_string())
+}
 
 pub(super) fn source(
     host: &dyn Host,
@@ -9,12 +25,7 @@ pub(super) fn source(
     extensions: &[&str],
     expected: Option<u64>,
 ) -> Result<(Document, u64, PathBuf), ToolError> {
-    let directory = host.drawing_render_directory().ok_or_else(|| {
-        ToolError::new(
-            "out_of_scope",
-            "No drawing or render folder in scope. Use --export-dir in headless mode.",
-        )
-    })?;
+    let directory = destination(host)?;
     if name.len() > 200
         || name.starts_with('.')
         || name.trim() != name
@@ -59,16 +70,7 @@ pub(super) fn publish(
     let directory = path
         .parent()
         .ok_or_else(|| ToolError::invalid("Missing export folder"))?;
-    let io_error = |e: std::io::Error| ToolError::new("export_failed", e.to_string());
-    if host.scope().mode == "application" {
-        std::fs::create_dir_all(directory).map_err(io_error)?;
-    }
-    if !directory.symlink_metadata().map_err(io_error)?.is_dir() {
-        return Err(ToolError::new(
-            "out_of_scope",
-            "The export folder must be a directory",
-        ));
-    }
+    ensure_directory(host, directory)?;
     let mut staged = tempfile::NamedTempFile::new_in(directory).map_err(io_error)?;
     staged.write_all(bytes).map_err(io_error)?;
     let call = call.call.clone();
@@ -87,4 +89,17 @@ pub(super) fn publish(
         })?;
         Ok(path)
     })?
+}
+
+pub(super) fn ensure_directory(host: &dyn Host, directory: &Path) -> Result<(), ToolError> {
+    if host.scope().mode == "application" {
+        std::fs::create_dir_all(directory).map_err(io_error)?;
+    }
+    if !directory.symlink_metadata().map_err(io_error)?.is_dir() {
+        return Err(ToolError::new(
+            "out_of_scope",
+            "The export folder must be a directory",
+        ));
+    }
+    Ok(())
 }

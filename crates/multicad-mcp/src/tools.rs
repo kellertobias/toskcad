@@ -105,6 +105,7 @@ pub use submodel_export::SubmodelExportArgs;
 use submodel_export::export_submodel_glb;
 mod schedules;
 mod sheet_metal;
+mod sheet_step;
 mod surface_placement;
 use surface_placement::{MoveSurfaceArgs, move_surface};
 mod surface_split;
@@ -829,6 +830,15 @@ tools! {
     "export_sheet_dxf" => SheetDxfArgs, "Export developed sheet DXF", true,
         "Unfold one sheet Part from a fresh evaluation and write its developed blank as a 1:1 DXF in the export folder: CUT and CUT_INNER closed contours (reliefs and openings included), BEND_UP and BEND_DOWN center lines, DRILL points for circular cutouts and LABEL texts naming each bend and cutout id. Failed unfolding or a source that changed during the export writes nothing.",
         export_sheet_dxf;
+    "set_sheet_step_export" => sheet_step::SetSheetStep, "Configure sheet metal STEP export", false,
+        "Save a new JLCPCB sheet metal STEP export set or replace its selection by set ID. Pass explicit part IDs from sheet_metal. Each design gets its own folded STEP. Review with export_sheet_step and preview_only=true.",
+        sheet_step::configure;
+    "sheet_step_exports" => NoArgs, "List sheet metal STEP export sets", true,
+        "List saved sheet metal STEP sets, selected part IDs, filename templates and current document revision.",
+        sheet_step::list;
+    "export_sheet_step" => sheet_step::ExportSheetStep, "Export folded sheet metal STEP files", true,
+        "Preview or write a saved sheet metal STEP set. Reports stock, thickness, bends and JLCPCB warnings per part. Writes verified files in a new folder under document_info.scope.drawing_render_directory. No upload.",
+        sheet_step::export;
     "set_sheet_fasteners" => SheetFastenersArgs, "Set sheet mounting hardware", false,
         "Replace a sheet part's mounting patterns: ISO 4762 screws (optional ISO 7089 washers and ISO 4032 nut, ISO 273 clearance holes), user-sized hex standoffs, or catalogue inserts with their designation, source, dimensions and sheet thickness range, on the base or a flange leg at points. Each pattern cuts receiving holes in the sheet; each purchased item is its own hardware Part. Evaluated natively before commit.",
         set_sheet_fasteners;

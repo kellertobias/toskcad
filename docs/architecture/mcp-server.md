@@ -87,13 +87,16 @@ share one revision sequence and history.
 - **Exports.** `export_step` writes only into `--export-dir`, using a bare
   `.step` or `.stp` file name. It writes to a hidden partial file, reads the file
   back, then renames it. It fails without an export folder.
-- **Drawings and PNGs.** `export_drawing` and `export_render` write new files
+- **Drawings, PNGs and sheet metal STEP.** `export_drawing`, `export_render`
+  and `export_sheet_step` write new files
   inside `document_info.scope.drawing_render_directory`. Headless sessions
   use `--export-dir`. Desktop sessions use the **MCP Exports** folder shown
   in MCP History. On macOS this is
   `~/Library/Application Support/ToskCAD/MCP Exports`. This folder permits
-  only drawing and PNG output. It does not enable imports or project saves.
-  Each result gives the path, byte count and document revision. An existing
+  only these outputs. It does not enable imports or project saves.
+  Sheet metal exports use a new subfolder per run and report each part's path
+  and manufacturing checks. Drawing and PNG results give the path, byte
+  count and document revision. An existing
   name returns `file_exists`. If the project changes before publication, the
   tool returns `stale_revision` and discards its temporary file.
 - **Read-only.** `--read-only` refuses every mutating tool.
@@ -303,6 +306,9 @@ schema is generated from the Rust argument types with schemars and returned by
 | `set_sheet_fasteners` | yes | Replace a sheet part's mounting patterns (screws, standoffs, catalogue inserts); holes are cut and hardware Parts kept in step |
 | `sheet_hardware` | no | Attached hardware Parts with designation, source, measured quantity and compatibility findings |
 | `export_sheet_dxf` | no | Developed blank of one sheet Part as a 1:1 DXF in the export folder, with CUT, CUT_INNER, BEND_UP, BEND_DOWN, DRILL and LABEL layers |
+| `set_sheet_step_export` | yes | Create or edit a [sheet metal STEP set](sheet-metal.md#configure-and-run-the-export-through-mcp) with explicit part IDs, name and filename template |
+| `sheet_step_exports` | no | List saved sheet metal STEP configurations and the document revision |
+| `export_sheet_step` | no | Preview JLCPCB checks or write a verified folded STEP per design in a new output folder |
 | `reference_candidates` | no | Current exact faces, edges and vertices of a source feature, with element keys and analytic geometry |
 | `preview_reference_repairs` | no | Stage several reference repair rows on the current source and report rows, blockers and `can_apply` (see [reference repair sets](reference-repair-sets.md)) |
 | `apply_reference_repairs` | yes | The same rows, committed as one transaction only when the complete candidate passes |

@@ -341,12 +341,12 @@ impl Application {
             ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         if status.enabled {
-            ui.small(crate::localization::text("Changes wait for review unless the client is trusted. Save projects in the window. Drawing and PNG exports always create new files."));
+            ui.small(crate::localization::text("Changes wait for review unless the client is trusted. Save projects in the window. Drawing, PNG and sheet metal STEP exports always create new files."));
             if let Some(directory) = &status.drawing_render_directory {
                 let folder = directory.display();
                 ui.small(crate::localization::localized_format!(
-                    "Drawings and PNGs: {folder}",
-                    "Zeichnungen und PNGs: {folder}"
+                    "Drawings, PNGs and sheet metal STEP: {folder}",
+                    "Zeichnungen, PNGs und Blech-STEP: {folder}"
                 ));
             }
             if status.clients.is_empty() {

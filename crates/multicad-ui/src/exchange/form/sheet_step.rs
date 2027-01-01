@@ -74,12 +74,7 @@ impl Draft {
             entities.retain(|id| selected.contains(id));
         }
         let mut draft = Self::named(s, text("Sheet metal STEP"));
-        draft.source.scope.root = ScopeRoot::Explicit { entities };
-        draft.source.recipes = vec![Recipe {
-            id: EntityId::new(),
-            name: RecipeOutput::SheetStep.format_label().into(),
-            output: RecipeOutput::SheetStep,
-        }];
+        draft.source = SetDefinition::sheet_step(entities);
         Ok(draft)
     }
 
