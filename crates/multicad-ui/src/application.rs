@@ -2377,6 +2377,7 @@ impl Application {
                     || matches!(
                         tool,
                         crate::exchange::ExportTool::NewSet
+                            | crate::exchange::ExportTool::SheetStep
                             | crate::exchange::ExportTool::ScheduleCsv
                     ))
                     && self.export_controls_clear()

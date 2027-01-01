@@ -1080,6 +1080,7 @@ impl Default for Registry {
                         "Common",
                         &[
                             "export-set",
+                            "export-sheet-step",
                             "print-plate",
                             "export-run",
                             "export-cancel",

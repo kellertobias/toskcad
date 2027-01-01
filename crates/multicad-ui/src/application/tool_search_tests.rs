@@ -236,6 +236,9 @@ fn every_named_format_routes_to_an_implemented_export_workflow_with_context() {
             results.iter().any(|tool| tool.id == "export-set"),
             "{format} reaches export sets"
         );
+        if matches!(format, "STEP" | "stp") {
+            assert!(results.iter().any(|tool| tool.id == "export-sheet-step"));
+        }
         if matches!(format, "STL" | "3MF") {
             assert!(
                 results

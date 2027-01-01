@@ -22,6 +22,7 @@ const MAX_EDGE_SEGMENTS: usize = 1_000_000;
 #[derive(Clone)]
 struct CachedProjection {
     key: PreviewKey,
+    index: usize,
     stamp: SceneStamp,
     scene: Option<Arc<Scene>>,
 }
@@ -45,18 +46,40 @@ pub(super) fn show(ui: &mut egui::Ui, scene: &Scene, preview: &ExportPreview) ->
     if width < 32. || !is_current(scene, preview) {
         return false;
     }
+    // Independent sheet definitions can occupy the same local origin.
+    // Inspect the chosen file on its own, without an assembly transform.
+    let mut index = 0;
+    if preview.artifacts.len() > 1 && preview.artifacts[0].sheet_step.is_some() {
+        let selection = ui.make_persistent_id(("sheet-file", preview.key.set));
+        index = ui
+            .data(|data| data.get_temp::<usize>(selection))
+            .unwrap_or_default()
+            .min(preview.artifacts.len() - 1);
+        egui::ComboBox::from_id_salt("sheet-step-file")
+            .width(width)
+            .selected_text(&preview.artifacts[index].output.filename)
+            .show_ui(ui, |ui| {
+                for (i, file) in preview.artifacts.iter().enumerate() {
+                    ui.selectable_value(&mut index, i, &file.output.filename);
+                }
+            });
+        ui.data_mut(|data| data.insert_temp(selection, index));
+    }
     let id = egui::Id::new("native-export-projection");
     let cached = ui
         .data(|data| data.get_temp::<CachedProjection>(id))
-        .filter(|entry| entry.key == preview.key && entry.stamp == scene.stamp());
+        .filter(|entry| {
+            entry.key == preview.key && entry.index == index && entry.stamp == scene.stamp()
+        });
     let projected = cached.map_or_else(
         || {
-            let projection = build(scene, preview);
+            let projection = build(scene, preview, index);
             ui.data_mut(|data| {
                 data.insert_temp(
                     id,
                     CachedProjection {
                         key: preview.key.clone(),
+                        index,
                         stamp: scene.stamp(),
                         scene: projection.clone(),
                     },
@@ -94,11 +117,17 @@ pub(super) fn show(ui: &mut egui::Ui, scene: &Scene, preview: &ExportPreview) ->
     true
 }
 
-fn build(scene: &Scene, preview: &ExportPreview) -> Option<Arc<Scene>> {
+fn build(scene: &Scene, preview: &ExportPreview, index: usize) -> Option<Arc<Scene>> {
+    let sheet = preview
+        .artifacts
+        .get(index)
+        .filter(|a| a.sheet_step.is_some());
     let exported: BTreeSet<_> = preview
         .artifacts
         .iter()
-        .filter(|artifact| artifact.planar.is_none())
+        .filter(|artifact| {
+            artifact.planar.is_none() && sheet.is_none_or(|file| file.output == artifact.output)
+        })
         .flat_map(|artifact| match &artifact.output.subject {
             OutputSubject::Part(part) => std::slice::from_ref(part),
             OutputSubject::Parts(parts) => parts.as_slice(),
@@ -131,7 +160,19 @@ fn build(scene: &Scene, preview: &ExportPreview) -> Option<Arc<Scene>> {
     let (mut triangles, mut segments) = (0usize, 0usize);
     for reference in parts {
         let producer = scene.source_producer(reference.part)?;
-        let instance = if let Some((&root, members)) = reference.occurrence_path.split_first() {
+        let instance = if let Some(file) = sheet {
+            if producer != file.producer {
+                return None;
+            }
+            Instance {
+                id: reference.part,
+                geometry: producer,
+                transform: Transform::default(),
+                color: roots
+                    .get(&reference.part)
+                    .map_or([164, 182, 199, 255], |i| i.color),
+            }
+        } else if let Some((&root, members)) = reference.occurrence_path.split_first() {
             let leaf = leaves.get(&OccurrencePath {
                 root,
                 members: members.to_vec(),
@@ -310,6 +351,7 @@ mod tests {
                 bounds_mm: [[17., 31., 0.], [18., 32., 0.]],
                 volume_mm3: 1.,
                 solid_count: 1,
+                sheet_step: None,
                 planar: None,
                 mesh: None,
                 drawing: None,
@@ -319,7 +361,7 @@ mod tests {
             excluded_surfaces: vec![],
         };
         assert!(is_current(&source, &preview));
-        let projected = build(&source, &preview).unwrap();
+        let projected = build(&source, &preview, 0).unwrap();
         assert_eq!(projected.instances().len(), 1);
         let instance = &projected.instances()[0];
         assert_eq!(instance.geometry, producer);
@@ -333,6 +375,18 @@ mod tests {
             &source.geometries()[&producer],
         ));
 
+        let mut definition = preview.selection.parts[0].clone();
+        definition.reference.occurrence_path.clear();
+        preview.artifacts[0].output.subject = OutputSubject::Part(definition.reference.clone());
+        preview.selection.parts = vec![definition];
+        preview.artifacts[0].sheet_step = Some(multicad_core::exchange::SheetStepEvidence {
+            thickness_mm: 1.5,
+            bends: 2,
+            stock: "Sheet".into(),
+            warnings: vec![],
+        });
+        let local = build(&source, &preview, 0).unwrap();
+        assert_eq!(local.instances()[0].transform.point([0.; 3]), [0.; 3]);
         let wrong_hash = ContentHash::of(b"foreign geometry");
         preview.key.source.source_hash = wrong_hash;
         preview.selection.stamp.source_hash = wrong_hash;

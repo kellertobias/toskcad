@@ -1,14 +1,20 @@
 use multicad_core::{
     commands::{Actor, Channel, Session},
     document::{Document, EntityId},
-    exchange::LengthUnit,
+    exchange::{
+        self, LengthUnit, OutputSubject, Recipe, RecipeOutput, RecipeStatus, Scope, ScopeRoot,
+        SetDefinition,
+    },
     model::{self, Cutout, CutoutFace, CutoutShape, length},
     project_file,
 };
 use multicad_kernel::{GeometryPolicy, Solid};
 use multicad_model::{
     Compiler, GeometryBackend,
-    export::sheet_dxf::{SheetDxfLayers, encode_developed},
+    export::{
+        Exporter,
+        sheet_dxf::{SheetDxfLayers, encode_developed},
+    },
 };
 use std::{
     f64::consts::{FRAC_PI_2, PI},
@@ -42,6 +48,165 @@ fn compiler() -> Compiler {
 
 fn near(a: f64, b: f64) {
     assert!((a - b).abs() <= 1e-7 * b.abs().max(1.), "{a} != {b}");
+}
+
+fn sheet_export(session: &mut Session, parts: Vec<EntityId>) -> EntityId {
+    let definition = SetDefinition {
+        scope: Scope {
+            root: ScopeRoot::Explicit { entities: parts },
+            tags: None,
+        },
+        recipes: vec![Recipe {
+            output: RecipeOutput::SheetStep,
+            ..Recipe::step("Folded sheet")
+        }],
+        ..Default::default()
+    };
+    let set = EntityId::new();
+    let prepared = exchange::prepare_set(
+        session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        set,
+        "Individual folded parts",
+        &definition,
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    set
+}
+
+#[test]
+fn individual_sheet_steps_preserve_folds_and_piercings_without_hardware() {
+    let (document, panel, feature) = front_panel();
+    let mut sheet = model::read_sheet(&document, feature).unwrap();
+    sheet.flanges.truncate(1);
+    // The JLCPCB table lists a 2.75 mm outside radius for this 1.5 mm stock.
+    // Keep the original panel's different radius and mounting holes intact.
+    sheet.flanges[0].inside_radius = Some(length(1.25));
+    sheet.fasteners.clear();
+    sheet.cutouts = vec![Cutout {
+        face: CutoutFace::Base,
+        shape: CutoutShape::Circle {
+            center: [length(20.), length(20.)],
+            diameter: length(8.),
+        },
+    }];
+    let bracket = model::SheetRequest::new("One-bend bracket", sheet);
+    let actor = Actor::local(Channel::Ui);
+    let mut session = Session::new(document).unwrap();
+    let prepared = model::prepare_sheet(&session, 0, actor.clone(), &bracket).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let parts = [panel, bracket.body];
+    let set = sheet_export(&mut session, parts.to_vec());
+    let single = sheet_export(&mut session, vec![bracket.body]);
+    let document = session.document();
+    let revision = session.revision();
+    let source = compiler()
+        .compile_sources_with_backend(document, revision, &parts, GeometryBackend::Rust, None)
+        .unwrap();
+    let exporter = Exporter::default();
+    let temporary = tempfile::tempdir().unwrap();
+    let export = |id| {
+        let preview = exporter
+            .preview(document, revision, id, &actor, None)
+            .unwrap();
+        assert!(preview.can_run(), "{:?}", preview.recipes);
+        exporter
+            .run(
+                document,
+                revision,
+                &preview.key,
+                temporary.path(),
+                &actor,
+                None,
+            )
+            .unwrap()
+    };
+    let receipt = export(set);
+    let single = export(single);
+    assert_eq!(receipt.files.len(), 2);
+    assert_eq!(single.files.len(), 1);
+    let folder = std::path::Path::new(&receipt.directory);
+    for (part, bends, holes) in [(panel, 2, 15), (bracket.body, 1, 1)] {
+        let folded = source.solid(part).unwrap();
+        let pattern = source.unfold(document, part).unwrap();
+        assert_eq!(pattern.bends.len(), bends);
+        assert_eq!(pattern.cut.loops.len(), holes + 1);
+        let file = receipt
+            .files
+            .iter()
+            .find(
+                |f| matches!(&f.artifact.output.subject, OutputSubject::Part(p) if p.part == part),
+            )
+            .unwrap();
+        let name = &file.artifact.output.filename;
+        if part == bracket.body {
+            assert_eq!(single.files[0].content_hash, file.content_hash);
+        }
+        let evidence = file.artifact.sheet_step.as_ref().unwrap();
+        near(evidence.thickness_mm, pattern.thickness_mm);
+        assert_eq!(evidence.bends, bends);
+        assert!(!evidence.stock.is_empty());
+        assert_eq!(evidence.warnings.is_empty(), part == bracket.body);
+        assert!(name.ends_with(".step"));
+        let path = folder.join(name);
+        let step = std::fs::read_to_string(&path).unwrap();
+        assert!(step.contains("SI_UNIT(.MILLI.,.METRE.)"));
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+        let solid = Solid::read_step(&path, GeometryPolicy::default()).unwrap();
+        assert_eq!(solid.solid_count().unwrap(), 1);
+        near(solid.volume_mm3().unwrap(), folded.volume_mm3().unwrap());
+        assert_eq!(solid.faces().unwrap().len(), folded.faces().unwrap().len());
+        let bounds = solid.bounds().unwrap();
+        let expected = folded.bounds().unwrap();
+        for axis in 0..3 {
+            near(bounds.min[axis], expected.min[axis]);
+            near(bounds.max[axis], expected.max[axis]);
+        }
+    }
+}
+
+#[test]
+fn individual_sheet_steps_reject_a_mixed_selection_without_publishing() {
+    let (document, panel, _) = front_panel();
+    let actor = Actor::local(Channel::Ui);
+    let mut session = Session::new(document).unwrap();
+    let block = model::PrimitiveRequest::new(
+        "Milled block",
+        model::PrimitiveParameters::Box {
+            size: [length(40.), length(50.), length(2.)],
+            frame: Default::default(),
+        },
+    );
+    let prepared = model::prepare_primitive(&session, 0, actor.clone(), &block).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let set = sheet_export(&mut session, vec![panel, block.body]);
+    let document = session.document();
+    let revision = session.revision();
+    let exporter = Exporter::default();
+    let preview = exporter
+        .preview(document, revision, set, &actor, None)
+        .unwrap();
+    assert!(!preview.can_run());
+    assert!(matches!(
+        &preview.recipes[0].status,
+        RecipeStatus::Unsupported(reason) if reason.contains("Milled block")
+    ));
+    let temporary = tempfile::tempdir().unwrap();
+    assert!(
+        exporter
+            .run(
+                document,
+                revision,
+                &preview.key,
+                temporary.path(),
+                &actor,
+                None
+            )
+            .is_err()
+    );
+    assert_eq!(temporary.path().read_dir().unwrap().count(), 0);
 }
 
 #[test]

@@ -50,6 +50,42 @@ fn save(s: &mut Session, definition: &SetDefinition) -> EntityId {
     id
 }
 #[test]
+fn sheet_step_scope_stays_explicit_and_independent_after_reopening() {
+    let (mut session, ids) = parts();
+    let mut definition = SetDefinition::default();
+    definition.recipes[0].output = RecipeOutput::SheetStep;
+    assert!(definition.validate().is_err());
+    definition.scope.root = ScopeRoot::Explicit {
+        entities: ids[..2].to_vec(),
+    };
+    let set = save(&mut session, &definition);
+    let file = ProjectFile::new(session.document().clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(read(&reopened, set).unwrap(), definition);
+    let resolved = resolve(&reopened, 0, set).unwrap();
+    let files = filenames(&resolved, reopened.name()).unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().all(|f| f.filename.ends_with(".step")));
+    definition.scope.tags = Some(TagQuery {
+        all: tags(&["cnc"]),
+        ..Default::default()
+    });
+    assert!(definition.validate().is_err());
+    definition.scope.tags = None;
+    definition.recipes.push(Recipe::step("Other"));
+    assert!(definition.validate().is_err());
+}
+
+#[test]
 fn dynamic_tag_sets_reresolve_after_tag_part_and_display_name_changes_and_reopen() {
     let (mut s, ids) = parts();
     let definition = SetDefinition {

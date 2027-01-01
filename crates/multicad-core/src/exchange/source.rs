@@ -108,6 +108,8 @@ impl Default for Layers {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RecipeOutput {
+    /// One folded millimetre solid per explicitly selected sheet definition.
+    SheetStep,
     Step {
         units: LengthUnit,
         hierarchy: HierarchyMode,
@@ -144,6 +146,7 @@ impl RecipeOutput {
     pub fn format_label(&self) -> &'static str {
         match self {
             Self::Step { .. } => "STEP",
+            Self::SheetStep => "Sheet metal STEP",
             Self::Mesh { format, .. } => match format {
                 MeshFormat::Obj => "OBJ",
                 MeshFormat::Stl => "STL",
@@ -166,7 +169,7 @@ impl RecipeOutput {
     }
     pub fn extension(&self) -> &'static str {
         match self {
-            Self::Step { .. } => "step",
+            Self::Step { .. } | Self::SheetStep => "step",
             Self::Mesh { format, .. } => match format {
                 MeshFormat::Obj => "obj",
                 MeshFormat::Stl => "stl",
@@ -280,7 +283,30 @@ impl Default for SetDefinition {
     }
 }
 impl SetDefinition {
+    pub fn is_sheet_step(&self) -> bool {
+        matches!(
+            self.recipes.as_slice(),
+            [Recipe {
+                output: RecipeOutput::SheetStep,
+                ..
+            }]
+        )
+    }
+
     pub fn validate(&self) -> Result<(), DocumentError> {
+        if self
+            .recipes
+            .iter()
+            .any(|r| r.output == RecipeOutput::SheetStep)
+            && (!self.is_sheet_step()
+                || !matches!(self.scope.root, ScopeRoot::Explicit { .. })
+                || self.scope.tags.is_some()
+                || self.pages != Pages::None)
+        {
+            return Err(DocumentError::Invalid(
+                "Sheet metal STEP needs its own set of explicit sheet parts".into(),
+            ));
+        }
         let ids_valid = |v: &[EntityId]| {
             !v.is_empty()
                 && v.len() <= 4096

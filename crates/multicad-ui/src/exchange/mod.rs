@@ -116,6 +116,7 @@ fn saved_set_kind(document: &Document, id: EntityId) -> &'static str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportTool {
     NewSet,
+    SheetStep,
     SaveSet,
     Discard,
     Preview,
@@ -124,8 +125,9 @@ pub enum ExportTool {
     ScheduleCsv,
 }
 impl ExportTool {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::NewSet,
+        Self::SheetStep,
         Self::SaveSet,
         Self::Discard,
         Self::Preview,
@@ -136,6 +138,7 @@ impl ExportTool {
     pub fn id(self) -> &'static str {
         match self {
             Self::NewSet => "export-set",
+            Self::SheetStep => "export-sheet-step",
             Self::SaveSet => "export-set-save",
             Self::Discard => "export-set-discard",
             Self::Preview => "export-preview",
@@ -147,6 +150,7 @@ impl ExportTool {
     pub fn label(self) -> &'static str {
         match self {
             Self::NewSet => "Add export",
+            Self::SheetStep => "Sheet metal STEP",
             Self::SaveSet => "Save set",
             Self::Discard => "Discard edits",
             Self::Preview => "Preview outputs",
@@ -158,6 +162,7 @@ impl ExportTool {
     pub fn icon(self) -> Icon {
         match self {
             Self::NewSet => Icon::New,
+            Self::SheetStep => Icon::SheetFold,
             Self::SaveSet => Icon::Save,
             Self::Discard | Self::Cancel => Icon::Undo,
             Self::Preview => Icon::Library,
@@ -168,6 +173,7 @@ impl ExportTool {
     pub fn aliases(self) -> &'static [&'static str] {
         match self {
             Self::NewSet => &["exportset", "new export set", "Model export"],
+            Self::SheetStep => &["sheetstep", "folded step", "JLCPCB", "JLCCNC"],
             Self::SaveSet => &["saveset"],
             Self::Discard => &["discardset"],
             Self::Preview => &["previewexport"],
@@ -366,12 +372,16 @@ impl ExportWorkspace {
         Ok(())
     }
     pub fn new_set(&mut self, s: &Session) -> Result<(), String> {
+        self.start_set(Draft::new(s))
+    }
+
+    fn start_set(&mut self, draft: Draft) -> Result<(), String> {
         if self.dirty() {
             return Err("Save or discard the current export-set edits first".into());
         }
         self.clear_preview();
         self.selected = None;
-        self.draft = Some(Draft::new(s));
+        self.draft = Some(draft);
         self.original = None;
         self.planar_catalog = None;
         self.observed = None;
@@ -544,7 +554,7 @@ impl ExportWorkspace {
     }
     pub fn enabled(&self, tool: ExportTool, s: &Session) -> bool {
         match tool {
-            ExportTool::NewSet => !self.dirty() && !self.pending(),
+            ExportTool::NewSet | ExportTool::SheetStep => !self.dirty() && !self.pending(),
             ExportTool::SaveSet => self.dirty(),
             ExportTool::Discard => self.dirty(),
             ExportTool::Preview => {
@@ -574,6 +584,13 @@ impl ExportWorkspace {
             ExportTool::NewSet => {
                 self.new_set(s)?;
                 Ok("Define a reusable scope and output recipes".into())
+            }
+            ExportTool::SheetStep => {
+                self.start_set(Draft::sheet_step(s, &self.captured)?)?;
+                Ok(crate::localization::text(
+                    "Choose sheet parts and save the set to preview one STEP file per part.",
+                )
+                .into())
             }
             ExportTool::SaveSet => self.save(s, channel),
             ExportTool::Discard => {
@@ -1399,6 +1416,21 @@ fn show_preview_details(ui: &mut egui::Ui, s: &Session, preview: &ExportPreview)
             _ => "Drawing".into(),
         };
         ui.strong(label);
+        if let Some(sheet) = &artifact.sheet_step {
+            ui.label(crate::localization::localized_format!(
+                "{} · {} mm · {} bend(s)",
+                "{} · {} mm · {} Biegungen",
+                sheet.stock,
+                sheet.thickness_mm,
+                sheet.bends
+            ));
+            for warning in &sheet.warnings {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    crate::localization::text(warning),
+                );
+            }
+        }
         if let Some(drawing) = &artifact.drawing {
             ui.label(crate::localization::localized_format!(
                 "{} page(s) · {} vector item(s) · {} text line(s)",

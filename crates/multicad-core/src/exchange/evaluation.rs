@@ -53,6 +53,8 @@ pub struct ExportArtifact {
     pub volume_mm3: f64,
     pub solid_count: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet_step: Option<SheetStepEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planar: Option<PlanarEvidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh: Option<MeshEvidence>,
@@ -60,6 +62,15 @@ pub struct ExportArtifact {
     pub drawing: Option<DrawingEvidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<ScheduleEvidence>,
+}
+/// Evaluated manufacturing data. Advisory checks never alter the source solid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SheetStepEvidence {
+    pub thickness_mm: f64,
+    pub bends: usize,
+    pub stock: String,
+    pub warnings: Vec<String>,
 }
 /// What a schedule CSV contains: the schedule, the revision it was built
 /// at, its size and the hash of the exact CSV bytes.

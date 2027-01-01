@@ -58,6 +58,7 @@ impl ExportBackend for Backend {
                 .into_iter()
                 .filter(|_| !blocked)
                 .map(|file| ExportArtifact {
+                    sheet_step: None,
                     planar: None,
                     mesh: None,
                     drawing: None,

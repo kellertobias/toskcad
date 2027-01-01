@@ -176,16 +176,24 @@ All visible bodies	Alle sichtbaren Körper
 Allow exact geometry behind other visible faces. Explicit source inspection can display a retained source definition	Auch exakte Geometrie hinter sichtbaren Flächen zulassen. Bei der Quellprüfung kann eine erhaltene Quelldefinition angezeigt werden.
 Allow local MCP connections	Lokale MCP-Verbindungen zulassen
 Binary DXF is not supported; save the drawing as ASCII DXF	Bitte die Zeichnung im ASCII-DXF-Format speichern. Binäre DXF-Dateien werden nicht unterstützt.
+Choose sheet parts and save the set to preview one STEP file per part.	Blechteile auswählen und Exportsatz speichern, um die STEP-Datei je Teil zu prüfen.
 Close preview	Vorschau schließen
+Confirm the outside bend radius with JLCPCB for this stock.	Den äußeren Biegeradius für dieses Blech mit JLCPCB abstimmen.
 Could not preview this DXF	Keine Vorschau für diese DXF-Datei möglich
+Create an active sheet metal part before exporting.	Erstellen Sie vor dem Export ein aktives Blechteil.
 DXF has no ENTITIES section	Der Abschnitt ENTITIES fehlt in der DXF-Datei.
 DXF preview	DXF-Vorschau
 DXF preview exceeds the display point limit	Zu viele Punkte für die DXF-Vorschau
 DXF preview exceeds the text limit	Zu viel Text für die DXF-Vorschau
 DXF preview stopped	DXF-Vorschau abgebrochen
 Drag to pan · Scroll to zoom · Double-click to fit	Ziehen zum Verschieben · Scrollen zum Zoomen · Doppelklick zum Einpassen
+Each part gets a folded STEP file in millimeters. Copies and separate fasteners are excluded.	Jedes Blechteil wird in seiner gebogenen Form als STEP-Datei in Millimetern exportiert. Kopien und separate Befestigungsteile sind ausgeschlossen.
 Fit drawing	Zeichnung einpassen
+JLCPCB accepts up to 20 drawings per upload. For assemblies, submit a combined model. Include a matching 2D drawing for technical requirements.	JLCPCB akzeptiert bis zu 20 Zeichnungen pro Upload. Reichen Sie Baugruppen als gemeinsames Modell ein. Ergänzen Sie technische Anforderungen in einer passenden 2D-Zeichnung.
+JLCPCB sheet metal guide	JLCPCB-Leitfaden für Blechteile
 Layers	Ebenen
+Mounting holes only. Installed hardware needs a separate manufacturing review.	Nur Befestigungsbohrungen. Montierte Beschläge müssen gesondert geprüft werden.
+No active sheet	Kein aktives Blech
 No recognized DXF units. Showing drawing units.	Keine DXF-Einheit erkannt. Maße in Zeichnungseinheiten.
 No visible geometry in this DXF	Keine sichtbare Geometrie in dieser DXF-Datei
 Open a .tcd or .multicad project, or preview a .dxf drawing	Ein .tcd- oder .multicad-Projekt öffnen oder eine .dxf-Zeichnung ansehen
@@ -195,6 +203,10 @@ Partial preview	Unvollständige Vorschau
 Preview bounds	Abmessungen der Vorschau
 Read-only	Schreibgeschützt
 Reading DXF…	DXF-Datei wird gelesen…
+Round holes have less than 1 mm of metal between them.	Der Steg zwischen runden Bohrungen ist schmaler als 1 mm.
+Select at least one sheet metal part.	Wählen Sie mindestens ein Blechteil aus.
+Sheet metal STEP	Blech-STEP
+Sheet metal parts	Blechteile
 Show all	Alle anzeigen
 Show all layers	Alle Ebenen anzeigen
 Start MCP when ToskCAD opens	MCP beim Öffnen von ToskCAD starten

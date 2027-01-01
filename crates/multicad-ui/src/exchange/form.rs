@@ -8,6 +8,8 @@ use multicad_core::{
     schedules::{ScheduleKind, ScheduleSpec},
 };
 use std::collections::BTreeSet;
+mod sheet_step;
+
 pub(super) struct Choice {
     pub id: EntityId,
     pub name: String,
@@ -21,6 +23,7 @@ pub(super) struct PageChoice {
 }
 #[derive(Default)]
 pub(super) struct Catalog {
+    sheets: std::cell::OnceCell<Vec<sheet_step::Sheet>>,
     pub sources: Vec<Choice>,
     pub assemblies: Vec<Choice>,
     pub submodels: Vec<Choice>,
@@ -95,15 +98,19 @@ pub(super) struct Draft {
 }
 impl Draft {
     pub fn new(s: &Session) -> Self {
+        Self::named(s, "Model export")
+    }
+
+    fn named(s: &Session, title: &str) -> Self {
         let names: BTreeSet<_> = sets(s.document())
             .filter_map(|id| s.document().get(id).map(|entity| entity.name.as_str()))
             .collect();
         let name = (1..=names.len() + 1)
             .map(|index| {
                 if index == 1 {
-                    "Model export".to_owned()
+                    title.to_owned()
                 } else {
-                    format!("Model export {index}")
+                    format!("{title} {index}")
                 }
             })
             .find(|name| !names.contains(name.as_str()))
@@ -191,6 +198,11 @@ impl Draft {
                 "Saved name; the set's stable identity is independent of its display name",
             ));
         ui.separator();
+        if self.source.is_sheet_step() {
+            self.show_sheet_step(ui, s, catalog);
+            self.show_naming(ui);
+            return false;
+        }
         ui.strong(crate::localization::text("Part scope"));
         let mut mode = match &self.source.scope.root {
             ScopeRoot::Project => 0,
@@ -481,8 +493,14 @@ impl Draft {
         if let Some(i) = remove {
             self.source.recipes.remove(i);
         }
+        self.show_naming(ui);
+        self.sync_query();
+        request_planar
+    }
+
+    fn show_naming(&mut self, ui: &mut egui::Ui) {
         ui.separator();
-        ui.collapsing("File naming and revision", |ui| {
+        ui.collapsing(text("File naming and revision"), |ui| {
             ui.label(crate::localization::text("Filename template"));
             ui.add(
                 egui::TextEdit::singleline(&mut self.source.naming.template)
@@ -530,8 +548,6 @@ impl Draft {
                 "Preview lists the exact resolved filenames before Run.",
             ));
         });
-        self.sync_query();
-        request_planar
     }
 }
 fn recipe_text(ui: &mut egui::Ui, label: &str, value: &mut String) {
@@ -685,6 +701,7 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
         "Schedule CSV",
     ];
     let mut kind = match output {
+        RecipeOutput::SheetStep => return,
         RecipeOutput::Step { .. } => 0,
         RecipeOutput::Mesh { format, .. } => match format {
             MeshFormat::Obj => 1,
@@ -806,7 +823,7 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
             aids_control(ui, aids);
         }
         RecipeOutput::DrawingDxf { units, .. } => units_control(ui, units, false),
-        RecipeOutput::Pdf => {}
+        RecipeOutput::Pdf | RecipeOutput::SheetStep => {}
         RecipeOutput::ScheduleCsv { schedule } => {
             crate::schedules::spec_controls(ui, "recipe-schedule", schedule);
             ui.small(crate::localization::text("Writes the whole project's schedule, exactly as Schedule CSV in Export → Common; the Part scope and pages do not apply."));

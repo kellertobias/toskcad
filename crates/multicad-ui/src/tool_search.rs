@@ -48,7 +48,13 @@ pub const FORMAT_ROUTES: &[FormatRoute] = &[
     FormatRoute {
         format: "STEP",
         aliases: &["stp"],
-        tools: &[(EXPORT_SET, "Export set · add a STEP solid recipe")],
+        tools: &[
+            (EXPORT_SET, "Export set · add a STEP solid recipe"),
+            (
+                "export-sheet-step",
+                "JLCPCB · one folded STEP per sheet metal part",
+            ),
+        ],
     },
     FormatRoute {
         format: "OBJ",

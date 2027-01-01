@@ -81,6 +81,7 @@ fn finish(service: &Rc<RefCell<Service>>, index: usize, key: PreviewKey) -> Expo
                     bounds_mm: [[0.; 3]; 2],
                     volume_mm3: 0.,
                     solid_count: 0,
+                    sheet_step: None,
                     planar: None,
                     mesh: None,
                     schedule: None,

@@ -20,6 +20,7 @@ pub use publish::{
 mod schedule;
 pub use schedule::ScheduleTarget;
 pub mod sheet_dxf;
+mod sheet_step;
 mod worker;
 use crate::{Compiler, GeometryBackend, Model};
 use multicad_core::{
@@ -108,6 +109,7 @@ fn artifact_solid<'a>(
 }
 fn unsupported(output: &RecipeOutput) -> Option<String> {
     match output {
+        RecipeOutput::SheetStep => None,
         RecipeOutput::Step {
             units,
             hierarchy,
@@ -197,7 +199,21 @@ fn availability(
     model: &Model,
     reference: &PartRef,
 ) -> Result<Result<Availability, ExclusionReason>, ExportError> {
-    let key = if let Some(instance) = reference.occurrence_path.first() {
+    part_availability(model, reference, None)
+}
+
+fn part_availability(
+    model: &Model,
+    reference: &PartRef,
+    sheet_document: Option<&Document>,
+) -> Result<Result<Availability, ExclusionReason>, ExportError> {
+    let key = if let Some(document) = sheet_document {
+        // An assembly may own this design. Quote its definition once, in
+        // part coordinates, without the placed copies or their hardware.
+        model
+            .sheet_head(document, reference.part)
+            .map(|head| (head, head))
+    } else if let Some(instance) = reference.occurrence_path.first() {
         let path = multicad_core::model::OccurrencePath {
             root: *instance,
             members: reference.occurrence_path[1..].to_vec(),
@@ -862,6 +878,10 @@ impl GeometryExporter<'_> {
         checkpoint(interrupt)?;
         let mut excluded = vec![];
         let mut selected = BTreeMap::new();
+        let sheets = selection
+            .recipes
+            .iter()
+            .any(|r| r.output == RecipeOutput::SheetStep);
         if let Some(model) = &model {
             if model.snapshot().stamp.source_hash != selection.stamp.source_hash {
                 return Err(failure(
@@ -873,7 +893,7 @@ impl GeometryExporter<'_> {
             for part in &selection.parts {
                 checkpoint(interrupt)?;
                 let reference = &part.reference;
-                match availability(model, reference)? {
+                match part_availability(model, reference, sheets.then_some(document))? {
                     Ok(available) => {
                         selected.insert(reference.clone(), available);
                     }
@@ -921,6 +941,13 @@ impl GeometryExporter<'_> {
                 RecipeStatus::Unsupported(reason)
             } else if submodel_scope && matches!(recipe.output, RecipeOutput::ScheduleCsv { .. }) {
                 RecipeStatus::Unsupported("Schedules cover the whole project. Export a schedule from the original project or remove it from this group or level set.".into())
+            } else if sheets && let Some(omitted) = excluded.first() {
+                let part = document
+                    .get(omitted.reference.part)
+                    .map_or("Part", |e| &e.name);
+                RecipeStatus::Unsupported(format!(
+                    "{part}: no current sheet solid. Repair the part or remove it from this export."
+                ))
             } else if requested.is_empty() {
                 RecipeStatus::Empty
             } else {
@@ -931,6 +958,7 @@ impl GeometryExporter<'_> {
                 && matches!(
                     recipe.output,
                     RecipeOutput::Step { .. }
+                        | RecipeOutput::SheetStep
                         | RecipeOutput::Mesh { .. }
                         | RecipeOutput::PlanarDxf { .. }
                 )
@@ -988,6 +1016,7 @@ impl GeometryExporter<'_> {
                                 bounds_mm: [[0.; 3]; 2],
                                 volume_mm3: 0.,
                                 solid_count: 0,
+                                sheet_step: None,
                                 planar: None,
                                 mesh: None,
                                 drawing: None,
@@ -1067,6 +1096,7 @@ impl GeometryExporter<'_> {
                                 bounds_mm: [[0.; 3], [size[0], size[1], 0.]],
                                 volume_mm3: 0.,
                                 solid_count: 0,
+                                sheet_step: None,
                                 planar: None,
                                 mesh: None,
                                 drawing: Some(evidence),
@@ -1113,6 +1143,7 @@ impl GeometryExporter<'_> {
                                 bounds_mm,
                                 volume_mm3,
                                 solid_count,
+                                sheet_step: None,
                                 planar: None,
                                 mesh: Some(evidence),
                                 drawing: None,
@@ -1142,8 +1173,10 @@ impl GeometryExporter<'_> {
                                 "Current output availability was not evaluated",
                             )
                         })?;
-                    if self.backend == GeometryBackend::Rust
-                        && matches!(recipe.output, RecipeOutput::Step { .. })
+                    let mut sheet_step = None;
+                    if sheets
+                        || (self.backend == GeometryBackend::Rust
+                            && matches!(recipe.output, RecipeOutput::Step { .. }))
                     {
                         let model = model.as_ref().ok_or_else(|| {
                             failure(
@@ -1152,7 +1185,25 @@ impl GeometryExporter<'_> {
                                 "No owned current model for STEP output",
                             )
                         })?;
-                        if !subject_solid(model, part, solid)?.supports_step_export() {
+                        let shape = subject_solid(model, part, solid)?;
+                        if sheets {
+                            match sheet_step::check(
+                                document,
+                                model,
+                                part.part,
+                                producer,
+                                shape,
+                                solid_count,
+                            ) {
+                                Ok(data) => sheet_step = Some(data),
+                                Err(reason) => {
+                                    let name = document.get(part.part).map_or("Part", |e| &e.name);
+                                    status = RecipeStatus::Unsupported(format!("{name}: {reason}"));
+                                    break;
+                                }
+                            }
+                        }
+                        if self.backend == GeometryBackend::Rust && !shape.supports_step_export() {
                             status = RecipeStatus::Unsupported(
                                 "Rust STEP export requires supported geometry with closed exterior shells".into(),
                             );
@@ -1204,6 +1255,7 @@ impl GeometryExporter<'_> {
                         bounds_mm,
                         volume_mm3,
                         solid_count,
+                        sheet_step,
                         planar,
                         mesh: None,
                         drawing: None,

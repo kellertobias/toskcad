@@ -237,6 +237,19 @@ pub fn resolve(
     set: EntityId,
 ) -> Result<ResolvedSet, ExportError> {
     let definition = read(document, set)?;
+    // A supplier file represents one authored design. Never expand a stored
+    // selection into an assembly (including its hardware) after a source edit.
+    if definition.is_sheet_step()
+        && let ScopeRoot::Explicit { entities } = &definition.scope.root
+        && let Some(id) = entities.iter().find(|id| {
+            !matches!(
+                document.get(**id).map(|e| &e.data),
+                Some(EntityData::Part { .. })
+            )
+        })
+    {
+        return Err(invalid(*id, "sheet Part definition"));
+    }
     let stamp = ExportStamp::capture(document, revision)?;
     let parts = resolve_parts(document, &definition.scope)?;
     let book_ids: BTreeSet<_> = match &definition.pages {

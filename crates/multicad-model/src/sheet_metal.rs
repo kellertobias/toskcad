@@ -937,7 +937,7 @@ impl Model {
 }
 /// The base thickness: from the base face, the nearest planar face facing
 /// along the thickness direction. Hem legs and jogs lie further away.
-fn measured_thickness(solid: &Solid, layout: &SheetLayout) -> Result<f64, String> {
+pub(crate) fn measured_thickness(solid: &Solid, layout: &SheetLayout) -> Result<f64, String> {
     let n = layout.thickness_direction;
     let mut base_face = false;
     let mut nearest = f64::INFINITY;

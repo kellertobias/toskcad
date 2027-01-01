@@ -198,6 +198,7 @@ pub(super) fn preview(state: &Rc<RefCell<State>>, index: usize) -> ExportReply {
             excluded_aids: vec![],
         }],
         artifacts: vec![ExportArtifact {
+            sheet_step: None,
             planar: None,
             mesh: None,
             drawing: None,
@@ -522,6 +523,7 @@ fn recipe_format_is_shown_beside_its_name_and_generated_names_follow_format_chan
             bounds_mm: [[0.; 3], [1.; 3]],
             volume_mm3: 0.,
             solid_count: 0,
+            sheet_step: None,
             planar: None,
             mesh: None,
             drawing: None,
