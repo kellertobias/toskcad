@@ -117,6 +117,13 @@ impl Exporter {
             ));
         }
         let scene = model::read_render_scene(document, scene_id).map_err(invalid)?;
+        if scene.studio.section.is_some() {
+            return Err(failure(
+                ErrorKind::Invalid,
+                Some(scene_id),
+                "Blender handoff needs an uncut scene. Use a rendered PNG or a drawing PDF for cutaways.",
+            ));
+        }
         let stamp = ExportStamp::capture(document, revision)?;
         let scope = Scope {
             root: if scene.parts.is_empty() {

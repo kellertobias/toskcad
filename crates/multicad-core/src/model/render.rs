@@ -88,11 +88,22 @@ impl FaceFinish {
     }
 }
 
+/// A display-only planar cut applied to each rendered occurrence in world space.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderSection {
+    pub axis: u8,
+    pub position_mm: f64,
+    pub keep_positive: bool,
+}
+
 /// Scene-wide environment and additional viewpoints. The active pose stays
 /// in RenderScene::camera for existing consumers and Blender handoff.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StudioSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<RenderSection>,
     pub background: RenderBackground,
     pub camera_name: String,
     pub focus: Option<RenderFocus>,
@@ -184,6 +195,15 @@ fn length(v: [f64; 3]) -> f64 {
 }
 impl RenderScene {
     pub fn validate(&self) -> Result<(), DocumentError> {
+        if let Some(section) = self.studio.section
+            && (section.axis > 2
+                || !section.position_mm.is_finite()
+                || section.position_mm.abs() > 1e7)
+        {
+            return Err(invalid(
+                "Choose an X, Y or Z section within the model bounds",
+            ));
+        }
         fn validate_camera(
             c: &RenderCamera,
             focus: Option<RenderFocus>,

@@ -79,7 +79,7 @@ impl Scene {
         let [nx, ny, nz, _] = plane.coefficients();
         let near = [nx, ny, nz].map(|n| usize::from(n < 0.));
         let mut hatches = SectionHatches {
-            materials: Resolver::new(doc).map_err(|e| e.to_string())?,
+            materials: Some(Resolver::new(doc).map_err(|e| e.to_string())?),
             budget: hatch::Budget::default(),
             // Use one physical pitch across a building, independent of camera zoom.
             spacing: self.world_bounds().map_or(3., |[lo, hi]| {
@@ -196,7 +196,7 @@ impl Scene {
 type Regions = BTreeMap<TopologyKey, (usize, EntityId)>;
 
 struct SectionHatches<'a> {
-    materials: Resolver<'a>,
+    materials: Option<Resolver<'a>>,
     budget: hatch::Budget,
     spacing: f64,
 }
@@ -206,6 +206,30 @@ fn triangle(g: &mut Geometry, vertices: [Point; 3], face: u32) {
     g.indices.extend([start, start + 1, start + 2]);
     g.vertices.extend(vertices);
     g.triangle_faces.push(face);
+}
+
+impl Geometry {
+    /// Studio works on posed assembly leaves and has no document on its render
+    /// thread. Use the same capped section as Model with a uniform hatch.
+    pub(crate) fn render_section(
+        self: &Arc<Self>,
+        pose: Transform,
+        plane: SectionPlane,
+        spacing: f64,
+        budget: &mut hatch::Budget,
+    ) -> Result<Option<Arc<Self>>, String> {
+        let mut hatches = SectionHatches {
+            materials: None,
+            budget: std::mem::take(budget),
+            spacing,
+        };
+        let result = clip_mesh(self, pose, plane, true, &Regions::new(), &mut hatches);
+        *budget = hatches.budget;
+        result
+    }
+    pub(crate) fn is_section_face(face: u32) -> bool {
+        face >= CAP
+    }
 }
 
 fn clip_mesh(
@@ -358,12 +382,13 @@ fn clip_mesh(
             .cloned(),
     );
     for ((_, id), boundary) in contours {
-        let style = hatches
-            .materials
-            .resolve_material(id)
-            .or_else(|_| hatches.materials.resolve(id))
-            .ok()
-            .and_then(|p| p.hatch);
+        let style = hatches.materials.as_ref().and_then(|materials| {
+            materials
+                .resolve_material(id)
+                .or_else(|_| materials.resolve(id))
+                .ok()
+                .and_then(|p| p.hatch)
+        });
         frame.cap(
             &mut g,
             &boundary,

@@ -215,18 +215,18 @@ fn shade(f: Finish, p: Point, mut n: Point, view: &View, lights: &[Light]) -> Po
     })
 }
 
-struct Mesh<'a> {
+struct Mesh {
     owner: EntityId,
-    geometry: &'a Geometry,
+    geometry: std::sync::Arc<Geometry>,
     transform: Transform,
     look: Appearance,
 }
 
-fn visible<'a>(
-    scene: &'a Scene,
+fn visible(
+    scene: &Scene,
     config: &RenderScene,
     looks: &BTreeMap<EntityId, Appearance>,
-) -> Result<Vec<Mesh<'a>>, String> {
+) -> Result<Vec<Mesh>, String> {
     let parts: BTreeSet<_> = config.parts.iter().copied().collect();
     let mut roots = BTreeMap::new();
     for leaf in scene
@@ -263,7 +263,7 @@ fn visible<'a>(
                     .unwrap_or(&fallback);
                 meshes.push(Mesh {
                     owner: leaf.component,
-                    geometry: &scene.geometries()[&leaf.producer],
+                    geometry: scene.geometries()[&leaf.producer].clone(),
                     transform: Transform::from_rigid_pose(leaf.pose)?,
                     look: look.clone(),
                 });
@@ -279,7 +279,7 @@ fn visible<'a>(
             }
             meshes.push(Mesh {
                 owner: item.id,
-                geometry: &scene.geometries()[&item.geometry],
+                geometry: scene.geometries()[&item.geometry].clone(),
                 transform: item.transform,
                 look: looks
                     .get(&item.id)
@@ -296,7 +296,7 @@ fn visible<'a>(
         if let Some(&transform) = hosts.get(&element.host) {
             meshes.push(Mesh {
                 owner: element.host,
-                geometry: &element.geometry,
+                geometry: element.geometry.clone(),
                 transform,
                 look: Appearance {
                     color_rgba: element.color,
@@ -304,6 +304,34 @@ fn visible<'a>(
                 },
             });
         }
+    }
+    if let Some(cut) = config.studio.section {
+        let sign = if cut.keep_positive { 1. } else { -1. };
+        let mut normal = [0.; 3];
+        *normal
+            .get_mut(usize::from(cut.axis))
+            .ok_or("Invalid section axis")? = sign;
+        let plane = crate::viewport::SectionPlane::new(normal, cut.position_mm * sign)?;
+        let spacing = scene.world_bounds().map_or(3., |[lo, hi]| {
+            sub(hi, lo).into_iter().fold(0., f64::max) / 125.
+        });
+        let mut budget = Default::default();
+        let mut kept = Vec::new();
+        for mut mesh in meshes {
+            if let Some(section) =
+                mesh.geometry
+                    .render_section(mesh.transform, plane, spacing, &mut budget)?
+            {
+                mesh.geometry = section;
+                kept.push(mesh);
+            }
+        }
+        if kept.is_empty() {
+            return Err(
+                "The section hides all selected parts. Move the cut or reverse its side.".into(),
+            );
+        }
+        return Ok(kept);
     }
     Ok(meshes)
 }
@@ -350,11 +378,11 @@ fn edge(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
 }
 
 impl Canvas {
-    fn draw(&mut self, meshes: &[Mesh<'_>], overrides: &BTreeSet<EntityId>) -> bool {
+    fn draw(&mut self, meshes: &[Mesh], overrides: &BTreeSet<EntityId>) -> bool {
         let mut transparent = false;
         let glass_pass = !self.glass.is_empty();
         for (index, mesh) in meshes.iter().enumerate() {
-            let geometry = mesh.geometry;
+            let geometry = &mesh.geometry;
             let points: Vec<_> = geometry
                 .vertices()
                 .iter()
@@ -370,7 +398,7 @@ impl Canvas {
                 let custom = self.finishes.get(&(mesh.owner, face));
                 let rgba = if let Some(a) = custom {
                     a.color_rgba
-                } else if overrides.contains(&mesh.owner) {
+                } else if overrides.contains(&mesh.owner) && !Geometry::is_section_face(face) {
                     mesh.look.color_rgba
                 } else {
                     geometry.face_color(face).unwrap_or(mesh.look.color_rgba)

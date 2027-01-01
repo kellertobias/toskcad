@@ -35,7 +35,7 @@ pub fn render_scene_png(
     {
         return Err("Rendering requires a complete evaluation of the current document".into());
     }
-    let scene = studio.view.apply(source, doc, source.stamp().revision)?;
+    let scene = studio.render_source(source, doc, source.stamp().revision)?;
     if scene.instances().is_empty() {
         return Err("No visible parts in this view".into());
     }

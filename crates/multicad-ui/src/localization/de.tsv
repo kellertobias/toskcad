@@ -6370,3 +6370,35 @@ Rail below opening top	Abstand zur Fachdecke
 Drawers sit below the hanging space.	Die Schubladen liegen unter dem Hängefach.
 System 32 hole rows	System-32-Lochreihen
 This opening spans one column.	Dieses Fach umfasst eine Spalte.
+Use Render → Place on sheet to add or replace a render.	Mit Rendern → Auf Blatt platzieren eine Ansicht hinzufügen oder ersetzen.
+Render unavailable	Rendering nicht verfügbar
+Sheet render	Rendering auf dem Blatt
+Sheet renders	Renderings auf dem Blatt
+Render width	Breite des Renderings
+Render name	Name des Renderings
+Position from the top left of the sheet	Position ab der linken oberen Blattecke
+Remove render	Rendering entfernen
+Render moved. Undo restores its position.	Rendering verschoben. Rückgängig stellt die vorherige Position wieder her.
+Apply or discard sheet edits and finish the active tool first.	Zuerst Blattänderungen übernehmen oder verwerfen und das aktive Werkzeug beenden.
+The selected render is missing from this sheet.	Das ausgewählte Rendering fehlt auf diesem Blatt.
+Drag a render to move it. Click it to edit its name, position or size.	Rendering zum Verschieben ziehen. Zum Bearbeiten von Name, Position oder Größe anklicken.
+A render selection can include up to 4096 parts.	Für eine Renderansicht können bis zu 4096 Bauteile ausgewählt werden.
+Follow Model	Wie im Modell
+KiCad components only	Nur KiCad-Bauteile
+No active KiCad components	Keine aktiven KiCad-Bauteile
+No matching parts	Keine passenden Bauteile
+Only	Nur
+Search parts	Bauteile suchen
+Show only this part	Nur dieses Bauteil anzeigen
+Place on sheet	Auf Blatt platzieren
+New sheet	Neues Blatt
+Add another render	Weiteres Rendering hinzufügen
+Create a drawing with a new sheet.	Zeichnung mit einem neuen Blatt erstellen.
+Save new scene and place	Neue Szene speichern und platzieren
+Save new scene and replace	Neue Szene speichern und ersetzen
+Insert render	Rendering einfügen
+Replace render	Rendering ersetzen
+The PDF keeps this snapshot until you replace it.	Das Bild bleibt in der PDF erhalten, bis du es ersetzt.
+Reverse side	Sichtseite umkehren
+Compact image · 960 × 540	Kompaktes Bild · 960 × 540
+Use smaller snapshots for longer walkthroughs. Full size is 1920 × 1080.	Für längere Anleitungen kleinere Bilder verwenden. Volle Größe ist 1920 × 1080.

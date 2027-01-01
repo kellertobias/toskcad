@@ -17,7 +17,9 @@ mod export;
 pub use export::{render_scene_png, validate_render_size};
 mod finishes;
 mod panels;
+mod parts;
 mod raster;
+mod sheet;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -94,6 +96,7 @@ pub(super) struct Studio {
     error: Option<String>,
     size: f64,
     request_png: bool,
+    sheet: sheet::Placement,
     revision: Option<u64>,
     rect: Option<egui::Rect>,
 }
@@ -129,8 +132,27 @@ impl Studio {
             return Ok(None);
         };
         let doc = p.session.document();
-        let scene = self.view.apply(scene, doc, p.session.revision())?;
-        Ok((!scene.instances().is_empty()).then_some(scene))
+        let scene = self.render_source(scene, doc, p.session.revision())?;
+        Ok(Some(scene))
+    }
+
+    fn render_source(
+        &mut self,
+        source: &Arc<Scene>,
+        doc: &Document,
+        revision: u64,
+    ) -> Result<Arc<Scene>, String> {
+        if self.config.parts.is_empty() {
+            return self.view.apply(source, doc, revision);
+        }
+        // Explicit inclusion is independent of Model's visibility toggles.
+        if source.stamp().revision != revision || source.stamp().document != doc.id() {
+            return Err("Wait for the current model before selecting parts".into());
+        }
+        if source.instances().len() == source.reference_instances().len() {
+            return Ok(source.clone());
+        }
+        source.visible_subset(&source.reference_instances().iter().map(|i| i.id).collect())
     }
 
     fn fit(&mut self, scene: &Scene) {
@@ -239,7 +261,11 @@ impl Studio {
         }
         // A resize invalidates the preview, never a pending save of the same scene.
         let area = if exporting {
-            RenderArea::full(STILL)
+            RenderArea::full(if self.sheet.pending.is_some() && self.sheet.compact {
+                [960, 540]
+            } else {
+                STILL
+            })
         } else {
             RenderArea::preview(self.rect.ok_or("Missing Render viewport")?, interactive)
         };
@@ -408,8 +434,12 @@ impl Studio {
         project: &mut Project,
     ) -> Result<Option<egui::ColorImage>, String> {
         self.refresh(&project.session)?;
-        let scene = self.scene(project)?;
-        if let Some(scene) = &scene
+        let follow_model = self.config.parts.is_empty();
+        let mut scene = self.scene(project)?;
+        if let Some(scene) = scene
+            .as_ref()
+            .filter(|s| s.world_bounds().is_some())
+            .or_else(|| super::render::current_source(project))
             && let Some([a, b]) = scene.world_bounds()
         {
             self.size = (0..3)
@@ -463,6 +493,16 @@ impl Studio {
                     {
                         self.request_png = true;
                     }
+                    if ui
+                        .add_enabled(
+                            !busy,
+                            egui::Button::selectable(self.sheet.open, text("Place on sheet"))
+                                .min_size(egui::vec2(ui.available_width(), 28.)),
+                        )
+                        .clicked()
+                    {
+                        self.sheet.open = !self.sheet.open;
+                    }
                     if busy {
                         ui.label(text("Rendering still…"));
                     }
@@ -472,6 +512,13 @@ impl Studio {
                     ui.separator();
                     egui::ScrollArea::vertical()
                         .show(ui, |ui| {
+                            if self.sheet.open {
+                                ui.add_enabled_ui(!busy, |ui| {
+                                    self.sheet_controls(ui, project, scene.as_deref())
+                                })
+                                .inner?;
+                                ui.separator();
+                            }
                             self.inspector(ui, &mut project.session, scene.as_deref())
                         })
                         .inner
@@ -483,7 +530,10 @@ impl Studio {
                 return Ok(None);
             }
         }
-        let Some(scene) = scene else {
+        if follow_model != self.config.parts.is_empty() {
+            scene = self.scene(project)?;
+        }
+        let Some(scene) = scene.filter(|s| !s.instances().is_empty()) else {
             ui.centered_and_justified(|ui| {
                 let label = if let Some(error) = project.scene.error() {
                     error
@@ -523,12 +573,20 @@ impl Application {
     }
     pub(super) fn show_studio(&mut self, ui: &mut egui::Ui) {
         let mut studio = std::mem::take(&mut self.current_mut().studio);
-        let result = studio
-            .show(ui, self.current_mut())
-            .and_then(|image| match image {
-                Some(image) => self.save_render_png(image),
-                None => Ok(()),
-            });
+        let result = studio.show(ui, self.current_mut()).and_then(|image| {
+            let Some(image) = image else { return Ok(()) };
+            if let Some(target) = studio.sheet.pending.take() {
+                studio.place_snapshot(self.current_mut(), target, &image)?;
+                self.invoke(Command::Mode(Mode::Drawings), &[], Channel::Ui)?;
+                ui.ctx().request_repaint();
+                return Ok(());
+            }
+            self.save_render_png(image)
+        });
+        if result.is_err() && studio.sheet.pending.take().is_some() {
+            studio.request_png = false;
+            studio.work = None;
+        }
         if let Err(e) = result
             && studio.error.as_ref() != Some(&e)
         {

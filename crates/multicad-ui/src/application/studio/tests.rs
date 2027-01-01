@@ -432,3 +432,94 @@ fn render_resolution_is_bounded_before_allocating_buffers() {
         assert!(validate_render_size(width, height).is_err());
     }
 }
+
+#[test]
+fn place_cutaway_in_drawing_and_keep_the_original_scene() {
+    use multicad_core::drawings;
+    let (session, _) = block();
+    let mut h = Harness::with_size(session.document().clone(), egui::vec2(1360., 960.));
+    h.ctx.all_styles_mut(|s| s.animation_time = 0.);
+    h.click_label("Render");
+    ready(&mut h);
+    h.click_label("Save camera");
+    ready(&mut h);
+    let original = h.app.current().studio.selected.unwrap();
+    h.click_label("Place on sheet");
+    h.click_label("Cutaway");
+    ready(&mut h);
+    h.click_label("Reverse side");
+    ready(&mut h);
+    let cut = h.app.current().studio.config.studio.section.unwrap();
+    assert!(cut.keep_positive);
+    h.click_label("Save new scene and place");
+    h.until_with_timeout(
+        "placed snapshot",
+        std::time::Duration::from_secs(90),
+        |app| {
+            assert!(
+                app.current().studio.error.is_none(),
+                "{:?}",
+                app.current().studio.error
+            );
+            app.mode == Mode::Drawings
+        },
+    );
+    h.frame(vec![]);
+    let p = h.app.current();
+    assert!(!p.studio.pending());
+    let doc = p.session.document();
+    let saved = p.studio.selected.unwrap();
+    assert_ne!(saved, original);
+    assert_eq!(
+        model::read_render_scene(doc, saved).unwrap().studio.section,
+        Some(cut)
+    );
+    assert!(
+        model::read_render_scene(doc, original)
+            .unwrap()
+            .studio
+            .section
+            .is_none()
+    );
+    let book = drawings::books(doc).next().unwrap();
+    let pages = drawings::read(doc, book).unwrap().pages;
+    let image = &pages[0].renders[0].image;
+    assert_eq!(image.size, [1920, 1080]);
+    assert!(
+        image
+            .rgba()
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .windows(2)
+            .any(|p| p[0] != p[1])
+    );
+    let mut bytes = Vec::new();
+    project_file::write(
+        &ProjectFile::new(doc.clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(
+        drawings::read(&reopened, book).unwrap().pages[0].renders[0]
+            .image
+            .hash,
+        image.hash
+    );
+    let session = &mut h.app.current_mut().session;
+    session
+        .undo(session.revision(), Actor::local(Channel::Ui))
+        .unwrap();
+    assert!(session.document().get(book).is_none());
+    assert!(session.document().get(saved).is_none());
+    assert!(session.document().get(original).is_some());
+}

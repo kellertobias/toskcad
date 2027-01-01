@@ -20,7 +20,7 @@ impl Shadow {
         view: View,
         width: usize,
         finishes: &BTreeMap<(EntityId, u32), Appearance>,
-        meshes: &[Mesh<'_>],
+        meshes: &[Mesh],
         overrides: &BTreeSet<EntityId>,
     ) -> Self {
         let mut pass = Canvas {
@@ -97,7 +97,7 @@ impl Light {
 impl Canvas {
     pub(super) fn shadows(
         &mut self,
-        meshes: &[Mesh<'_>],
+        meshes: &[Mesh],
         overrides: &BTreeSet<EntityId>,
         [low, high]: [Point; 2],
     ) {
@@ -148,7 +148,7 @@ impl Canvas {
         &mut self,
         config: &RenderScene,
         [low, high]: [Point; 2],
-        meshes: &[Mesh<'_>],
+        meshes: &[Mesh],
         overrides: &BTreeSet<EntityId>,
         interactive: bool,
         frame_height: f64,

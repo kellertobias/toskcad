@@ -190,9 +190,6 @@ impl Studio {
         ui.separator();
 
         ui.checkbox(&mut self.config.exclude_aids, text("Hide print aids"));
-        if !self.config.parts.is_empty() && ui.button(text("Include all visible parts")).clicked() {
-            self.config.parts.clear();
-        }
     }
 }
 
