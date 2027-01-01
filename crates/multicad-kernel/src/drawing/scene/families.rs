@@ -46,7 +46,15 @@ pub(in crate::drawing) fn project_cropped(
     let mut policy = GeometryPolicy::default();
     let mut members = Vec::new();
     for (source, solid) in projection_members(solids) {
-        let built = member(solid, &view)?;
+        let built = member(solid, &view).or_else(|| {
+            // Ordinary projections already have their own sweep-shell proof,
+            // including the tolerance check for cardinal quarter rounds.
+            if options.section_offset_mm.is_some() && !options.section_only {
+                retained_sweep(solid, &view)
+            } else {
+                None
+            }
+        })?;
         let leaf = solid.geometry_policy();
         policy.linear_tolerance_mm = policy.linear_tolerance_mm.max(leaf.linear_tolerance_mm);
         policy.minimum_feature_mm = policy.minimum_feature_mm.min(leaf.minimum_feature_mm);
@@ -130,21 +138,23 @@ fn polygon_ring(points: impl Iterator<Item = P2> + Clone) -> Vec<Edge> {
 /// Right prisms recovered from the exact topology of the extruded families:
 /// every edge lies in one of two parallel cap planes or joins them along the
 /// extrusion, and both caps carry the same profile.
+// KiCad uses normal sweeps for the board outline, holes and envelopes.
+// A later piercing changes the profile along the axis and cannot use a
+// single constant band for a retained section.
+fn retained_sweep(solid: &Solid, view: &View) -> Option<Result<Box<dyn Member>, GeometryError>> {
+    let (sweep, frame) = solid.normal_sweep_body()?;
+    let (profile, height) = sweep.unpierced_profile()?;
+    let rings = profile
+        .iter()
+        .map(|ring| ring.iter().copied().map(Edge::Planar).collect())
+        .collect();
+    let axis = [height.min(0.), height.max(0.)];
+    Some(placed(view, frame, vec![Band { rings, axis }], solid))
+}
+
 fn extrusion(solid: &Solid, view: &View) -> Option<Result<Box<dyn Member>, GeometryError>> {
     // These sources already have ordered cap loops. Preserve the authored
     // profile (including holes) instead of reconstructing it from topology.
-    if let Some((sweep, frame)) = solid.normal_sweep_body() {
-        // A populated KiCad board uses this family for its outline, through
-        // holes and component envelopes. A later piercing changes the
-        // profile along the axis and cannot use a single constant band.
-        let (profile, height) = sweep.unpierced_profile()?;
-        let rings = profile
-            .iter()
-            .map(|ring| ring.iter().copied().map(Edge::Planar).collect())
-            .collect();
-        let axis = [height.min(0.), height.max(0.)];
-        return Some(placed(view, frame, vec![Band { rings, axis }], solid));
-    }
     if let Some(polygon) = solid.polygon_prism() {
         if !polygon.pockets.is_empty() || polygon.bore_treatments.is_some() {
             return None;
