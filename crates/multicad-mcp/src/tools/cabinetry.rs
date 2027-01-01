@@ -94,9 +94,9 @@ pub struct CarcassArgs {
     pub depth: Quantity,
     /// Panel stock for the sides, top, bottom and shelves.
     pub stock: String,
-    /// Explicit Cabinet configuration. Replaces all shelf rows/settings when
-    /// provided. On edit, omission preserves an existing explicit definition;
-    /// legacy shelf_count/shelf_offsets apply only without this configuration.
+    /// Explicit cabinet configuration. Supplying it replaces the shelf list.
+    /// Omit it on edit to preserve the existing configuration. Legacy
+    /// shelf_count/shelf_offsets apply only without an explicit configuration.
     #[serde(default)]
     pub cabinet: Option<CabinetArgs>,
     #[serde(default)]
@@ -380,12 +380,40 @@ pub(super) fn set_carcass(host: &dyn Host, call: &Request, args: CarcassArgs) ->
             }
         })
     })??;
-    let out = json!({
+    let mut out = json!({
         "carcass": prepared.carcass,
         "parts": prepared.panels.iter().map(|(role, o)| json!({
             "role": role.label(), "part": o.body, "feature": o.feature,
         })).collect::<Vec<_>>(),
     });
+    let candidate = prepared.model.prepared.document();
+    if let Some(options) = model::read_carcass(candidate, prepared.carcass)?.cabinet {
+        out["columns"] = json!(options.columns);
+        // A saved pre-column door can omit the legacy barrel hinge. Report it
+        // explicitly so replaying this list never silently selects swing hinges.
+        out["compartments"] = Value::Array(
+            options
+                .compartments
+                .iter()
+                .map(|row| {
+                    let mut item = json!(row);
+                    item["hinge"] = json!(row.hinge);
+                    item
+                })
+                .collect(),
+        );
+        let mut fittings = Vec::new();
+        for feature in model::cabinet_fittings(candidate) {
+            let fitting = model::read_cabinet_fitting(candidate, feature.id)?;
+            if fitting.owner == prepared.carcass {
+                fittings.push(json!({
+                    "part": fitting.output.body, "feature": feature.id,
+                    "name": candidate.get(fitting.output.body).map(|p| &p.name),
+                }));
+            }
+        }
+        out["fittings"] = json!(fittings);
+    }
     finish(host, call, prepared.model.prepared, revision, out)
 }
 

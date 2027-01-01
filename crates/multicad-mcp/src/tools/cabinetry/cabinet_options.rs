@@ -69,19 +69,84 @@ impl PinArgs {
         })
     }
 }
+#[derive(Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HingeArg {
+    #[default]
+    Swing,
+    Piano,
+    Barrel,
+}
+#[derive(Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LipArg {
+    #[default]
+    None,
+    Left,
+    Right,
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompartmentArgs {
     /// 0 starts at the cabinet bottom. Otherwise one plus the fixed shelf key.
     pub bay: u32,
+    /// First column, counted from the left starting at 0.
+    #[serde(default)]
+    pub column: u8,
+    /// Adjacent columns covered by this opening. Defaults to 1.
+    #[serde(default)]
+    pub span: Option<u8>,
+    /// Keep partitions behind a wide door. A spanning drawer or clothes rail needs a clear opening.
+    #[serde(default)]
+    pub keep_dividers: bool,
+    /// 0 for an open front, 1 for a single leaf, 2 for a pair.
     #[serde(default)]
     pub doors: u8,
     #[serde(default)]
     pub drawers: u8,
     #[serde(default)]
     pub pins: bool,
+    /// Hang a single leaf on the right instead of the left.
     #[serde(default)]
     pub right_hinge: bool,
+    /// Swing hinges (default), a full-height piano hinge or legacy barrels.
+    #[serde(default)]
+    pub hinge: HingeArg,
+    /// Left leaf's percentage of a double door, excluding the gap. Defaults to 50.
+    #[serde(default)]
+    pub left_percent: Option<f64>,
+    /// Leaf carrying the optional meeting lip on a double door.
+    #[serde(default)]
+    pub lip: LipArg,
+    /// Drop from the opening ceiling to the clothes rail axis, in mm. Zero omits the rail.
+    #[serde(default)]
+    pub rail_drop_mm: u16,
+}
+impl CompartmentArgs {
+    fn definition(&self) -> model::CabinetCompartment {
+        model::CabinetCompartment {
+            bay: self.bay,
+            column: self.column,
+            span: self.span.unwrap_or(1),
+            keep_dividers: self.keep_dividers,
+            doors: self.doors,
+            drawers: self.drawers,
+            pins: self.pins,
+            right_hinge: self.right_hinge,
+            hinge: match self.hinge {
+                HingeArg::Swing => model::CabinetHinge::Swing,
+                HingeArg::Piano => model::CabinetHinge::Piano,
+                HingeArg::Barrel => model::CabinetHinge::Barrel,
+            },
+            left_percent: self.left_percent.unwrap_or(50.),
+            lip: match self.lip {
+                LipArg::None => model::CabinetLip::None,
+                LipArg::Left => model::CabinetLip::Left,
+                LipArg::Right => model::CabinetLip::Right,
+            },
+            rail_drop_mm: self.rail_drop_mm,
+        }
+    }
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -96,6 +161,10 @@ pub struct CabinetArgs {
     pub rear_plinth: bool,
     pub shelf_stock: String,
     pub shelves: Vec<ShelfArgs>,
+    /// 1–8 equal-width columns. Omission retains the current count or starts with one.
+    #[serde(default)]
+    pub columns: Option<u8>,
+    /// Replace the opening list. Omit to keep existing openings, or pass [] to clear them.
     #[serde(default)]
     pub compartments: Option<Vec<CompartmentArgs>>,
     #[serde(default)]
@@ -165,19 +234,13 @@ impl CabinetArgs {
             rear_plinth: self.rear_plinth,
             shelf_stock: id(&self.shelf_stock)?,
             shelves,
+            columns: self
+                .columns
+                .or_else(|| previous.map(|c| c.columns))
+                .unwrap_or(1),
             compartments: self.compartments.as_ref().map_or_else(
                 || previous.map(|c| c.compartments.clone()).unwrap_or_default(),
-                |rows| {
-                    rows.iter()
-                        .map(|r| model::CabinetCompartment {
-                            bay: r.bay,
-                            doors: r.doors,
-                            drawers: r.drawers,
-                            pins: r.pins,
-                            right_hinge: r.right_hinge,
-                        })
-                        .collect()
-                },
+                |rows| rows.iter().map(CompartmentArgs::definition).collect(),
             ),
             joinery: match self.joinery {
                 JoineryArg::Dowels => {

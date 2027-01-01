@@ -279,7 +279,7 @@ schema is generated from the Rust argument types with schemars and returned by
 | `inspect_compound_cutout` | no | Complete canonical box and receiver definitions, or all compound cutouts |
 | `remove_compound_cutout` | yes | Remove the source and generated receiver cuts atomically, refusing downstream dependencies that need repair |
 | `create_panel_stock` | yes | Panel stock (thickness, sheet size, grain) on an existing or new Material (see [cabinetry](cabinetry.md)) |
-| `set_carcass` | yes | Create or edit a parametric carcass; every panel is evaluated natively before commit |
+| `set_carcass` | yes | Create or edit a parametric cabinet with [columns, doors, drawers and clothes rails](#cabinet-openings) |
 | `create_panel` | yes | Rectangular panel from panel stock with grain, per-edge banding and oversize |
 | `create_panel_stack` | yes | Face-to-face panel layers kept as their own Parts, optionally grouped |
 | `set_panel_joint`, `delete_panel_joint` | yes | Butt (A or B through), miter or finger joints on panel pairs overlapping at a corner; each panel gets its own cut (also face-to-edge Domino-style loose tenons with a tenon Part) |
@@ -332,6 +332,56 @@ schema is generated from the Rust argument types with schemars and returned by
 `evaluate_model` reports each part's producing feature, solid count, volume
 and bounds, and each placed instance's component, solid count, volume and
 bounds.
+
+### Cabinet openings
+
+Use `set_carcass` with `cabinet.columns` from 1 to 8. Columns have equal
+width. Each entry in `cabinet.compartments` starts at a zero-based `column`
+from the left. Its `bay` is 0 at the base or one plus the key of the fixed
+shelf below it. A `span` of 2 joins two adjacent columns in that bay.
+Set `keep_dividers` to true for a wide door over separate spaces. A drawer
+or clothes rail spanning several columns needs a clear opening. System 32
+rows and full-width adjustable shelves also need the whole opening clear.
+
+For example, this cabinet has a double door across its first two columns
+and drawers behind the rightmost door. Replace both stock IDs with the
+result of `create_panel_stock` and use the current document revision.
+
+```json
+{
+  "expected_revision": 1,
+  "name": "Wardrobe",
+  "stock": "<panel stock ID>",
+  "width": {"value": 1536, "unit": "mm"},
+  "height": {"value": 2016, "unit": "mm"},
+  "depth": {"value": 600, "unit": "mm"},
+  "back": "none",
+  "cabinet": {
+    "toe_clearance": {"value": 80, "unit": "mm"},
+    "shelf_stock": "<panel stock ID>",
+    "shelves": [],
+    "columns": 3,
+    "compartments": [
+      {"bay": 0, "column": 0, "span": 2, "doors": 2, "left_percent": 66.66666666666667,
+       "lip": "left", "hinge": "piano", "rail_drop_mm": 80},
+      {"bay": 0, "column": 2, "doors": 1, "right_hinge": true, "drawers": 3}
+    ]
+  }
+}
+```
+
+Choose `swing` for standard hinges or `piano` for a continuous hinge.
+Legacy doors can retain `barrel`. Double doors split equally unless you
+set `left_percent`, the left share after subtracting the 2 mm gap. Give
+`lip` as `left`, `right` or `none`. Set `rail_drop_mm` to the distance
+from the opening ceiling to the rail axis. Zero removes the rail.
+
+The result includes the `carcass` ID, panel `parts`, `fittings`, `columns`
+and `compartments`. Use the same `carcass` ID to edit. Omit `cabinet` to
+preserve the entire configuration. When supplying `cabinet`, include its
+shelf list. Omitting `columns` or `compartments` retains that setting.
+Supplying `compartments` replaces the opening list, so include all rows
+you want to keep. An empty array resets the openings.
 
 ### Nested models and independent copies
 

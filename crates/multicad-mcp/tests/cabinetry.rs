@@ -89,6 +89,133 @@ fn mcp_create_paneling_builds_one_component_with_a_centered_native_course() {
 }
 
 #[test]
+fn mcp_cabinet_columns_span_fronts_and_preserve_layout_on_edit() {
+    let host = Headless::new(
+        Workspace::new(Document::new("Wardrobe").unwrap()).unwrap(),
+        None,
+        false,
+    );
+    let run = |name, args| dispatch(&host, &call(), name, args);
+    let stock = run(
+        "create_panel_stock",
+        json!({
+            "expected_revision":0, "name":"Ply", "material_name":"Birch",
+            "thickness_mm":18, "sheet_length_mm":2500, "sheet_width_mm":1250
+        }),
+    )
+    .unwrap()["stock"]
+        .clone();
+    let mut args = json!({
+        "expected_revision":1, "name":"Wardrobe", "width":mm(1536.),
+        "height":mm(2016.), "depth":mm(600.), "stock":stock, "back":"none",
+        "cabinet":{
+            "toe_clearance":mm(80.), "shelf_stock":stock, "shelves":[], "columns":3,
+            "compartments":[
+                {"bay":0,"span":2,"doors":2,"left_percent":200./3.,
+                 "lip":"left","hinge":"piano","rail_drop_mm":80},
+                {"bay":0,"column":2,"doors":1,"right_hinge":true,"drawers":3}
+            ]
+        }
+    });
+    let create = run("set_carcass", args.clone()).unwrap();
+    assert_eq!(create["columns"], 3);
+    assert_eq!(create["compartments"][0]["hinge"], "piano");
+    assert_eq!(create["compartments"][1]["hinge"], "swing");
+    let fittings = create["fittings"].as_array().unwrap();
+    for label in [
+        "piano hinge",
+        "left door meeting lip",
+        "clothes rail",
+        "slide",
+    ] {
+        assert!(
+            fittings
+                .iter()
+                .any(|f| f["name"].as_str().unwrap().contains(label)),
+            "{label}"
+        );
+    }
+    let list = run("cut_list", json!({})).unwrap();
+    let left = panel(&list, "Wardrobe Base opening left door");
+    let right = panel(&list, "Wardrobe Base opening right door");
+    // Doors are cut with vertical grain, so the across-grain width comes second.
+    let width = |leaf: &Value| leaf["finished_mm"][1].as_f64().unwrap();
+    assert!((width(left) - 2. * width(right)).abs() < 1e-6);
+    assert_eq!(
+        list["panels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["name"].as_str().unwrap().contains("divider"))
+            .count(),
+        1
+    );
+
+    // Omit both fields while resizing. Replaying only the editor's shelf data
+    // must not collapse the wardrobe back to one column or replace its rails.
+    args["carcass"] = create["carcass"].clone();
+    args["expected_revision"] = create["revision"].clone();
+    args["width"] = mm(1600.);
+    let cabinet = args["cabinet"].as_object_mut().unwrap();
+    cabinet.remove("columns");
+    cabinet.remove("compartments");
+    let resized = run("set_carcass", args.clone()).unwrap();
+    assert_eq!(resized["columns"], 3);
+    assert_eq!(resized["compartments"], create["compartments"]);
+    assert_eq!(resized["fittings"], create["fittings"]);
+
+    // The pair now covers two still-divided columns and the drawer spans
+    // the whole width in a second edit, without changing the owner ID.
+    args["expected_revision"] = resized["revision"].clone();
+    args["cabinet"]["compartments"] = json!([
+        {"bay":0,"span":2,"keep_dividers":true,"doors":2,"hinge":"swing","lip":"right"}
+    ]);
+    let changed = run("set_carcass", args.clone()).unwrap();
+    let list = run("cut_list", json!({})).unwrap();
+    let l = panel(&list, "Wardrobe Base opening left door");
+    let r = panel(&list, "Wardrobe Base opening right door");
+    assert_eq!(l["part"], left["part"]);
+    assert_eq!(r["part"], right["part"]);
+    assert!((width(l) - width(r)).abs() < 1e-6);
+    assert!(
+        changed["fittings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| !f["name"].as_str().unwrap().contains("rail")
+                && !f["name"].as_str().unwrap().contains("piano"))
+    );
+    args["expected_revision"] = changed["revision"].clone();
+    args["cabinet"]["compartments"] = json!([{"bay":0,"span":3,"drawers":2}]);
+    let drawers = run("set_carcass", args.clone()).unwrap();
+    assert_eq!(drawers["carcass"], create["carcass"]);
+    let list = run("cut_list", json!({})).unwrap();
+    let front = panel(&list, "Wardrobe Base opening drawer 1 front");
+    assert!((front["finished_mm"][0].as_f64().unwrap() - 1560.).abs() < 1e-6);
+
+    // A continuous drawer cannot pass through a partition. Invalid changes
+    // leave the cabinet and revision unchanged.
+    let before = host.document();
+    args["expected_revision"] = drawers["revision"].clone();
+    for invalid in [
+        json!([{"bay":0,"span":3,"drawers":1,"keep_dividers":true}]),
+        json!([{"bay":0,"span":2},{"bay":0,"column":1,"doors":1}]),
+        json!([{"bay":0,"column":2,"span":2}]),
+        json!([{"bay":0,"doors":1,"lip":"left"}]),
+        json!([{"bay":0,"doors":2,"left_percent":100}]),
+        json!([{"bay":0,"doors":1,"hinge":"invalid"}]),
+    ] {
+        args["cabinet"]["compartments"] = invalid;
+        assert!(run("set_carcass", args.clone()).is_err(), "{args}");
+        assert_eq!(host.document(), before);
+    }
+    assert_eq!(
+        run("document_info", json!({})).unwrap()["revision"],
+        drawers["revision"]
+    );
+}
+
+#[test]
 fn mcp_explicit_cabinet_preserves_rows_and_drives_mixed_support_and_joinery() {
     let host = Headless::new(
         Workspace::new(Document::new("Cabinet review").unwrap()).unwrap(),
