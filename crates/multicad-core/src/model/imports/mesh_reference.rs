@@ -99,7 +99,7 @@ impl MeshReference {
             return Err(error());
         }
         let (positions, indices) = bytes.split_at(vertices * 24);
-        let scale = if self.format == MeshFormat::Stl {
+        let scale = if self.format.selectable_unit() {
             self.source_unit.to_mm()
         } else {
             1.

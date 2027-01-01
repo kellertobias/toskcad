@@ -20,10 +20,7 @@ use multicad_core::{
     commands::Session,
     constraint_sketch::Dimension,
     document::{Document, EntityData, EntityId},
-    model::imports::{
-        MeshReference, MeshReferenceMove,
-        mesh_file::{MeshFormat, MeshUnit},
-    },
+    model::imports::{MeshReference, MeshReferenceMove, mesh_file::MeshUnit},
     model::{self, BodyInput, ModelingCopyMode, NumericTransform, PlacementBatchRequest},
     project_file::ContentHash,
     references::{self, AnalyticGeometry, Resolution, TopologyKind},
@@ -774,7 +771,7 @@ impl PlacementPanel {
         {
             ui.label(crate::localization::text("Source unit"));
             let before = *unit;
-            if reference.format == MeshFormat::Stl {
+            if reference.format.selectable_unit() {
                 controls::inspector_combo(ui, "mesh-source-unit")
                     .selected_text(crate::localization::text(before.label()))
                     .show_ui(ui, |ui| {

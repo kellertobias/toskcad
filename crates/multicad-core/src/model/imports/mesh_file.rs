@@ -1,4 +1,5 @@
 //! Bounded triangle-mesh readers for visual workpiece references.
+mod obj;
 mod three_mf;
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,14 @@ const MAX_COORDINATE_MM: f64 = 1e7;
 #[serde(rename_all = "snake_case")]
 pub enum MeshFormat {
     Stl,
+    Obj,
     ThreeMf,
+}
+
+impl MeshFormat {
+    pub fn selectable_unit(self) -> bool {
+        matches!(self, Self::Stl | Self::Obj)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +121,8 @@ impl MeshGeometry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportedMesh {
     pub format: MeshFormat,
-    /// 3MF vertices are already in millimeters. STL retains its original coordinates.
+    /// 3MF vertices are already in millimeters. STL and OBJ retain their
+    /// original coordinates so changing the source unit never loses precision.
     pub geometry: MeshGeometry,
     pub declared_unit: Option<MeshUnit>,
 }
@@ -121,8 +130,9 @@ pub struct ImportedMesh {
 pub fn read_mesh_file(path: &Path) -> Result<ImportedMesh, String> {
     let format = match path.extension().and_then(|ext| ext.to_str()) {
         Some(ext) if ext.eq_ignore_ascii_case("stl") => MeshFormat::Stl,
+        Some(ext) if ext.eq_ignore_ascii_case("obj") => MeshFormat::Obj,
         Some(ext) if ext.eq_ignore_ascii_case("3mf") => MeshFormat::ThreeMf,
-        _ => return Err("Choose an STL or 3MF file".into()),
+        _ => return Err("Choose an STL, OBJ or 3MF file".into()),
     };
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     if file.metadata().map_err(|error| error.to_string())?.len() > MAX_MESH_FILE_BYTES as u64 {
@@ -141,6 +151,7 @@ pub fn decode_mesh_file(format: MeshFormat, bytes: &[u8]) -> Result<ImportedMesh
     }
     let (geometry, declared_unit) = match format {
         MeshFormat::Stl => (read_stl(bytes)?, None),
+        MeshFormat::Obj => obj::read(bytes)?,
         MeshFormat::ThreeMf => {
             let (geometry, unit) = three_mf::read(bytes)?;
             (geometry, Some(unit))
