@@ -587,6 +587,8 @@ impl Default for Registry {
                 aliases: &[
                     "place-stl",
                     "place-3mf",
+                    "place-obj",
+                    "place obj",
                     "place stl",
                     "place 3mf",
                     "mesh reference",
