@@ -252,8 +252,6 @@ impl DrawingEditor {
         };
         ui.push_id(page.id, |ui| {
             paper_settings(ui, &mut page.settings);
-            controls::form_section(ui, "Sheet renders",None);
-            ui.small(text(renders::PLACE_HINT));
             controls::form_section(ui, "Title block", None);
             ui.checkbox(&mut page.settings.title_block, text("Show title block"));
             ui.add_enabled(
@@ -278,6 +276,8 @@ impl DrawingEditor {
                 "Draw faint gray grain lines on wood panels seen face-on, along each panel's grain direction and clipped at holes and cutouts. Display only: panel geometry and cut-list grain are unchanged. Panels with grain Any show none. Saved with this page",
             ));
             ui.checkbox(&mut page.settings.panel_grain, text("Show panel wood grain"));
+            controls::form_section(ui, "Sheet renders",None);
+            ui.small(text(renders::PLACE_HINT));
         });
         let mut remove = None;
         for (index, note) in page.notes.iter_mut().enumerate() {
