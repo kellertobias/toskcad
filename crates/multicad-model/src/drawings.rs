@@ -15,6 +15,7 @@ mod dimension_points;
 mod grain;
 mod ground;
 mod holes;
+mod pcb;
 mod poses;
 mod surface_edges;
 mod weld_symbols;
@@ -917,6 +918,7 @@ impl Model {
             .iter()
             .flat_map(|p| p.diagnostics.iter().map(|d| d.message.clone()))
             .collect();
+        pcb::warnings(document, &vectors, &mut warnings)?;
         if layer_widths.iter().flatten().any(|width| *width < 0.5) {
             warnings.push("Wall layers under 0.5 mm on paper retain true boundaries with fine lines and no hatch; use a larger-scale construction detail to inspect their material.".into());
         }

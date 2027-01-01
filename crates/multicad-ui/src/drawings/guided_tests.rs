@@ -720,3 +720,51 @@ fn standard_views_place_front_top_right_and_iso_aligned_in_one_click() {
     assert_eq!(page.views[1].position_mm[0], page.views[0].position_mm[0]);
     assert_eq!(page.views[2].position_mm[1], page.views[0].position_mm[1]);
 }
+
+#[test]
+fn kicad_board_selection_includes_only_its_components_in_each_standard_view() {
+    let (mut editor, mut session, _) = editor(&[[200., 50., 80.]]);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../multicad-app/tests/fixtures/control_desk/control-panel.kicad_pcb");
+    let board = multicad_model::imports::read_kicad_file(&path, &Default::default()).unwrap();
+    let mut import = || {
+        let prepared = multicad_core::model::imports::prepare_kicad_import(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            &board,
+        )
+        .unwrap();
+        session.commit(prepared.model.prepared).unwrap();
+        let mut ids = vec![prepared.board.body];
+        ids.extend(prepared.components.iter().map(|(_, output, _)| output.body));
+        ids
+    };
+    let ids = import();
+    assert!(ids.len() > 2);
+    // A second board shares the same footprint references.
+    import();
+    editor
+        .invoke(&mut session, DrawingTool::NewDocument, Channel::Ui)
+        .unwrap();
+    editor.set_model_selection(vec![ids[0], ids[1]]);
+    editor
+        .invoke(&mut session, DrawingTool::StandardViews, Channel::Ui)
+        .unwrap();
+    let page = editor.draft.as_ref().unwrap();
+    assert_eq!(page.views.len(), 4);
+    for view in &page.views {
+        let sources = view.source.entities();
+        assert_eq!(sources.len(), ids.len());
+        assert!(ids.iter().all(|id| sources.contains(id)));
+    }
+    assert!(editor.cancel_view_placement());
+    editor.set_model_selection(vec![ids[1]]);
+    editor
+        .invoke(&mut session, DrawingTool::AddView, Channel::Ui)
+        .unwrap();
+    assert_eq!(
+        editor.draft.as_ref().unwrap().views[0].source.entities(),
+        vec![ids[1]]
+    );
+}

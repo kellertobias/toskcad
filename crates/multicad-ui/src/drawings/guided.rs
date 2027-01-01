@@ -6,8 +6,9 @@
 //! undoable edit as soon as its native preview is ready.
 use super::*;
 use multicad_core::{
-    document::EntityData,
+    document::{Document, EntityData},
     drawings::{DrawingView, ProjectedView, Scale, ViewEvaluation, ViewKind, ViewSource},
+    model::imports,
     references::ReferenceFrame,
 };
 
@@ -104,6 +105,44 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 pub use multicad_core::drawings::whole_model;
 
+/// A KiCad board and its populated parts are independent bodies. Include
+/// the parts when starting a drawing from the board, keeping each selectable
+/// in Parts shown. Never change an existing view or a component-only selection.
+fn include_board_components(
+    document: &Document,
+    selection: &mut Vec<EntityId>,
+) -> Result<(), String> {
+    use std::collections::BTreeSet;
+    let mut boards = BTreeSet::new();
+    for &id in selection.iter() {
+        let Some(EntityData::Part { features, .. }) = document.get(id).map(|e| &e.data) else {
+            continue;
+        };
+        for &feature in features {
+            if let Some(EntityData::Feature { definition, .. }) =
+                document.get(feature).map(|e| &e.data)
+                && definition.type_id == imports::BOARD_TYPE
+            {
+                boards.insert(feature);
+            }
+        }
+    }
+    if boards.is_empty() {
+        return Ok(());
+    }
+    let mut available: BTreeSet<_> = whole_model(document).into_iter().collect();
+    for id in selection.iter() {
+        available.remove(id);
+    }
+    for entity in imports::components(document) {
+        let part = imports::read_component(document, entity.id).map_err(|e| e.to_string())?;
+        if boards.contains(&part.board) && !part.missing && available.remove(&part.output.body) {
+            selection.push(part.output.body);
+        }
+    }
+    Ok(())
+}
+
 impl DrawingEditor {
     /// The model selection a new view shows instead of the whole model.
     pub fn set_model_selection(&mut self, selection: Vec<EntityId>) {
@@ -141,7 +180,7 @@ impl DrawingEditor {
     }
     fn view_sources(&self, session: &Session) -> Result<(Vec<EntityId>, String), String> {
         let document = session.document();
-        let selected: Vec<_> = self
+        let mut selected: Vec<_> = self
             .model_selection
             .iter()
             .copied()
@@ -164,6 +203,7 @@ impl DrawingEditor {
             }
         };
         if !selected.is_empty() {
+            include_board_components(document, &mut selected)?;
             let n = selected.len();
             return Ok((selected, format!("the selection ({})", count(n))));
         }

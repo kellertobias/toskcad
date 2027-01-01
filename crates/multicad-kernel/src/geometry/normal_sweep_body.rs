@@ -380,7 +380,7 @@ impl NormalSweepBody {
             })
     }
 
-    pub(super) fn unpierced_profile(&self) -> Option<(&[Vec<Edge>], f64)> {
+    pub(crate) fn unpierced_profile(&self) -> Option<(&[Vec<Edge>], f64)> {
         self.openings.is_none().then(|| {
             let height = self.sweep.height_mm();
             (

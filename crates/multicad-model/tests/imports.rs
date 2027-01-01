@@ -269,12 +269,9 @@ fn board_area() -> f64 {
     6000. - (25. - PI * 25. / 4.) - PI * 25. - 2. * PI * 1.6 * 1.6
 }
 
-#[test]
-fn rust_kicad_board_components_and_reimport() {
-    kicad_board_components_and_reimport(GeometryBackend::Rust);
-}
+mod drawings;
 
-fn kicad_board_components_and_reimport(backend: GeometryBackend) {
+fn board_fixture(backend: GeometryBackend) -> (tempfile::TempDir, std::path::PathBuf, KicadImport) {
     let dir = tempfile::tempdir().unwrap();
     let footprint_file = dir.path().join("u1.step");
     let step = write_box(
@@ -293,6 +290,17 @@ fn kicad_board_components_and_reimport(backend: GeometryBackend) {
     assert_eq!(import.board.holes.len(), 2, "only the M3 mounting holes");
     assert_eq!(import.models.len(), 1);
     assert!(import.board.unsupported.iter().any(|u| u.contains("vias")));
+    (dir, board_path, import)
+}
+
+#[test]
+fn rust_kicad_board_components_and_reimport() {
+    kicad_board_components_and_reimport(GeometryBackend::Rust);
+}
+
+fn kicad_board_components_and_reimport(backend: GeometryBackend) {
+    let (dir, board_path, import) = board_fixture(backend);
+    let footprint_file = dir.path().join("u1.step");
     let mut s = Session::new(Document::new("KiCad").unwrap()).unwrap();
     let p = prepare_kicad_import(&s, 0, actor(), &import).unwrap();
     assert_eq!(p.missing_models.len(), 1);
@@ -339,7 +347,7 @@ fn kicad_board_components_and_reimport(backend: GeometryBackend) {
     std::fs::write(&board_path, moved).unwrap();
     let mut again =
         read_kicad_file_with_backend(&board_path, &KicadOptions::default(), backend).unwrap();
-    again.components = Some(vec!["U1".into(), "H1".into(), "H2".into(), "R1".into()]);
+    again.components = Some(vec!["U1".into(), "R1".into()]);
     let (plan, p) = prepare_kicad_update(&s, s.revision(), actor(), board.feature, &again).unwrap();
     assert_eq!(plan.moved, vec!["U1".to_string()]);
     assert_eq!(plan.missing, vec!["J1".to_string()]);
@@ -373,6 +381,17 @@ fn kicad_board_components_and_reimport(backend: GeometryBackend) {
     near(j1.volume_mm3().unwrap(), 240.);
     near(j1.bounds().unwrap().min[0], 65.);
     near(j1.bounds().unwrap().min[2], 1.6);
+
+    // A replacement for a footprint without any original model record
+    // uses the footprint origin and the back-side placement.
+    let r1 = parts["R1"].0.feature;
+    let p = prepare_component_model(&s, s.revision(), actor(), r1, Some(replacement)).unwrap();
+    commit_with_backend(&mut s, p, backend);
+    let linked = compile_with_backend(&s, backend);
+    let back = solid(&linked, parts["R1"].0.body);
+    near(back.volume_mm3().unwrap(), 240.);
+    near(back.bounds().unwrap().min[2], -3.);
+    near(back.bounds().unwrap().max[2], 0.);
 
     // Save and reopen keep the imports.
     let mut bytes = vec![];

@@ -133,6 +133,18 @@ fn polygon_ring(points: impl Iterator<Item = P2> + Clone) -> Vec<Edge> {
 fn extrusion(solid: &Solid, view: &View) -> Option<Result<Box<dyn Member>, GeometryError>> {
     // These sources already have ordered cap loops. Preserve the authored
     // profile (including holes) instead of reconstructing it from topology.
+    if let Some((sweep, frame)) = solid.normal_sweep_body() {
+        // A populated KiCad board uses this family for its outline, through
+        // holes and component envelopes. A later piercing changes the
+        // profile along the axis and cannot use a single constant band.
+        let (profile, height) = sweep.unpierced_profile()?;
+        let rings = profile
+            .iter()
+            .map(|ring| ring.iter().copied().map(Edge::Planar).collect())
+            .collect();
+        let axis = [height.min(0.), height.max(0.)];
+        return Some(placed(view, frame, vec![Band { rings, axis }], solid));
+    }
     if let Some(polygon) = solid.polygon_prism() {
         if !polygon.pockets.is_empty() || polygon.bore_treatments.is_some() {
             return None;
