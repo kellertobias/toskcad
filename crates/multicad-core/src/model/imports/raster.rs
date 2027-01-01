@@ -137,7 +137,7 @@ impl Image {
         Ok(decoded.into_raw())
     }
 
-    fn validate(&self) -> Result<(), DocumentError> {
+    pub(crate) fn validate(&self) -> Result<(), DocumentError> {
         check_size(self.size)?;
         self.placement.validate()?;
         if self.packed.is_empty() || self.packed.len() > MAX_BYTES.div_ceil(3) * 4 {

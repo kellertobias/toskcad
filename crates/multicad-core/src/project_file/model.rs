@@ -382,107 +382,15 @@ impl ProjectFile {
         }) {
             required.insert(crate::drawings::VIEW_CAPABILITY.into());
         }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_section_limits(&book))
-        }) {
-            required.insert(crate::drawings::SECTION_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_projections(&book))
-        }) {
-            required.insert(crate::drawings::PROJECTION_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_part_filters(&book))
-        }) {
-            required.insert(crate::drawings::PART_FILTER_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| book.pages.iter().any(|p| !p.view_poses.is_empty()))
-        }) {
-            required.insert(crate::drawings::VIEW_POSE_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id).is_ok_and(|book| {
-                book.pages.iter().flat_map(|p| &p.views).any(|v| {
-                    matches!(
-                        v.kind,
-                        crate::drawings::ViewKind::Detail {
-                            window: Some(_),
-                            ..
-                        }
-                    )
-                })
-            })
-        }) {
-            required.insert(crate::drawings::DETAIL_WINDOW_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_annotations(&book))
-        }) {
-            required.insert(crate::drawings::ANNOTATION_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_true_length_dimensions(&book))
-        }) {
-            required.insert(crate::drawings::TRUE_LENGTH_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_paper_dimensions(&book))
-        }) {
-            required.insert(crate::drawings::PAPER_DIMENSION_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_hole_callouts(&book))
-        }) {
-            required.insert(crate::drawings::HOLE_CALLOUT_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_geometry_dimensions(&book))
-        }) {
-            required.insert(crate::drawings::GEOMETRY_DIMENSION_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|b| b.pages.iter().any(|p| !p.reference_image_views.is_empty()))
-        }) {
-            required.insert(crate::drawings::render::REFERENCE_IMAGE_CAPABILITY.into());
-        }
         if crate::drawings::guides(&self.document).next().is_some() {
             required.insert(crate::drawings::GUIDE_CAPABILITY.into());
         }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::hides_app_logo(&book))
-        }) {
-            required.insert(crate::drawings::TITLE_LOGO_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::shows_panel_grain(&book))
-        }) {
-            required.insert(crate::drawings::PANEL_GRAIN_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::shows_model_weld_symbols(&book))
-        }) {
-            required.insert(crate::drawings::MODEL_WELD_SYMBOL_CAPABILITY.into());
-        }
-        if crate::drawings::books(&self.document).any(|id| {
-            crate::drawings::read(&self.document, id)
-                .is_ok_and(|book| crate::drawings::has_guided_views(&book))
-        }) {
-            required.insert(crate::drawings::GUIDED_VIEW_CAPABILITY.into());
+        // A book may own megabytes of Studio snapshots. Read its content once,
+        // rather than copying and validating every image for each capability.
+        for id in crate::drawings::books(&self.document) {
+            if let Ok(book) = crate::drawings::read(&self.document, id) {
+                drawing_capabilities(&book, &mut required);
+            }
         }
         if crate::inspection::required_capability(&self.document) {
             required.insert(crate::inspection::CAPABILITY.into());
@@ -531,17 +439,7 @@ impl ProjectFile {
         if self.document.entities().any(|e| matches!(&e.data, crate::document::EntityData::Extension { definition, .. } if definition.type_id == crate::model::COPY_DEPENDENCIES_TYPE)) {
             required.insert(crate::model::COPY_DEPENDENCIES_CAPABILITY.into());
         }
-        if crate::equipment::required_capability(&self.document)
-            || crate::drawings::books(&self.document).any(|id| {
-                crate::drawings::read(&self.document, id).is_ok_and(|book| {
-                    book.pages.iter().any(|page| {
-                        page.views
-                            .iter()
-                            .any(|view| view.equipment_categories.is_some())
-                    })
-                })
-            })
-        {
+        if crate::equipment::required_capability(&self.document) {
             required.insert(crate::equipment::CAPABILITY.into());
         }
         if crate::plants::required_capability(&self.document) {
@@ -555,6 +453,7 @@ impl ProjectFile {
     pub fn validate(&self) -> Result<(), String> {
         self.document.validate().map_err(|e| e.to_string())?;
         let parameters = parameters::evaluate(&self.document).map_err(|e| e.to_string())?;
+        crate::drawings::verify_sheet_renders(&self.document).map_err(|e| e.to_string())?;
         crate::model::imports::raster::validate_document(&self.document, true)
             .map_err(|e| e.to_string())?;
         for mesh in crate::model::imports::mesh_references(&self.document) {
@@ -609,6 +508,63 @@ impl ProjectFile {
         Ok(())
     }
 }
+
+fn drawing_capabilities(book: &crate::drawings::DrawingBook, required: &mut BTreeSet<String>) {
+    use crate::drawings as d;
+    let mut require = |enabled, capability: &str| {
+        if enabled {
+            required.insert(capability.to_owned());
+        }
+    };
+    require(d::has_section_limits(book), d::SECTION_CAPABILITY);
+    require(d::has_projections(book), d::PROJECTION_CAPABILITY);
+    require(d::has_part_filters(book), d::PART_FILTER_CAPABILITY);
+    require(d::has_annotations(book), d::ANNOTATION_CAPABILITY);
+    require(
+        d::has_true_length_dimensions(book),
+        d::TRUE_LENGTH_CAPABILITY,
+    );
+    require(d::has_paper_dimensions(book), d::PAPER_DIMENSION_CAPABILITY);
+    require(d::has_hole_callouts(book), d::HOLE_CALLOUT_CAPABILITY);
+    require(
+        d::has_geometry_dimensions(book),
+        d::GEOMETRY_DIMENSION_CAPABILITY,
+    );
+    require(d::hides_app_logo(book), d::TITLE_LOGO_CAPABILITY);
+    require(d::shows_panel_grain(book), d::PANEL_GRAIN_CAPABILITY);
+    require(
+        d::shows_model_weld_symbols(book),
+        d::MODEL_WELD_SYMBOL_CAPABILITY,
+    );
+    require(d::has_guided_views(book), d::GUIDED_VIEW_CAPABILITY);
+    for page in &book.pages {
+        require(!page.view_poses.is_empty(), d::VIEW_POSE_CAPABILITY);
+        require(
+            !page.reference_image_views.is_empty(),
+            d::render::REFERENCE_IMAGE_CAPABILITY,
+        );
+        require(!page.renders.is_empty(), d::SHEET_RENDER_CAPABILITY);
+        require(
+            page.views.iter().any(|view| {
+                matches!(
+                    view.kind,
+                    d::ViewKind::Detail {
+                        window: Some(_),
+                        ..
+                    }
+                )
+            }),
+            d::DETAIL_WINDOW_CAPABILITY,
+        );
+        require(
+            page.views
+                .iter()
+                .any(|view| view.equipment_categories.is_some()),
+            crate::equipment::CAPABILITY,
+        );
+    }
+}
+
 pub fn supported_capabilities() -> BTreeSet<String> {
     BTreeSet::from([
         crate::symbols::CAPABILITY.into(),
@@ -639,6 +595,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::drawings::PANEL_GRAIN_CAPABILITY.into(),
         crate::drawings::MODEL_WELD_SYMBOL_CAPABILITY.into(),
         crate::drawings::render::REFERENCE_IMAGE_CAPABILITY.into(),
+        crate::drawings::SHEET_RENDER_CAPABILITY.into(),
         "core.plane.offset.1".into(),
         crate::hierarchy::CAPABILITY.into(),
         crate::constraint_sketch::source::V2_CAPABILITY.into(),

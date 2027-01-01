@@ -385,6 +385,17 @@ pub fn render_page(
             }
         }
     }
+    for render in &page.renders {
+        let [x0, y0, x1, y1] = render.rect_mm();
+        out.images.push(PaperImage {
+            view: render.id,
+            corners_mm: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+            size: render.image.size,
+            hash: render.image.hash,
+            opacity: 1.,
+            rgba: render.image.rgba().map_err(|e| e.to_string())?.into(),
+        });
+    }
     for (result, view) in &checked {
         let ViewEvaluation::Ready {
             vectors, labels, ..

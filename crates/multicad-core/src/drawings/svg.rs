@@ -56,6 +56,44 @@ pub fn page_svg(
     )?))
 }
 
+/// Reuse one embedded image when several views show the same raster. The
+/// unit square maps onto the same top-left, top-right and bottom-left corners
+/// used by PDF, including rotated or foreshortened reference planes.
+fn write_images(out: &mut String, page: &PageRender) {
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+    use std::collections::{BTreeMap, btree_map::Entry};
+
+    let mut ids = BTreeMap::new();
+    for (index, image) in page.images.iter().enumerate() {
+        let id = match ids.entry(image.hash) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                let [w, h] = image.size;
+                let mut png = Vec::new();
+                PngEncoder::new(&mut png)
+                    .write_image(&image.rgba, w, h, ExtendedColorType::Rgba8)
+                    .expect("validated page image fits a PNG in memory");
+                let _ = writeln!(
+                    out,
+                    r#"<defs><image id="raster{index}" width="1" height="1" preserveAspectRatio="none" href="data:image/png;base64,{}"/></defs>"#,
+                    base64(&png)
+                );
+                *entry.insert(index)
+            }
+        };
+        let [[x, y], [u, v], _, [s, t]] = image.corners_mm;
+        let _ = writeln!(
+            out,
+            r##"<use href="#raster{id}" opacity="{}" transform="matrix({} {} {} {} {x} {y})"/>"##,
+            image.opacity,
+            u - x,
+            v - y,
+            s - x,
+            t - y
+        );
+    }
+}
+
 pub fn render_svg(page: &PageRender) -> String {
     let [w, h] = page.size_mm;
     let mut out = String::new();
@@ -63,6 +101,7 @@ pub fn render_svg(page: &PageRender) -> String {
         out,
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}mm" height="{h}mm" viewBox="0 0 {w} {h}">"#
     );
+    write_images(&mut out, page);
     for batch in page.hatch_batches() {
         let _ = write!(
             out,

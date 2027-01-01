@@ -342,3 +342,162 @@ fn hiding_the_logo_is_saved_with_the_page_and_requires_a_capability() {
     let json = serde_json::to_string(&Page::new("x").settings).unwrap();
     assert!(!json.contains("app_logo"), "{json}");
 }
+
+fn studio_snapshot() -> drawings::SheetRender {
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(
+            &[255, 0, 0, 255, 0, 0, 255, 127],
+            2,
+            1,
+            ExtendedColorType::Rgba8,
+        )
+        .unwrap();
+    drawings::SheetRender::new("Studio".into(), [20., 30.], 80., &png).unwrap()
+}
+
+#[test]
+fn studio_snapshot_survives_duplication_and_publishes_without_a_model_or_camera() {
+    let (mut session, id, first) = setup();
+    let mut page = drawings::read(session.document(), id)
+        .unwrap()
+        .pages
+        .remove(0);
+    assert!(!serde_json::to_string(&page).unwrap().contains("renders"));
+    page.settings.app_logo = false;
+    let snapshot = studio_snapshot();
+    page.annotations.push(drawings::Annotation {
+        id: EntityId::new(),
+        kind: drawings::AnnotationKind::Note {
+            position_mm: [20., 80.],
+            text: "Perspective".into(),
+        },
+    });
+    page.renders.push(snapshot.clone());
+    assert!(std::sync::Arc::ptr_eq(
+        &page.renders[0].image,
+        &snapshot.image
+    ));
+    act(&mut session, id, PageAction::Replace(page));
+    let second = EntityId::new();
+    act(
+        &mut session,
+        id,
+        PageAction::Duplicate {
+            page: first,
+            new_page: second,
+        },
+    );
+    let mut copy = drawings::read(session.document(), id)
+        .unwrap()
+        .pages
+        .remove(1);
+    assert_ne!(copy.renders[0].id, snapshot.id);
+    copy.renders[0].position_mm = [51., 25.];
+    copy.renders[0].width_mm = 40.;
+    act(&mut session, id, PageAction::Replace(copy));
+
+    let project = ProjectFile::new(session.document().clone()).unwrap();
+    assert!(
+        project
+            .capabilities()
+            .contains(drawings::SHEET_RENDER_CAPABILITY)
+    );
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let mut older = project_file::supported_capabilities();
+    older.remove(drawings::SHEET_RENDER_CAPABILITY);
+    assert!(project_file::read(&mut bytes.as_slice(), Default::default(), &older).is_err());
+    let doc = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let pages = drawings::read(&doc, id).unwrap().pages;
+    assert_eq!(pages[0].renders, [snapshot]);
+    assert_ne!(pages[0].annotations[0].id, pages[1].annotations[0].id);
+    assert_eq!(pages[1].renders[0].rect_mm(), [51., 25., 91., 45.]);
+
+    let evaluation = drawings::DrawingEvaluation {
+        stamp: drawings::DrawingStamp {
+            document: doc.id(),
+            revision: 0,
+            source_hash: project_file::ContentHash::document(&doc).unwrap(),
+        },
+        views: Default::default(),
+        dimension_points: Default::default(),
+        dimension_edges: Default::default(),
+        annotations: Default::default(),
+        model_weld_symbols: Default::default(),
+    };
+    let sheet = drawings::render::render_page(&doc, 0, id, first, &evaluation).unwrap();
+    let image = &sheet.images[0];
+    assert_eq!(
+        image.corners_mm,
+        [[20., 30.], [100., 30.], [100., 70.], [20., 70.]]
+    );
+    assert_eq!(image.opacity, 1.);
+    assert_eq!(&*image.rgba, &[255, 0, 0, 255, 0, 0, 255, 127]);
+    let svg = drawings::svg::render_svg(&sheet);
+    assert!(svg.contains("data:image/png;base64,iVBOR"));
+    assert!(svg.contains("matrix(80 0 0 40 20 30)"));
+    let pdf = drawings::pdf::book_pdf(&doc, 0, &[(id, first), (id, second)], &evaluation).unwrap();
+    let operators = String::from_utf8_lossy(&pdf);
+    assert_eq!(operators.matches("/Ref0 Do").count(), 2);
+    assert_eq!(operators.matches("/SMask ").count(), 1);
+    assert!(operators.contains("226.772 0 0 113.386 56.693 396.85 cm /Ref0 Do"));
+}
+
+#[test]
+fn sheet_renders_require_valid_pixels_unique_ids_and_fully_printable_bounds() {
+    assert!(drawings::SheetRender::new("Bad".into(), [10., 10.], 40., b"bad").is_err());
+    let mut page = Page::new("1");
+    let mut snapshot = studio_snapshot();
+    let valid = |items| {
+        let mut candidate = page.clone();
+        candidate.renders = items;
+        DrawingBook {
+            pages: vec![candidate],
+        }
+        .validate()
+        .is_ok()
+    };
+    assert!(!valid(vec![snapshot.clone(), snapshot.clone()]));
+    for (x, y, w) in [
+        (9., 10., 1.),
+        (10., 10., 0.9),
+        (208., 10., 80.),
+        (10., 161., 80.),
+        (10., 10., f64::NAN),
+    ] {
+        snapshot.position_mm = [x, y];
+        snapshot.width_mm = w;
+        assert!(!valid(vec![snapshot.clone()]));
+    }
+    snapshot.position_mm = [207., 160.];
+    snapshot.width_mm = 80.;
+    assert!(valid(vec![snapshot.clone()]));
+    let oversized: Vec<_> = (0..3)
+        .map(|_| {
+            let mut item = snapshot.clone();
+            item.id = EntityId::new();
+            std::sync::Arc::make_mut(&mut item.image).size = [4096, 2048];
+            item
+        })
+        .collect();
+    assert!(!valid(oversized));
+
+    let (mut session, id, first) = setup();
+    page.id = first;
+    std::sync::Arc::make_mut(&mut snapshot.image).hash =
+        project_file::ContentHash::of(b"corrupted");
+    page.renders.push(snapshot);
+    act(&mut session, id, PageAction::Replace(page));
+    let file = ProjectFile::new(session.document().clone()).unwrap();
+    let error = project_file::write(&file, &mut Vec::new(), Default::default()).unwrap_err();
+    assert!(error.contains("checksum"), "{error}");
+}

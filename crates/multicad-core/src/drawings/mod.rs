@@ -11,6 +11,7 @@ pub mod pdf;
 mod projections;
 pub mod render;
 mod scale;
+mod sheet_render;
 mod source;
 pub mod svg;
 mod title_block;
@@ -22,6 +23,7 @@ pub use layout::*;
 pub use part_filters::*;
 pub use projections::*;
 pub use scale::*;
+pub use sheet_render::*;
 pub use source::*;
 pub use title_block::{
     CELL_MM, FRAME_MM, LABEL_MM, LOGO_PNG, PITCH, TITLE_LABEL_GAP_MM, TITLE_MM, TITLE_PAD_MM,

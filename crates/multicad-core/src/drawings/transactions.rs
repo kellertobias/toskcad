@@ -41,6 +41,9 @@ pub fn prepare(
             let mut copy = book.pages[i].clone();
             copy.id = new_page;
             copy.number = next_number(&book);
+            for render in &mut copy.renders {
+                render.id = EntityId::new();
+            }
             for note in &mut copy.notes {
                 note.id = EntityId::new();
             }
@@ -58,6 +61,12 @@ pub fn prepare(
                 } = &mut view.kind
                 {
                     w.parent = w.parent.map(|id| ids[&id]);
+                }
+            }
+            for annotation in &mut copy.annotations {
+                annotation.id = EntityId::new();
+                if let super::AnnotationKind::Dimension { view, .. } = &mut annotation.kind {
+                    *view = ids[view];
                 }
             }
             for link in &mut copy.projections {

@@ -1,3 +1,4 @@
+use super::sheet_render::{SheetRender, check_render_budget};
 use crate::document::{Definition, Document, DocumentError, Entity, EntityData, EntityId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -157,6 +158,9 @@ pub struct Page {
     /// Views that display weld callouts derived from the current model.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub weld_symbol_views: BTreeSet<EntityId>,
+    /// Studio snapshots own their pixels and stay put as the model changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renders: Vec<SheetRender>,
     /// Raster underlays are opt-in independently for each drawing view.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub reference_image_views: BTreeSet<EntityId>,
@@ -169,6 +173,7 @@ impl Page {
             settings: PageSettings::default(),
             info: DrawingInfo::default(),
             notes: vec![],
+            renders: vec![],
             views: vec![],
             annotations: vec![],
             projections: vec![],
@@ -217,6 +222,7 @@ impl DrawingBook {
             return Err(invalid("A drawing book supports at most 256 pages"));
         }
         let mut ids = BTreeSet::new();
+        let mut render_pixels = 0;
         for (index, page) in self.pages.iter().enumerate() {
             if page.id.is_nil() || !ids.insert(page.id) {
                 return Err(invalid("Duplicate or nil drawing page identity"));
@@ -265,6 +271,21 @@ impl DrawingBook {
                 {
                     return Err(invalid("Text note must start inside the printable page"));
                 }
+            }
+            if page.renders.len() > 256 {
+                return Err(invalid("Too many renders on a drawing page"));
+            }
+            for render in &page.renders {
+                render.validate()?;
+                if !ids.insert(render.id) {
+                    return Err(invalid("Duplicate drawing content identity"));
+                }
+                let [x0, y0, x1, y1] = render.rect_mm();
+                if x0 < margin || y0 < margin || x1 > w - margin + 1e-8 || y1 > h - margin + 1e-8 {
+                    return Err(invalid("Place the entire render inside the printable page"));
+                }
+                render_pixels += render.pixel_count();
+                check_render_budget(render_pixels)?;
             }
             super::layout_page(page, index + 1, self.pages.len())?;
             if page.views.len() > 256 {
@@ -365,9 +386,16 @@ pub fn books(document: &Document) -> impl Iterator<Item = EntityId> + '_ {
 pub fn validate(document: &Document) -> Result<(), DocumentError> {
     let mut identities: BTreeSet<_> = document.entities().map(|entity| entity.id).collect();
     identities.insert(document.id());
+    let mut render_pixels = 0;
     for id in books(document) {
         let book = read(document, id)?;
         for page in book.pages {
+            render_pixels += page
+                .renders
+                .iter()
+                .map(SheetRender::pixel_count)
+                .sum::<u64>();
+            check_render_budget(render_pixels)?;
             for &pose in page.view_poses.values() {
                 // A deleted pose can be repaired from the view inspector.
                 if document.get(pose).is_some() {
@@ -376,6 +404,7 @@ pub fn validate(document: &Document) -> Result<(), DocumentError> {
             }
             for nested in std::iter::once(page.id)
                 .chain(page.notes.iter().map(|note| note.id))
+                .chain(page.renders.iter().map(|render| render.id))
                 .chain(page.views.iter().map(|view| view.id))
                 .chain(page.annotations.iter().map(|a| a.id))
             {
@@ -387,6 +416,16 @@ pub fn validate(document: &Document) -> Result<(), DocumentError> {
             }
         }
     }
+    // This runs once per changed document, never on a drawing canvas read.
+    // The snapshots live in the source chunk, alongside the model itself.
+    if render_pixels != 0
+        && serde_json::to_vec(document).map_err(invalid)?.len() as u64
+            > crate::project_file::FileLimits::default().maximum_source_bytes
+    {
+        return Err(invalid(
+            "Embedding the render would exceed the project's source size limit",
+        ));
+    }
     Ok(())
 }
 pub fn required_capability(document: &Document) -> bool {
@@ -395,7 +434,7 @@ pub fn required_capability(document: &Document) -> bool {
 pub(super) fn invalid(error: impl std::fmt::Display) -> DocumentError {
     DocumentError::Invalid(error.to_string())
 }
-fn text(value: &str, max: usize) -> Result<(), DocumentError> {
+pub(super) fn text(value: &str, max: usize) -> Result<(), DocumentError> {
     if value.len() > max
         || value
             .chars()
