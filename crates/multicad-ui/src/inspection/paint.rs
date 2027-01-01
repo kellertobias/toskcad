@@ -34,7 +34,7 @@ impl MeasurementInspector {
         }
         Some(Selection::References(self.selection_cache.as_ref()?.1))
     }
-    fn scene_current(&self, s: &Session, scene: &Scene) -> bool {
+    pub(super) fn scene_current(&self, s: &Session, scene: &Scene) -> bool {
         self.feed.stamp.is_some_and(|stamp| {
             stamp.document == s.document().id()
                 && stamp.revision == s.revision()
@@ -88,6 +88,9 @@ impl MeasurementInspector {
             cards: Vec::new(),
         };
         let active = self.query.as_ref().zip(self.ready(session));
+        if self.active && self.mesh.enabled {
+            overlay.mesh_points(&self.mesh);
+        }
         let active_pin = active.and_then(|(query, _)| {
             self.feed
                 .pins
@@ -125,6 +128,40 @@ const LINE: egui::Color32 = egui::Color32::from_rgb(164, 209, 236);
 const LABEL: egui::Color32 = egui::Color32::from_rgb(231, 242, 250);
 
 impl Overlay<'_> {
+    fn mesh_points(&mut self, probe: &mesh::MeshProbe) {
+        for (index, sample) in probe.points.iter().enumerate() {
+            if let Some(sample) = sample
+                && self
+                    .section
+                    .is_none_or(|plane| plane.contains(sample.point))
+                && let Some(point) = self.point(sample.point)
+            {
+                self.painter.circle_filled(point, 4., color(index));
+            }
+        }
+        if let Some(hover) = probe.hover
+            && let Some(point) = self.point(hover.point)
+        {
+            let radius = if hover.vertex { 7. } else { 4. };
+            self.painter
+                .circle_stroke(point, radius, egui::Stroke::new(1.8, LABEL));
+        }
+        if let Some((a, b, distance)) = probe.result()
+            && let Some([a, b]) = self.section.map_or(Some([a, b]), |s| s.clip_segment(a, b))
+            && let Some([a, b]) = self.camera.segment(a, b, self.rect)
+        {
+            self.painter
+                .line_segment([a, b], egui::Stroke::new(1.8, LINE));
+            self.label(
+                a.lerp(b, 0.5),
+                format!("≈ {}", crate::preferences::format_mm(distance)),
+                None,
+                true,
+                false,
+            );
+        }
+    }
+
     fn point(&self, point: [f64; 3]) -> Option<egui::Pos2> {
         let [x, y, depth] = self.camera.project(point.map(|v| v as f32), self.rect);
         let screen = egui::pos2(x, y);

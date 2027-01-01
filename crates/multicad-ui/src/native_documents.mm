@@ -93,7 +93,11 @@ bool open_documents_contract_test() noexcept {
         }
         NSAppleEventDescriptor* list = [NSAppleEventDescriptor listDescriptor];
         NSArray<NSString*>* paths = @[@"/private/tmp/ToskCAD probe/Upper.TCD",
-                                      @"/private/tmp/legacy.multicad"];
+                                      @"/private/tmp/legacy.multicad",
+                                      @"/private/tmp/ToskCAD probe/Drawing.DXF",
+                                      @"/private/tmp/Assembly.step",
+                                      @"/private/tmp/Part.STP",
+                                      @"/private/tmp/Build plate.3mf"];
         for (NSString* path in paths) {
             NSData* data = [[NSURL fileURLWithPath:path].absoluteString
                 dataUsingEncoding:NSUTF8StringEncoding];
@@ -116,9 +120,10 @@ bool open_documents_contract_test() noexcept {
         MultiCADOpenDocuments* handler = [MultiCADOpenDocuments new];
         [handler openDocuments:event withReply:[NSAppleEventDescriptor nullDescriptor]];
         rust::Vec<rust::String> taken = take_opened_documents();
-        if (taken.size() != 2) return false;
-        if (std::string(taken[0]) != "/private/tmp/ToskCAD probe/Upper.TCD") return false;
-        if (std::string(taken[1]) != "/private/tmp/legacy.multicad") return false;
+        if (taken.size() != paths.count) return false;
+        for (NSUInteger i = 0; i < paths.count; ++i) {
+            if (std::string(taken[i]) != paths[i].UTF8String) return false;
+        }
         return take_opened_documents().empty();
     }
 }

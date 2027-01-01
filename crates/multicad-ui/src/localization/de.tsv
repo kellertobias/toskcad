@@ -196,9 +196,6 @@ Mounting holes only. Installed hardware needs a separate manufacturing review.	N
 No active sheet	Kein aktives Blech
 No recognized DXF units. Showing drawing units.	Keine DXF-Einheit erkannt. Maße in Zeichnungseinheiten.
 No visible geometry in this DXF	Keine sichtbare Geometrie in dieser DXF-Datei
-Open a .tcd or .multicad project, or preview a .dxf drawing	Ein .tcd- oder .multicad-Projekt öffnen oder eine .dxf-Zeichnung ansehen
-Open project or DXF	Projekt oder DXF öffnen
-Open project or DXF…	Projekt oder DXF öffnen…
 Partial preview	Unvollständige Vorschau
 Preview bounds	Abmessungen der Vorschau
 Read-only	Schreibgeschützt
@@ -985,7 +982,6 @@ Plain washer	Unterlegscheibe
 Hex nut	Sechskantmutter
 Machine screw	Maschinenschraube
 The Model viewport changed during capture. Export it again.	Die Modellansicht hat sich während der Aufnahme geändert. Den Export erneut starten.
-ToskCAD projects and DXF drawings	ToskCAD-Projekte und DXF-Zeichnungen
 Wood screw envelope	Hüllkörper für Holzschraube
 Bearing mounting envelope	Einbauhülle für Lager
 Create level above	Geschoss darüber anlegen
@@ -2010,7 +2006,14 @@ Click to choose angle	Zum Wählen des Winkels klicken
 No selectable model geometry in this view. Try an orthographic view with visible edges.	Keine auswählbare Modellgeometrie in dieser Ansicht. Eine orthografische Ansicht mit sichtbaren Kanten verwenden.
 Use pinned measurement	Angeheftete Messung verwenden
 Finish or cancel Measure first	Die Messung zuerst abschließen oder abbrechen.
-Measure current B-rep geometry · choose A and B in Inspector	Aktuelle B-Rep-Geometrie messen · A und B im Inspektor auswählen
+Measure · pick two references in the viewport	Messen · zwei Referenzen in der Ansicht wählen
+Mesh points	Netzpunkte
+Mesh vertex	Netzeckpunkt
+Triangle surface	Dreiecksfläche
+Pick a mesh point in the viewport	Einen Netzpunkt in der Ansicht wählen
+Pick point A on the mesh.	Punkt A auf dem Netz wählen.
+Pick point B on the mesh.	Punkt B auf dem Netz wählen.
+Snap to a vertex or click a triangle. Distances are approximate and cannot be pinned.	An einem Eckpunkt einrasten oder auf ein Dreieck klicken. Abstände sind Näherungswerte und können nicht angeheftet werden.
 Measurement batch differs from its accepted source	Die Messreihe weicht von der bestätigten Quelle ab.
 Measurement components disagree with its exact distance	Die Messkomponenten stimmen nicht mit dem exakten Abstand überein.
 Measurement reply belongs to different A/B references	Das Messergebnis gehört zu anderen Referenzen für A/B.
@@ -6330,3 +6333,9 @@ Set collar on the opposite side, same diameter as body	Schließkopf auf der Gege
 Captive fasteners are separate parts. Provide installation drawings with attachment, side and position. Welded studs have no mounting hole.	Unverlierbare Befestigungsteile sind eigene Bauteile. Montagezeichnung mit Befestigungsart, Seite und Position beilegen. Schweißbolzen haben keine Bohrung.
 Weld marks are annotations. Supply a drawing showing the complete weld paths.	Schweißkanten sind Markierungen. Eine Zeichnung mit vollständigen Schweißnähten beilegen.
 Export separate laser artwork for each marked side in its folded face view.	Für jede markierte Seite eine separate Gravuransicht im gefalteten Zustand exportieren.
+Open project, drawing or model	Projekt, Zeichnung oder Modell öffnen
+ToskCAD, DXF, STEP and 3MF	ToskCAD, DXF, STEP und 3MF
+Open file…	Datei öffnen…
+Open a project, preview DXF or measure a STEP or 3MF model	Projekt öffnen, DXF ansehen oder STEP- bzw. 3MF-Modell vermessen
+Opening model…	Modell wird geöffnet…
+Model opened · Use Measure to inspect geometry. Save As creates a ToskCAD copy.	Modell geöffnet · Mit Messen die Geometrie prüfen. Speichern unter erstellt eine ToskCAD-Kopie.

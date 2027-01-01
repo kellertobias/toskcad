@@ -1195,8 +1195,7 @@ impl Application {
                     self.mode = Mode::Model;
                     self.tab = 0;
                 }
-                self.message =
-                    "Measure current B-rep geometry · choose A and B in Inspector".into();
+                self.message = "Measure · pick two references in the viewport".into();
             }
             Command::External(tool) => {
                 if !args.is_empty() {
@@ -2658,7 +2657,7 @@ impl Application {
                     egui::Popup::menu(&file).show(|ui| {
                     let groups: &[&[(&str, Command)]] = &[
                         &[("New Document", Command::New), ("New Window", Command::NewWindow)],
-                        &[("Open project or DXF…", Command::Open), ("Examples…", Command::Examples), ("Recover Projects…", Command::RecoverProjects)],
+                        &[("Open file…", Command::Open), ("Examples…", Command::Examples), ("Recover Projects…", Command::RecoverProjects)],
                         &[("Save Project", Command::Save), ("Save Project As…", Command::SaveAs), ("Close Project", Command::CloseProject)],
                         &[("Export viewport PNG…", Command::ExportViewportPng), ("Import…", Command::Import), ("Create recovery snapshot", Command::RecoverySnapshot)],
                     ];

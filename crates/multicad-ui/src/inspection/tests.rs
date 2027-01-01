@@ -87,7 +87,7 @@ fn native_scene(s: &Session) -> Arc<Scene> {
         .compile(s.document(), s.revision())
         .unwrap();
     let snapshot = m.snapshot();
-    let geometries = snapshot
+    let mut geometries = snapshot
         .shapes
         .iter()
         .map(|(id, shape)| {
@@ -123,7 +123,7 @@ fn native_scene(s: &Session) -> Arc<Scene> {
             )
         })
         .collect();
-    let instances = snapshot
+    let mut instances = snapshot
         .bodies
         .iter()
         .map(|(body, producer)| Instance {
@@ -133,6 +133,7 @@ fn native_scene(s: &Session) -> Arc<Scene> {
             color: [140, 170, 200, 255],
         })
         .collect();
+    crate::viewport::append_mesh_references(s.document(), &mut geometries, &mut instances).unwrap();
     Arc::new(
         Scene::new(
             SceneStamp {
@@ -244,6 +245,104 @@ fn click(m: &mut MeasurementInspector, s: &mut Session, ctx: &egui::Context, lab
         .drop_without_applying_deltas();
     }
 }
+#[test]
+fn imported_step_faces_keep_exact_measurements_and_allow_explicit_mesh_sampling() {
+    use multicad_kernel::rust_kernel::{Rational, step::write_box};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("block.stp");
+    let source = write_box(
+        [Rational::new(10, 1).unwrap(); 3],
+        [0.; 3],
+        [0., 0., 1.],
+        [1., 0., 0.],
+    )
+    .unwrap();
+    std::fs::write(&path, source).unwrap();
+    let mut s = Session::new(Document::new("STEP").unwrap()).unwrap();
+    let source = multicad_model::imports::read_step_file(&path).unwrap();
+    let imported =
+        model::imports::prepare_step_import(&s, 0, Actor::local(Channel::Ui), &source).unwrap();
+    s.commit(imported.model.prepared).unwrap();
+    let scene = native_scene(&s);
+    let (mut m, _) = inspector();
+    same_part_faces(&mut m, &s, &scene);
+    assert!(!m.mesh.enabled);
+    assert!((m.ready(&s).unwrap().minimum_mm - 10.).abs() < 1e-8);
+    let ctx = egui::Context::default();
+    crate::theme::configure(&ctx);
+    click(&mut m, &mut s, &ctx, "Mesh points");
+    assert!(m.mesh.enabled && m.query.is_none());
+    pick(&mut m, &s, &scene, camera(true), [5., 5., 10.]);
+    pick(&mut m, &s, &scene, camera(false), [5., 5., 0.]);
+    assert!((m.mesh.result().unwrap().2 - 10.).abs() < 1e-6);
+    click(&mut m, &mut s, &ctx, "Distance");
+    assert!(!m.mesh.enabled && m.mesh.result().is_none());
+}
+
+#[test]
+fn transformed_3mf_probes_visible_vertices_and_triangles_without_authoring_references() {
+    use multicad_core::{
+        exchange::LengthUnit,
+        model::imports::{
+            MeshReference,
+            mesh_file::{MeshFormat, decode_mesh_file},
+            prepare_mesh_reference,
+        },
+    };
+    use multicad_model::export::mesh::{BuildItem, MeshObject, three_mf};
+    let object = MeshObject {
+        name: "Wedge".into(),
+        vertices: vec![[0., 0., 0.], [10., 0., 0.], [0., 10., 0.], [0., 0., 8.]],
+        triangles: vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+    };
+    let build = BuildItem {
+        object: 0,
+        rotation: [[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]],
+        translation_mm: [10., 0., 0.],
+    };
+    let bytes = three_mf(&[object], &[build], LengthUnit::Centimeter).unwrap();
+    let mesh = decode_mesh_file(MeshFormat::ThreeMf, &bytes).unwrap();
+    let reference = MeshReference::from_import("wedge.3mf".into(), &mesh).unwrap();
+    let mut s = Session::new(Document::new("3MF").unwrap()).unwrap();
+    let add = prepare_mesh_reference(
+        &s,
+        0,
+        Actor::local(Channel::Ui),
+        EntityId::new(),
+        "Wedge".into(),
+        &reference,
+    )
+    .unwrap();
+    s.commit(add.prepared).unwrap();
+    let scene = native_scene(&s);
+    let before = s.document().clone();
+    let (mut m, state) = inspector();
+    m.tick(&s);
+    assert!(m.mesh.only && m.mesh.enabled);
+    let c = camera(false);
+    // Both clicks miss the actual tip by several pixels.
+    pick(&mut m, &s, &scene, c, [10.1, 10.1, 0.]);
+    pick(&mut m, &s, &scene, c, [0.2, 0.1, 0.]);
+    let (a, b, distance) = m.mesh.result().unwrap();
+    assert_eq!(a, [10., 10., 0.]);
+    assert_eq!(b, [0.; 3]);
+    assert!((distance - 200_f64.sqrt()).abs() < 1e-7);
+    assert!(viewport_metric_text(&mut m, &s, &scene, c, distance).contains('≈'));
+    // A fresh pair probes the actual triangle and chooses the nearer of
+    // two projected vertices seen from above.
+    pick(&mut m, &s, &scene, c, [7., 2., 0.]);
+    pick(&mut m, &s, &scene, camera(true), [10., 0., 8.]);
+    let (a, b, _) = m.mesh.result().unwrap();
+    assert!(a[2].abs() < 1e-6 && !m.mesh.points[0].unwrap().vertex);
+    assert_eq!(b, [10., 0., 8.]);
+    assert!(m.pin(&mut s, true, Channel::Ui).is_err());
+    assert!(state.lock().unwrap().requests.is_empty());
+    assert_eq!(s.document(), &before);
+    s.undo(s.revision(), Actor::local(Channel::Ui)).unwrap();
+    m.tick(&s);
+    assert!(m.mesh.result().is_none() && !m.mesh.enabled);
+}
+
 #[test]
 fn actual_same_part_face_picks_are_distinct_read_only_and_pin_is_undoable_metadata() {
     let (mut s, r) = fixture();

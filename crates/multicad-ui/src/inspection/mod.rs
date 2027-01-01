@@ -1,6 +1,7 @@
 //! Global read-only inspection; only explicit Pin/Update/Remove actions author
 //! metadata through the canonical shared transaction API.
 mod feed;
+mod mesh;
 mod paint;
 mod seam;
 use crate::{
@@ -27,6 +28,7 @@ enum Side {
 pub struct MeasurementInspector {
     feed: feed::Feed,
     active: bool,
+    mesh: mesh::MeshProbe,
     seam_mode: bool,
     picking: Option<Side>,
     filter: PickFilter,
@@ -64,6 +66,7 @@ impl Default for MeasurementInspector {
         Self {
             feed: Default::default(),
             active: false,
+            mesh: Default::default(),
             seam_mode: false,
             picking: None,
             filter: PickFilter::Faces,
@@ -92,7 +95,7 @@ impl MeasurementInspector {
         self.active
     }
     pub(crate) fn viewport_filter(&self) -> Option<PickFilter> {
-        (self.active && self.picking.is_some()).then_some(self.filter)
+        (self.active && !self.mesh.enabled && self.picking.is_some()).then_some(self.filter)
     }
     pub fn pending(&self) -> bool {
         self.feed.pending()
@@ -110,12 +113,16 @@ impl MeasurementInspector {
     }
     pub fn close(&mut self) {
         self.active = false;
+        self.mesh.clear();
         self.picking = None;
     }
     pub fn take_notice(&mut self) -> Option<(String, bool)> {
         self.notice.take()
     }
     pub fn tick(&mut self, s: &Session) {
+        if self.active {
+            self.refresh_mesh(s);
+        }
         if let Some(id) = self.selected_pin
             && s.document().get(id).is_none()
         {
@@ -147,6 +154,7 @@ impl MeasurementInspector {
         self.error = None;
     }
     fn reset(&mut self) {
+        self.mesh.clear();
         self.selection_cache = None;
         self.pick_cache = None;
         self.refs = [None, None];
@@ -210,23 +218,46 @@ impl MeasurementInspector {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, s: &mut Session, allow_pin: bool) {
         ui.strong(crate::localization::text("Measure"));
-        ui.horizontal_wrapped(|ui| {
-            for (seam, label) in [(false, "Distance"), (true, "Edge continuity")] {
-                if ui
-                    .selectable_label(self.seam_mode == seam, crate::localization::text(label))
-                    .clicked()
-                    && self.seam_mode != seam
+        if !self.mesh.only {
+            ui.horizontal_wrapped(|ui| {
+                for (seam, label) in [(false, "Distance"), (true, "Edge continuity")] {
+                    if ui
+                        .selectable_label(
+                            !self.mesh.enabled && self.seam_mode == seam,
+                            crate::localization::text(label),
+                        )
+                        .clicked()
+                        && (self.mesh.enabled || self.seam_mode != seam)
+                    {
+                        self.reset();
+                        self.mesh.enabled = false;
+                        self.seam_mode = seam;
+                        self.filter = if seam {
+                            PickFilter::Edges
+                        } else {
+                            PickFilter::Faces
+                        };
+                    }
+                }
+                if self.mesh.available
+                    && ui
+                        .selectable_label(
+                            self.mesh.enabled,
+                            crate::localization::text("Mesh points"),
+                        )
+                        .clicked()
+                    && !self.mesh.enabled
                 {
                     self.reset();
-                    self.seam_mode = seam;
-                    self.filter = if seam {
-                        PickFilter::Edges
-                    } else {
-                        PickFilter::Faces
-                    };
+                    self.mesh.enabled = true;
+                    self.seam_mode = false;
                 }
-            }
-        });
+            });
+        }
+        if self.mesh.enabled {
+            self.show_mesh(ui);
+            return;
+        }
         if self.seam_mode {
             self.show_seam(ui, s);
             return;
@@ -460,6 +491,10 @@ impl MeasurementInspector {
         }
     }
     pub fn pointer(&mut self, s: &Session, view: MeasurementViewport<'_>) {
+        if self.active && self.mesh.enabled {
+            self.mesh_pointer(s, view);
+            return;
+        }
         let MeasurementViewport {
             scene,
             camera,
@@ -544,6 +579,9 @@ impl MeasurementInspector {
         if !self.active {
             return Err("Start Measure first".into());
         }
+        if self.mesh.enabled {
+            return Err("Pick a mesh point in the viewport".into());
+        }
         let next_pair = self.picking.is_none() && self.query.is_some();
         let side = self
             .picking
@@ -584,6 +622,15 @@ impl MeasurementInspector {
         self.query.is_some()
     }
 }
+fn axis_components(ui: &mut egui::Ui, d: [f64; 3]) {
+    let unit = crate::preferences::length_unit();
+    ui.label(format!(
+        "ΔX {} · ΔY {} · ΔZ {}",
+        unit.format_signed_mm(d[0]),
+        unit.format_signed_mm(d[1]),
+        unit.format_signed_mm(d[2])
+    ));
+}
 fn values(ui: &mut egui::Ui, v: &MeasurementValues) {
     ui.strong(crate::localization::localized_format!(
         "Minimum distance · {}",
@@ -591,13 +638,7 @@ fn values(ui: &mut egui::Ui, v: &MeasurementValues) {
         crate::preferences::format_mm(v.minimum_mm)
     ));
     if let Some(d) = v.axis_components_mm {
-        let unit = crate::preferences::length_unit();
-        ui.label(format!(
-            "ΔX {} · ΔY {} · ΔZ {}",
-            unit.format_signed_mm(d[0]),
-            unit.format_signed_mm(d[1]),
-            unit.format_signed_mm(d[2])
-        ));
+        axis_components(ui, d);
     } else if let Some(message) = &v.axis_warning {
         ui.small(message);
     }

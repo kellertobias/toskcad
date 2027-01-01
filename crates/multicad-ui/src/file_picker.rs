@@ -6,7 +6,7 @@ pub enum Kind {
     ScriptEditor,
     ImportPreferences,
     ExportPreferences,
-    /// File → Open accepts native projects and read-only DXF previews.
+    /// File → Open accepts native projects, DXF previews and STEP or 3MF models.
     OpenDocument,
     OpenProject,
     SaveProject,

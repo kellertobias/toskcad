@@ -28,6 +28,28 @@ pub fn is_dxf_path(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("dxf"))
 }
 
+/// External models can be opened as independent tabs, never as native save paths.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ModelFile {
+    Step,
+    ThreeMf,
+}
+
+pub fn model_file(path: &Path) -> Option<ModelFile> {
+    let ext = path.extension()?.to_str()?;
+    if ext.eq_ignore_ascii_case("step") || ext.eq_ignore_ascii_case("stp") {
+        Some(ModelFile::Step)
+    } else if ext.eq_ignore_ascii_case("3mf") {
+        Some(ModelFile::ThreeMf)
+    } else {
+        None
+    }
+}
+
+pub fn is_desktop_document(path: &Path) -> bool {
+    is_project_path(path) || is_dxf_path(path) || model_file(path).is_some()
+}
+
 /// True only for the current `.tcd` extension (any case).
 pub fn is_current_project_path(path: &Path) -> bool {
     path.extension()

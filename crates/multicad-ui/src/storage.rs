@@ -174,6 +174,11 @@ pub enum FileRequest {
         mode: SaveMode,
     },
     Open(PathBuf),
+    OpenModel(
+        PathBuf,
+        multicad_core::project_path::ModelFile,
+        Option<crate::mechanical_import::MechanicalImportBackendRef>,
+    ),
     Import(PathBuf),
     ReadHeightMap(PathBuf),
     ReadImage(PathBuf),
@@ -206,6 +211,7 @@ pub enum FileResult {
     HeightMap(Result<multicad_core::model::SurfaceStructurePattern, String>),
     Image(Result<multicad_core::model::imports::raster::Image, String>),
     Mesh(Result<multicad_core::model::imports::MeshReference, String>),
+    Model(Result<Document, String>),
     Saved(Result<SavedProject, StorageError>),
     Loaded(Result<Box<LoadedProject>, StorageError>),
     Snapshot(Result<RecoveryEntry, StorageError>),
@@ -229,6 +235,56 @@ fn write_sheet_dxf(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> 
     file.persist_noclobber(path).map_err(|e| e.error)?;
     Ok(())
 }
+fn read_mesh(path: &Path) -> Result<multicad_core::model::imports::MeshReference, String> {
+    use multicad_core::model::imports::{MeshReference, mesh_file::read_mesh_file};
+    let name = path
+        .file_name()
+        .ok_or("The mesh needs a file name")?
+        .to_string_lossy()
+        .into_owned();
+    MeshReference::from_import(name, &read_mesh_file(path)?).map_err(|error| error.to_string())
+}
+
+/// Prepare a standalone model on the file worker, without involving the active
+/// project's history, placement tool or save destination.
+fn open_model(
+    path: &Path,
+    format: multicad_core::project_path::ModelFile,
+    backend: Option<&dyn crate::mechanical_import::MechanicalImportBackend>,
+) -> Result<Document, String> {
+    use multicad_core::{
+        commands::{Actor, Channel, Session},
+        model::imports,
+        project_path::ModelFile,
+    };
+    let stem = path
+        .file_stem()
+        .ok_or("Choose a model file")?
+        .to_string_lossy();
+    let name = stem.trim();
+    let session =
+        Session::new(Document::new(name).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let actor = Actor::local(Channel::Ui);
+    let model = match format {
+        ModelFile::Step => {
+            let file = backend
+                .ok_or("STEP import is unavailable in this host")?
+                .read_step(path)?;
+            imports::prepare_step_import(&session, 0, actor, &file).map(|p| p.model)
+        }
+        ModelFile::ThreeMf => imports::prepare_mesh_reference(
+            &session,
+            0,
+            actor,
+            EntityId::new(),
+            name.to_owned(),
+            &read_mesh(path)?,
+        ),
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(model.prepared.document().clone())
+}
+
 impl FileWorker {
     pub fn new(mut storage: Box<dyn DocumentStorage>) -> Result<Self, String> {
         let (send, receive) = mpsc::sync_channel::<(u64, FileRequest)>(4);
@@ -299,20 +355,10 @@ impl FileWorker {
                                         .map_err(|e| e.to_string())
                                 }),
                         ),
-                        FileRequest::ReadMesh(path) => FileResult::Mesh((|| {
-                            use multicad_core::model::imports::{
-                                MeshReference, mesh_file::read_mesh_file,
-                            };
-                            let name = path
-                                .file_name()
-                                .ok_or("The mesh needs a file name")?
-                                .to_string_lossy()
-                                .into_owned();
-                            let mesh = read_mesh_file(&path)?;
-                            MeshReference::from_import(name, &mesh)
-                                .map_err(|error| error.to_string())
-                        })(
-                        )),
+                        FileRequest::ReadMesh(path) => FileResult::Mesh(read_mesh(&path)),
+                        FileRequest::OpenModel(path, format, backend) => {
+                            FileResult::Model(open_model(&path, format, backend.as_deref()))
+                        }
                         FileRequest::Import(path) => {
                             FileResult::Loaded(storage.import_source(&path).map(Box::new))
                         }

@@ -9,6 +9,7 @@ use std::{
 };
 pub(super) mod cut;
 mod fdm_review;
+mod mesh_measure;
 pub use fdm_review::{AidReview, ExactContact, SurfacePoint};
 type Point = [f64; 3];
 fn dot(a: Point, b: Point) -> f64 {
@@ -2232,12 +2233,13 @@ impl Scene {
         self.pick_face_filtered(ray, section, Some(instance))
     }
 
-    fn pick_face_filtered(
+    // Keep dense mesh hover sampling independent of topology snapshots.
+    fn closest_face(
         &self,
         ray: Ray,
         section: Option<super::SectionPlane>,
         receiver: Option<EntityId>,
-    ) -> Option<Hit> {
+    ) -> Option<(&Instance, f64, u32)> {
         if self.scope == SceneScope::Presentation {
             return None;
         }
@@ -2260,11 +2262,17 @@ impl Scene {
                 best = Some((instance, distance, face));
             }
         }
-        let (instance, distance, face) = best?;
         // View-only caps occlude but cannot become modeling references.
-        if face >= cut::CAP {
-            return None;
-        }
+        best.filter(|(_, _, face)| *face < cut::CAP)
+    }
+
+    fn pick_face_filtered(
+        &self,
+        ray: Ray,
+        section: Option<super::SectionPlane>,
+        receiver: Option<EntityId>,
+    ) -> Option<Hit> {
+        let (instance, distance, face) = self.closest_face(ray, section, receiver)?;
         let key = TopologyKey {
             kind: TopologyKind::Face,
             ordinal: face,

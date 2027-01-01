@@ -74,6 +74,19 @@ impl Scene {
         Ray::new(ray.point(offset), ray.direction()).ok()
     }
 
+    pub(super) fn pick_radius_mm(&self, camera: Camera, rect: Rect, radius: f32) -> f64 {
+        let distance = camera.eye_distance(rect.height());
+        let max_depth = self.world_bounds().map_or(distance, |bounds| {
+            distance.max(camera.bounds_depths(bounds, rect.height())[1] as f32)
+        });
+        (radius / camera.scale
+            * if camera.perspective {
+                max_depth / distance
+            } else {
+                1.
+            }) as f64
+    }
+
     /// Screen-space tolerance is independent of manufacturing precision. Auto
     /// prefers vertices, then B-rep edges, then the nearest face.
     pub fn pick_screen(
@@ -129,16 +142,7 @@ impl Scene {
                 .filter(|hit| accept(hit.instance, hit.key));
         }
         let radius = 7.;
-        let distance = camera.eye_distance(rect.height());
-        let max_depth = self.world_bounds().map_or(distance, |bounds| {
-            distance.max(camera.bounds_depths(bounds, rect.height())[1] as f32)
-        });
-        let world_radius = (radius / camera.scale
-            * if camera.perspective {
-                max_depth / distance
-            } else {
-                1.
-            }) as f64;
+        let world_radius = self.pick_radius_mm(camera, rect, radius);
         let mut candidates = vec![];
         let project = |p: [f64; 3]| camera.project(p.map(|v| v as f32), rect);
         for instance in self.instances() {

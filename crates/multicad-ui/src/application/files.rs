@@ -42,6 +42,7 @@ pub(super) enum PendingFile {
         source: Document,
         mode: SaveMode,
     },
+    OpenModel(PathBuf),
     Open {
         path: PathBuf,
         imported: bool,
@@ -187,6 +188,30 @@ impl Application {
             self.file_document = None;
             self.message_error = false;
             self.message.clear();
+            return Ok(());
+        }
+        if let Some(format) = multicad_core::project_path::model_file(&path) {
+            if self.file_busy() {
+                return Err("A file operation is still running".into());
+            }
+            self.file_action = None;
+            self.file_document = None;
+            if let Some(index) = self
+                .projects
+                .iter()
+                .position(|p| p.imported_from.as_ref() == Some(&path))
+            {
+                self.activate_project(index);
+                return Ok(());
+            }
+            let id = self.storage.submit(FileRequest::OpenModel(
+                path.clone(),
+                format,
+                self.mechanical_imports.clone(),
+            ))?;
+            self.pending_files.insert(id, PendingFile::OpenModel(path));
+            self.message = crate::localization::text("Opening model…").into();
+            self.message_error = false;
             return Ok(());
         }
         if let Some(result) = self.redirect_bundled_open(&path) {
@@ -647,6 +672,19 @@ impl Application {
                 self.file_action = None;
                 self.file_document = None;
                 self.replacement = None;
+            }
+            (PendingFile::OpenModel(path), FileResult::Model(result)) => {
+                let mut p =
+                    Project::new(result.map_err(|error| format!("{} · {error}", path.display()))?)?;
+                // A viewing session can close immediately. The first edit marks
+                // the tab dirty and Save always requests a native destination.
+                p.session.mark_saved(0).map_err(|e| e.to_string())?;
+                p.imported_from = Some(path);
+                p.view.mode = Mode::Model;
+                p.view.workspace = "Common".into();
+                self.add_loaded_project(p, vec![], crate::localization::text(
+                    "Model opened · Use Measure to inspect geometry. Save As creates a ToskCAD copy.",
+                ));
             }
             (PendingFile::Open { path, imported }, FileResult::Loaded(result)) => {
                 let loaded = result.map_err(|e| e.to_string())?;

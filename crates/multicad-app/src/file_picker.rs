@@ -26,7 +26,7 @@ impl FilePicker for NativePicker {
         let mut dialog = self.parent.clone().set_title(text(match request.kind {
             Kind::ImportPreferences => "Import settings",
             Kind::ExportPreferences => "Export settings",
-            Kind::OpenDocument => "Open project or DXF",
+            Kind::OpenDocument => "Open project, drawing or model",
             Kind::OpenProject => "Open ToskCAD project",
             Kind::ScriptEditor => "Choose editor",
             Kind::SaveProject => "Save ToskCAD project",
@@ -48,8 +48,8 @@ impl FilePicker for NativePicker {
         dialog = match request.kind {
             Kind::OpenDocument => {
                 let mut extensions = multicad_core::project_path::OPEN_EXTENSIONS.to_vec();
-                extensions.extend(["dxf", "DXF"]);
-                dialog.add_filter(text("ToskCAD projects and DXF drawings"), &extensions)
+                extensions.extend(["dxf", "DXF", "step", "STEP", "stp", "STP", "3mf", "3MF"]);
+                dialog.add_filter(text("ToskCAD, DXF, STEP and 3MF"), &extensions)
             }
             Kind::ImportPreferences | Kind::ExportPreferences => {
                 dialog.add_filter(text("ToskCAD settings"), &["json"])
