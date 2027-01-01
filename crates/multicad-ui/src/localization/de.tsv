@@ -6341,3 +6341,32 @@ Opening model…	Modell wird geöffnet…
 Model opened · Use Measure to inspect geometry. Save As creates a ToskCAD copy.	Modell geöffnet · Mit Messen die Geometrie prüfen. Speichern unter erstellt eine ToskCAD-Kopie.
 Removed from the source board.	Aus der Quellplatine entfernt.
 Estimated envelope. Check fit with a STEP model.	Geschätzte Hülle. Passung mit einem STEP-Modell prüfen.
+Columns	Spalten
+Separate or clear the opening in the last column first.	Zuerst das Fach in der letzten Spalte trennen oder leeren.
+Click an opening in Front to add doors, drawers or a clothes rail.	In der Vorderansicht ein Fach anklicken, um Türen, Schubladen oder eine Kleiderstange hinzuzufügen.
+Compartments	Fächer
+Clear opening	Fach leeren
+Base opening	Unteres Fach
+Join next	Rechts verbinden
+Clear the next opening before joining.	Vor dem Verbinden das nächste Fach leeren.
+This opening reaches the last column.	Das Fach reicht bis zur letzten Spalte.
+Separate last	Rechts trennen
+Turn off pin rows before separating a full-width opening.	Vor dem Trennen eines durchgehenden Fachs die Lochreihen deaktivieren.
+Keep dividers behind doors	Trennwände hinter den Türen behalten
+A wide drawer or rail needs an open span.	Durchgehende Schubladen und Kleiderstangen brauchen ein Fach ohne Trennwände.
+Join all columns without dividers for adjustable shelves or pin rows.	Für verstellbare Böden oder Lochreihen alle Spalten ohne Trennwände verbinden.
+Single	Einzeltür
+Double	Doppeltür
+Swing-out	Topfscharnier
+Piano	Klavierband
+Barrel	Rollenband
+Hinges on right	Scharniere rechts
+Left door width	Breite der linken Tür
+The right door takes the remaining width.	Die rechte Tür erhält die restliche Breite.
+Meeting lip	Anschlagleiste
+Drawers	Schubladen
+Clothes rail	Kleiderstange
+Rail below opening top	Abstand zur Fachdecke
+Drawers sit below the hanging space.	Die Schubladen liegen unter dem Hängefach.
+System 32 hole rows	System-32-Lochreihen
+This opening spans one column.	Dieses Fach umfasst eine Spalte.

@@ -395,3 +395,106 @@ fn short_partial_heights_keep_the_shelf_preview_inside_the_carcass() {
         assert!(!sketch.marks.is_empty());
     }
 }
+
+#[test]
+fn wardrobe_front_click_selects_the_right_column_without_rebuilding() {
+    let s = session();
+    let mut form = CabinetPanel::cabinet(s.document(), "Wardrobe".into());
+    form.options.as_mut().unwrap().columns = 2;
+    let stamp = form.stamp();
+    let guide = form.guide(s.document(), s.revision()).unwrap();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640., 480.));
+    let mut camera = crate::camera::Camera {
+        perspective: false,
+        ..Default::default()
+    };
+    camera.look_from([0., -1., 0.]);
+    camera.fit(&guide.fit_points(), rect);
+    let [x, y, _] = camera.project([450., 0., 200.], rect);
+    let ctx = egui::Context::default();
+    for events in [vec![], click(egui::pos2(x, y))] {
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+                assert!(!form.drag_shelf(&response, camera, &s));
+            },
+        )
+        .drop_without_applying_deltas();
+    }
+    let painted = settle(&ctx, &mut form, &s, 260.);
+    assert_eq!(form.stamp(), stamp);
+    assert_eq!(
+        form.guide(s.document(), s.revision()).unwrap().selected_bay,
+        Some(model::opening_key(0, 1))
+    );
+    let doors = find(&painted, "Double").unwrap();
+    frame(&ctx, &mut form, &s, 260., click(doors.center()));
+    let painted = settle(&ctx, &mut form, &s, 260.);
+    let options = form.options.as_ref().unwrap();
+    assert_eq!(
+        (
+            options.compartments[0].column,
+            options.compartments[0].doors
+        ),
+        (1, 2)
+    );
+    assert_ne!(form.stamp(), stamp);
+    for title in ["Swing-out", "Piano", "Barrel", "1:2", "2:1", "Clothes rail"] {
+        let bounds = find(&painted, title).unwrap_or_else(|| panic!("missing {title}"));
+        assert!(
+            bounds.right() <= 260.,
+            "{title} extends past inspector: {bounds:?}"
+        );
+    }
+    for (label, initial, input) in [("Left door width", "50", "61.5"), ("Drawers", "0", "2")] {
+        let painted = settle(&ctx, &mut form, &s, 260.);
+        let y = find(&painted, label).unwrap().bottom();
+        let (_, field) = painted
+            .texts
+            .iter()
+            .find(|(t, r)| r.top() > y && t == initial)
+            .expect("numeric field");
+        frame(&ctx, &mut form, &s, 260., click(field.center()));
+        frame(&ctx, &mut form, &s, 260., vec![]);
+        let typed = frame(&ctx, &mut form, &s, 260., replace_text(input));
+        assert!(matches!(typed.event, Some(ModelEvent::Changed)), "{label}");
+    }
+    let right = form.options.as_ref().unwrap().compartments[0];
+    assert_eq!((right.left_percent, right.drawers), (61.5, 2));
+    assert!(form.guide(s.document(), s.revision()).is_some());
+}
+
+#[test]
+fn wardrobe_schematic_matches_divider_removal_for_each_opening() {
+    let s = session();
+    let mut form = CabinetPanel::cabinet(s.document(), "Columns".into());
+    let stocks = panel_stocks(s.document());
+    let panel_count = |form: &CabinetPanel| {
+        form.schematic(s.document(), &stocks)
+            .marks
+            .into_iter()
+            .filter(|m| matches!(m, Mark::Path { fill: true, .. }))
+            .count()
+    };
+    let base = panel_count(&form);
+    form.options.as_mut().unwrap().columns = 3;
+    assert_eq!(panel_count(&form), base + 4);
+    form.options
+        .as_mut()
+        .unwrap()
+        .compartments
+        .push(model::CabinetCompartment {
+            span: 3,
+            doors: 2,
+            ..Default::default()
+        });
+    assert_eq!(panel_count(&form), base + 2);
+    form.options.as_mut().unwrap().compartments[0].keep_dividers = true;
+    assert_eq!(panel_count(&form), base + 4);
+}

@@ -251,6 +251,20 @@ pub fn carcass_guide(
                 edges.push([corners[i], corners[(i + 1) % 4]]);
             }
         }
+        for divider in r
+            .panels
+            .iter()
+            .filter(|p| matches!(p.role, PanelRole::Divider { .. }))
+        {
+            let b = divider.panel;
+            let up = mul(b.v, b.width_mm);
+            let side = mul(b.normal(), b.thickness_mm);
+            let a = b.origin;
+            let corners = [a, add(a, side), add(add(a, side), up), add(a, up)];
+            for i in 0..4 {
+                edges.push([corners[i], corners[(i + 1) % 4]]);
+            }
+        }
         let toe = c
             .toe_clearance
             .value_in(multicad_core::parameters::Unit::Millimeter, Some(&p))?;
@@ -339,10 +353,10 @@ pub fn carcass_guide(
                 (
                     o.key,
                     [
-                        at(0., 0., o.floor),
-                        at(w, 0., o.floor),
-                        at(w, 0., o.ceiling),
-                        at(0., 0., o.ceiling),
+                        at(o.left, 0., o.floor),
+                        at(o.right, 0., o.floor),
+                        at(o.right, 0., o.ceiling),
+                        at(o.left, 0., o.ceiling),
                     ],
                 )
             })
@@ -356,29 +370,55 @@ pub fn carcass_guide(
     })
 }
 
+fn project_opening(corners: [[f64; 3]; 4], camera: Camera, rect: egui::Rect) -> [egui::Pos2; 4] {
+    corners.map(|a| {
+        let [x, y, _] = camera.project(a.map(|v| v as f32), rect);
+        egui::pos2(x, y)
+    })
+}
+
 impl CabinetGuide {
+    pub(super) fn opening_at(
+        &self,
+        camera: Camera,
+        rect: egui::Rect,
+        pos: egui::Pos2,
+    ) -> Option<u32> {
+        if camera.perspective || !rect.contains(pos) {
+            return None;
+        }
+        self.openings.iter().find_map(|(key, corners)| {
+            let [a, b, _, d] = project_opening(*corners, camera, rect);
+            let inside = |axis: egui::Vec2| {
+                axis.length_sq() > 0. && (0. ..=axis.length_sq()).contains(&axis.dot(pos - a))
+            };
+            (inside(b - a) && inside(d - a)).then_some(*key)
+        })
+    }
+
     pub(crate) fn paint_opening(&self, painter: &egui::Painter, camera: Camera, rect: egui::Rect) {
         let Some(key) = self.selected_bay else { return };
         let Some((_, corners)) = self.openings.iter().find(|(k, _)| *k == key) else {
             return;
         };
-        let points = corners.map(|a| {
-            let [x, y, _] = camera.project(a.map(|v| v as f32), rect);
-            egui::pos2(x, y)
-        });
+        let points = project_opening(*corners, camera, rect);
         let color = egui::Color32::from_rgb(50, 201, 250);
         painter.add(egui::Shape::convex_polygon(
             points.to_vec(),
             color.gamma_multiply(0.13),
             egui::Stroke::new(2., color),
         ));
-        painter.text(
-            points[0] + egui::vec2(6., -5.),
-            egui::Align2::LEFT_BOTTOM,
-            model::bay_label(key),
-            egui::FontId::proportional(13.),
-            color,
-        );
+        let label = model::bay_label(key);
+        let galley = painter.layout_no_wrap(label, egui::FontId::proportional(13.), color);
+        if galley.size().x + 12. <= points[0].distance(points[1])
+            && galley.size().y + 10. <= points[0].distance(points[3])
+        {
+            painter.galley(
+                points[0] + egui::vec2(6., -5. - galley.size().y),
+                galley,
+                color,
+            );
+        }
     }
 
     pub(super) fn shelf_at(

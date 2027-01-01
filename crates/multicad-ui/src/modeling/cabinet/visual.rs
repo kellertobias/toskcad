@@ -5,7 +5,7 @@
 //! own small drawings so each option shows what it produces.
 use super::super::diagram::{Diagram, Key, Line, Notation, legible};
 use super::BackKind;
-use multicad_core::model::Construction;
+use multicad_core::model::{CabinetCompartment, Construction, divider_columns};
 use std::sync::OnceLock;
 
 pub(super) const WIDTH: Key = "cabinet.width";
@@ -46,7 +46,9 @@ pub(super) struct Shelf {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct Values {
+pub(super) struct Values<'a> {
+    pub columns: u8,
+    pub compartments: &'a [CabinetCompartment],
     pub width: Option<f64>,
     pub height: Option<f64>,
     pub depth: Option<f64>,
@@ -122,7 +124,7 @@ pub(super) fn back_art(back: BackKind) -> Diagram {
 }
 
 /// The draft carcass, proportioned from its current values.
-pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
+pub(super) fn carcass(choices: &Choices, v: &Values<'_>) -> Diagram {
     let w = legible(v.width, 600., 50., 1e6);
     let h = legible(v.height, 720., 0.2 * w, 6. * w);
     let depth = legible(v.depth, 560., 0.15 * w, 3. * w);
@@ -202,6 +204,7 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
         );
     }
     let interior = (toe + t, ceiling);
+    let mut fixed = Vec::new();
     for (index, shelf) in v.shelves.iter().enumerate() {
         let fallback = interior.0
             + (interior.1 - interior.0) * (index + 1) as f32 / (v.shelves.len() + 1) as f32;
@@ -240,6 +243,7 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
         d = d.rect(x0 + start, y, x0 + start + shelf_depth, y + t);
         let (underside, shelf_depth_key) = shelf_keys(shelf.slot);
         if !shelf.adjustable {
+            fixed.push((y, shelf.slot + 1));
             d = d.leader(
                 underside,
                 [0.5 * w, y],
@@ -266,6 +270,22 @@ pub(super) fn carcass(choices: &Choices, v: &Values) -> Diagram {
                     Notation::Length,
                     "Shelf depth",
                 );
+        }
+    }
+    // Match the divider pattern even when incomplete dimensions prevent a native preview.
+    if v.columns > 1 {
+        fixed.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let pitch = (w - t) / f32::from(v.columns);
+        let (mut floor, mut bay) = (interior.0, 0);
+        for (top, next) in fixed.into_iter().chain([(ceiling, 0)]) {
+            if top > floor {
+                for boundary in divider_columns(bay, v.columns, v.compartments) {
+                    let x = f32::from(boundary) * pitch;
+                    d = d.rect(x, floor, x + t, top);
+                }
+            }
+            floor = top + t;
+            bay = next;
         }
     }
     d.dim(WIDTH, [0., toe], [w, toe], -16., Notation::Length, "Width")

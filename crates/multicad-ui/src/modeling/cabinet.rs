@@ -458,6 +458,19 @@ impl CabinetPanel {
             .hover_pos()
             .and_then(|pos| guide.shelf_at(camera, response.rect, pos));
         let primary = egui::PointerButton::Primary;
+        if hover.is_none()
+            && let Some(key) = response
+                .hover_pos()
+                .and_then(|pos| guide.opening_at(camera, response.rect, pos))
+        {
+            response.ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            if response.clicked_by(primary)
+                && let Some(options) = &mut self.options
+            {
+                options.select_opening(key);
+                response.ctx.request_repaint();
+            }
+        }
         if response.ctx.input(|i| i.pointer.button_pressed(primary)) {
             self.shelf_drag = hover.zip(response.hover_pos());
         }
@@ -1058,6 +1071,11 @@ impl CabinetPanel {
         };
         let body = thickness(self.stock);
         let values = visual::Values {
+            columns: self.options.as_ref().map_or(1, |o| o.columns),
+            compartments: self
+                .options
+                .as_ref()
+                .map_or(&[], |o| o.compartments.as_slice()),
             width: value(&self.width),
             height: value(&self.height),
             depth: value(&self.depth),
@@ -1145,6 +1163,7 @@ impl CabinetPanel {
             "Outside depth, back included",
         );
         if let Some(options) = &mut self.options {
+            changed |= options.show_compartments(ui, document);
             changed |= link.field(
                 ui,
                 visual::TOE,
@@ -2520,6 +2539,78 @@ pub(in crate::modeling) mod tests {
         assert!(cabinet_edit::carcass_target(doc, fitting.id).is_some());
         Compiler::default().compile(doc, 1).unwrap();
     }
+    #[test]
+    fn wardrobe_columns_preserve_spans_and_fittings_when_reopened() {
+        let s = session();
+        let mut form = CabinetPanel::cabinet(s.document(), "Wardrobe".into());
+        form.width = field(1200., "mm");
+        form.height = field(1800., "mm");
+        let ctx = egui::Context::default();
+        for label in [
+            "3",
+            "Join next",
+            "Double",
+            "Piano",
+            "2:1",
+            "Left",
+            "Clothes rail",
+        ] {
+            inspector_click(&ctx, &mut form, &s, label);
+        }
+        let cfg = form.options.as_ref().unwrap().spec(s.document()).unwrap();
+        assert_eq!(cfg.columns, 3);
+        assert_eq!(
+            cfg.compartments,
+            [model::CabinetCompartment {
+                doors: 2,
+                span: 2,
+                hinge: model::CabinetHinge::Piano,
+                lip: model::CabinetLip::Left,
+                left_percent: 200. / 3.,
+                rail_drop_mm: 80,
+                ..Default::default()
+            }]
+        );
+        let guide = form.guide(s.document(), s.revision()).unwrap();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
+        let mut camera = crate::camera::Camera {
+            perspective: false,
+            ..Default::default()
+        };
+        camera.look_from([0., -1., 0.]);
+        camera.fit(&guide.fit_points(), rect);
+        let pick = |x| {
+            let [u, v, _] = camera.project([x, 0., 200.], rect);
+            guide.opening_at(camera, rect, egui::pos2(u, v))
+        };
+        assert_eq!(pick(200.), Some(0));
+        assert_eq!(pick(600.), Some(0));
+        assert_eq!(pick(1000.), Some(model::opening_key(0, 2)));
+        form.options
+            .as_mut()
+            .unwrap()
+            .select_opening(model::opening_key(0, 2));
+        inspector_click(&ctx, &mut form, &s, "Single");
+        form.options.as_mut().unwrap().select_opening(0);
+        // Joining across a configured neighbour must not destroy its contents.
+        inspector_click(&ctx, &mut form, &s, "Join next");
+        let cfg = form.options.as_ref().unwrap().spec(s.document()).unwrap();
+        assert_eq!(cfg.compartments.len(), 2);
+        assert_eq!(cfg.compartments[0].span, 2);
+        assert_eq!(cfg.compartments[1].doors, 1);
+        assert_eq!(cfg.compartments[1].hinge, model::CabinetHinge::Swing);
+        let prepared = form
+            .request(s.document(), true)
+            .unwrap()
+            .prepare(&s, ui())
+            .unwrap();
+        let doc = prepared.prepared.document();
+        let fitting = model::cabinet_fittings(doc).next().unwrap();
+        let target = cabinet_edit::carcass_target(doc, fitting.id).unwrap();
+        let reopened = CabinetPanel::existing(doc, target.feature).unwrap();
+        assert_eq!(reopened.options.unwrap().spec(doc).unwrap(), cfg);
+    }
+
     #[test]
     fn open_top_rail_is_independent_of_toe_kicks_in_preview() {
         let s = session();

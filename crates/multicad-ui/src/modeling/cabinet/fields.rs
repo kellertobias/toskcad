@@ -1,5 +1,6 @@
 //! Explicit Cabinet controls. Each row keeps its canonical shelf slot while
 //! the shared typed definition drives Preview, Apply and the viewport guide.
+mod openings;
 use super::*;
 use crate::modeling::{
     diagram::{DiagramLink, Key},
@@ -146,7 +147,9 @@ pub(super) struct CabinetFields {
     pub(super) rear_plinth: bool,
     pub(super) stock: Option<EntityId>,
     shelves: Vec<ShelfFields>,
-    compartments: Vec<model::CabinetCompartment>,
+    pub(super) columns: u8,
+    pub(super) compartments: Vec<model::CabinetCompartment>,
+    reveal_opening: bool,
     pub(super) selected_bay: Option<u32>,
     domino: bool,
     dowels: DowelFields,
@@ -163,87 +166,6 @@ pub(super) fn value(
         .value_in(multicad_core::parameters::Unit::Millimeter, Some(p))
 }
 impl CabinetFields {
-    fn show_compartments(
-        &mut self,
-        ui: &mut egui::Ui,
-        doc: &Document,
-        p: Option<&EvaluatedParameters>,
-    ) -> bool {
-        let mut changed = false;
-        let mut keys: Vec<_> = self
-            .shelves
-            .iter()
-            .filter(|s| !s.adjustable)
-            .map(|s| {
-                let z = p
-                    .and_then(|p| value(&s.underside, doc, p).ok())
-                    .unwrap_or_default();
-                (s.key + 1, z)
-            })
-            .collect();
-        keys.sort_by(|a, b| a.1.total_cmp(&b.1));
-        keys.insert(0, (0, 0.));
-        let mut selected = self.selected_bay.unwrap_or(0);
-        if !keys.iter().any(|(k, _)| *k == selected) {
-            selected = 0;
-        }
-        let panel =
-            egui::CollapsingHeader::new(crate::localization::text("Compartments")).show(ui, |ui| {
-                ui.small("Select an opening to highlight it in both views.");
-                for (key, _) in keys {
-                    let label = model::bay_label(key);
-                    if ui.selectable_label(selected == key, label).clicked() {
-                        selected = key;
-                    }
-                }
-                ui.separator();
-                let mut row = self
-                    .compartments
-                    .iter()
-                    .find(|r| r.bay == selected)
-                    .copied()
-                    .unwrap_or(model::CabinetCompartment {
-                        bay: selected,
-                        ..Default::default()
-                    });
-                ui.push_id(("opening", selected), |ui| {
-                    ui.label("Doors");
-                    ui.horizontal_wrapped(|ui| {
-                        for (n, title) in [(0, "None"), (1, "Single"), (2, "Double")] {
-                            changed |= ui.selectable_value(&mut row.doors, n, title).changed();
-                        }
-                    });
-                    if row.doors == 1 {
-                        changed |= ui
-                            .checkbox(&mut row.right_hinge, "Hinges on right")
-                            .changed();
-                    }
-                    changed |= crate::numeric_field::NumericField::new("Drawers", "count")
-                        .value(ui, &mut row.drawers, 0..=12)
-                        .input
-                        .changed();
-                    if row.drawers > 0 {
-                        ui.small("Drawers fit below adjustable shelves and behind doors.");
-                    }
-                    changed |= ui.checkbox(&mut row.pins, "System 32 hole rows").changed();
-                    ui.small("Adjustable shelves include their support rows automatically.");
-                    if row.enabled() && ui.button("Clear opening").clicked() {
-                        row = model::CabinetCompartment::default();
-                        changed = true;
-                    }
-                });
-                if changed {
-                    self.compartments.retain(|r| r.bay != selected);
-                    if row.enabled() {
-                        self.compartments.push(row);
-                    }
-                    self.compartments.sort_by_key(|r| r.bay);
-                }
-            });
-        self.selected_bay = panel.body_returned.map(|_| selected);
-        changed
-    }
-
     pub(super) fn move_shelf(
         &mut self,
         document: &Document,
@@ -278,7 +200,9 @@ impl CabinetFields {
             front_plinth: false,
             rear_plinth: false,
             stock,
+            columns: 1,
             compartments: vec![],
+            reveal_opening: false,
             selected_bay: None,
             shelves: vec![ShelfFields {
                 key: 0,
@@ -300,6 +224,7 @@ impl CabinetFields {
         out.toe = of(&c.toe_clearance, "mm")?;
         out.front_plinth = c.front_plinth;
         out.rear_plinth = c.rear_plinth;
+        out.columns = c.columns;
         out.compartments = c.compartments.clone();
         out.shelves = c
             .shelves
@@ -336,6 +261,7 @@ impl CabinetFields {
             upper_rail_height: None,
             rear_plinth: self.rear_plinth,
             shelf_stock: self.stock.ok_or("Choose the default shelf stock")?,
+            columns: self.columns,
             compartments: self.compartments.clone(),
             shelves: self
                 .shelves
@@ -653,7 +579,6 @@ impl CabinetFields {
             changed = true;
         }
         ui.separator();
-        changed |= self.show_compartments(ui, d, parameters.as_ref());
         ui.strong(crate::localization::text("Fixed connections"));
         ui.small(crate::localization::text("Side, top or rail, bottom and fixed-shelf connections. The back retains its inset or overlay construction."));
         ui.horizontal(|ui| {
