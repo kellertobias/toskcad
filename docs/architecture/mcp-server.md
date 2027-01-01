@@ -87,6 +87,20 @@ share one revision sequence and history.
 - **Exports.** `export_step` writes only into `--export-dir`, using a bare
   `.step` or `.stp` file name. It writes to a hidden partial file, reads the file
   back, then renames it. It fails without an export folder.
+- **Model imports.** Call `document_info` and stage the board and its STEP
+  files in `scope.model_import_directory`. Create this folder if needed.
+  Desktop uses **MCP Imports** beside **MCP Exports**. Headless sessions
+  use `--export-dir`. Pass a bare file name to `import_step` or `import_kicad`.
+  For example, on a fresh document, `import_kicad` accepts
+  `{"file_name":"main.kicad_pcb","expected_revision":0,"min_hole_mm":0}`.
+  Use the current revision for an existing document. Zero keeps all supported
+  round pad drills. Omitting the filter keeps holes of 2 mm and larger.
+  Unmodeled mounting holes remain open. To accept an envelope when a
+  linked STEP file fails to load, pass `"allow_unsupported_models":true`.
+  Copy the returned `drawing_parts` array into `set_drawing` as a view's
+  `sources` or a page's `standard_views`. The array includes the substrate
+  and current components. Check `envelopes` for estimated dimensions.
+  Review and accept untrusted changes in the app before continuing.
 - **Drawings, PNGs and sheet metal.** `export_drawing`, `export_render`,
   `export_sheet_dxf`, `export_sheet_etch` and `export_sheet_step` write new files
   inside `document_info.scope.drawing_render_directory`. Headless sessions
@@ -271,8 +285,8 @@ schema is generated from the Rust argument types with schemars and returned by
 | `set_panel_joint`, `delete_panel_joint` | yes | Butt (A or B through), miter or finger joints on panel pairs overlapping at a corner; each panel gets its own cut (also face-to-edge Domino-style loose tenons with a tenon Part) |
 | `set_hardware_pattern` | yes | Reusable hardware hole pattern with per-material diameter and depth allowances |
 | `set_machining`, `delete_machining` | yes | Groove, rabbet, pocket, drilling, System 32 shelf-pin rows or placed hardware pattern on one or more panels, on the top, bottom, inside or an edge face; suppression |
-| `import_step` | yes | Import or update a STEP file's solids from the exchange folder (see [imports](imports.md)) |
-| `import_kicad` | yes | Import or update a KiCad board, its holes and footprint components from the exchange folder |
+| `import_step` | yes | Import or update a STEP file's solids from the model import folder (see [imports](imports.md)) |
+| `import_kicad` | yes | Import or update a KiCad board, its holes and footprint components from the model import folder |
 | `schedule` | no | BOM, panel cut list, machining, member cut list or weld schedule as rows, optionally written as CSV into the export folder (see [schedules](schedules.md)) |
 | `cut_list` | no | Finished and core panel sizes measured from the solids, stock fit and stack contact |
 | `set_fdm_process` | yes | FDM process allowances (layer height, line width, minimum layers and lines, support gap, fit clearance) used to inspect aids (see [FDM aids](fdm-aids.md)) |

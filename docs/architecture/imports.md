@@ -120,6 +120,19 @@ Part.
 
 ## KiCad boards
 
+Drop a board on ToskCAD or use **File → Open file…** to inspect it in a
+separate Model tab. **File → Import** adds it to the current project instead.
+ToskCAD leaves the system association for `.kicad_pcb` alone. Open keeps
+all supported round pad drills. Import lets you filter smaller holes.
+MountingHole footprints without hardware stay clear by default. You can
+select one explicitly in Import to include its envelope.
+
+In Model, the board defaults to green, linked STEP parts to slate and estimated
+envelopes to amber. Select the board for a new guided drawing view to include its
+components. Adjust the part selection for a bare board. Section and cutaway views
+use the same solids. Verify missing models and heights before checking fit.
+Copper, solder mask artwork and traces are outside this mechanical view.
+
 `kicad::read_board` reads a `.kicad_pcb` file and converts KiCad's Y-down
 millimeters to Y up.
 
@@ -148,15 +161,17 @@ Each selected footprint becomes an `import.component` Part:
 
 - **Linked model.** When the footprint's STEP model is found, it is imported
   as a STEP source and linked. The component is then that model, offset and
-  turned about Z as written, placed at the footprint.
+  rotated about X, Y and Z, placed at the footprint.
 - **Envelope.** Otherwise the component is its envelope extruded by a
   default height (5 mm). The missing model is reported by reference and
   path; `prepare_component_model` links a replacement STEP import later.
 
 Model paths resolve `${KIPRJMOD}` to the board's folder and other variables
 from the environment. A `.wrl` reference is looked for as `.step` or `.stp`
-beside it. Models turned about X or Y, or scaled, are reported and fall back
-to the envelope.
+beside it. For a path like `${KICAD9_3DMODEL_DIR}/Package.3dshapes/IC.step`,
+you can put `Package.3dshapes/IC.step` next to the board. The reader uses
+the first model reference per footprint and reports additional references.
+Scaled or unsupported models fall back to the envelope.
 
 Front components stand on the board top. Back components are turned over
 about X and hang below z = 0.
@@ -189,8 +204,8 @@ an import-specific copy:
 - **Window.** Model → **Import** has **Import STEP**, **Import KiCad board**
   and **Update import**. See [Window import](#window-import).
 - **MCP.** `import_step` and `import_kicad`, for both a first import and an
-  update. Both read bare file names from the exchange folder in scope
-  (`--export-dir`) only. KiCad model lookups outside that folder count as
+  update. Both read bare names from `document_info.scope.model_import_directory`
+  (desktop **MCP Imports** or headless `--export-dir`). KiCad model lookups outside that folder count as
   missing.
 - **API.** `read_step_file` and `read_kicad_file` in `multicad-model`, then
   the `prepare_*` transactions in `multicad-core`.
@@ -236,7 +251,7 @@ described above.
 
 The user picks the board in the dialog, so its footprint models are found
 wherever KiCad would find them: `${KIPRJMOD}` and environment variables.
-MCP looks only in the exchange folder.
+MCP restricts linked files to the model import folder.
 
 ## Limits
 
@@ -248,7 +263,7 @@ MCP looks only in the exchange folder.
   - Only round drills are read.
   - Back-side footprints use their stored coordinates, verified only for
     envelopes.
-  - Model rotation about X or Y and model scaling are not applied.
+  - Model scaling is unsupported.
   - Copper, silkscreen, zones and tracks are not imported.
 - **Window verification.** The application tests exercise STEP sources and
   KiCad fixtures with both linked STEP models and fallback envelopes.
