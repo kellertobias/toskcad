@@ -12,6 +12,38 @@ The window and the MCP server use the same core API.
 | `crates/multicad-ui/src/modeling/sheet/edges.rs` | Edge picking, flange guides and the numbered edge diagram |
 | `crates/multicad-mcp/src/tools/sheet_metal.rs` | MCP tools |
 
+## Export individual STEP files for JLCPCB
+
+1. Select the sheets in Model, or start with no selection to see all active sheets.
+2. Choose **Export → Common → Sheet metal STEP** or enter `export-sheet-step`.
+   Check one part for a single quote or several for a batch. Each checked
+   design gets its own file. Repeated placements share one design.
+3. Choose a destination and **Save set**. Check each filename, stock,
+   thickness, bend count and warning in the preview. Use **Run export set**
+   to write the files. A saved set keeps its selected part IDs when you
+   reopen the project. Edit the selection to add new parts.
+4. Upload the individual `.step` files from the output folder. Select the
+   matching material, gauge, finish and quantity for each design. Use the same
+   base filename for any corresponding drawings. JLC limits an upload to
+   20 drawings and 100 MB per file. ToskCAD limits each STEP to 64 MiB.
+
+The export uses each part's current folded solid in millimeters, including
+cutouts, bends and receiving holes. Hardware and assembly placements stay
+out of the file. The exporter blocks the set if a chosen part lacks a single
+current sheet solid, its base thickness disagrees with the stock, or the
+gauge is outside the [listed thicknesses](https://jlccnc.com/help/article/sheet-metal-fabrication-file-requirements).
+Use ordinary STEP for custom stock or parts with generic edits that no
+longer carry a sheet layout.
+
+The [fabrication guide](https://jlccnc.com/help/article/sheet-metal-fabrication-guidelines)
+informs the bend-radius, cutting-diameter and hole-spacing warnings. Hole
+checks cover circular cutouts and mounting holes on the same face. Review
+sketch profiles, bend clearances, material availability and tooling with the
+supplier. ToskCAD preserves your dimensions and does not submit an order.
+For assembly fit or installed hardware, JLC requires a combined model.
+Provide matching engineering drawings for tolerances, threads, rivets and
+weld paths. Marking artwork has its own drawing requirements.
+
 ## Sheet stock
 
 Sheet parts use stock library entries with a sheet specification. The

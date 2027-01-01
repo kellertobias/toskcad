@@ -4,6 +4,11 @@ ToskCAD stores reusable export definitions in the canonical document. Export use
 
 ## Saved definitions
 
+For independent sheet-metal quotes use [Sheet metal STEP](sheet-metal.md#export-individual-step-files-for-jlcpcb).
+This dedicated set uses one `sheet_step` recipe and an explicit list of Part IDs.
+It exports the folded manufacturing source once per design, including sheets
+owned by an assembly. A missing or unsuitable selection blocks the whole set.
+
 The [`exchange.export_set` definition](../../crates/multicad-core/src/exchange/source.rs) uses the existing `ExportSet` entity and capability `exchange.export_set.1`. `prepare_set` prepares one guarded, undoable source edit. Recipe and page identities survive display-name changes and file reopen.
 
 A scope can cover the whole project, a single assembly, a group or storey, or an explicit selection of parts and instances. In **Part scope**, choose **Group or level** to save the source ID. Its current physical members are resolved whenever the set is used. An optional tag predicate intersects that scope using exact case-sensitive All, Any and Exclude tags. Occurrences use their source Part's tags. Visibility and current viewport selection never alter a saved scope. Selection can be captured explicitly when entering Export and copied into an explicit definition.
