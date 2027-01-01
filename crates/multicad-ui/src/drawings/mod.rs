@@ -8,6 +8,7 @@ mod inspector;
 mod loading;
 mod measure;
 mod placement;
+mod renders;
 mod schedules;
 mod sidebar;
 mod snapping;
@@ -299,6 +300,7 @@ impl DrawingEditor {
                 .find(|page| Some(page.id) == self.selected)
                 .cloned();
             self.original = self.draft.clone();
+            self.sheet_view.renders.sync_selection(self.draft.as_ref());
             self.revision = Some(session.revision());
         }
         Ok(book)
@@ -599,12 +601,13 @@ impl DrawingEditor {
         if self.selected_view.is_none() {
             self.view_inspector_tab = Default::default();
         }
+        self.sheet_view.renders.selected = None;
         self.selected_view = Some(view);
         self.selected_annotation = None;
     }
 
     fn can_clear_view_selection(&self) -> bool {
-        self.selected_view.is_some()
+        (self.selected_view.is_some() || self.sheet_view.renders.selected.is_some())
             && self.sheet_measure.is_none()
             && self.view_drag.is_none()
             && !self.placing()
@@ -618,11 +621,15 @@ impl DrawingEditor {
             return false;
         }
         self.selected_view = None;
+        self.sheet_view.renders.selected = None;
         true
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        self.sync(session).ok();
+        self.sync_for_display(session).ok();
+        if self.selected_view.is_some() || self.selected_annotation.is_some() {
+            self.sheet_view.renders.selected = None;
+        }
         if self.dirty() {
             self.notice = None;
         }
@@ -633,6 +640,9 @@ impl DrawingEditor {
                         self.clear_view_selection();
                     })
                 }
+                sidebar::Action::Render { book, page, render } => self
+                    .select_sheet(session, book, Some(page))
+                    .map(|()| self.select_render(render)),
                 sidebar::Action::View { book, page, view } => self
                     .select_sheet(session, book, Some(page))
                     .map(|()| self.select_view(view)),
@@ -641,7 +651,7 @@ impl DrawingEditor {
                 self.error = Some(error);
             }
         }
-        let book = match self.sync(session) {
+        let (index, total) = match self.sync_for_display(session) {
             Ok(book) => book,
             Err(error) => {
                 self.title_edit = None;
@@ -737,12 +747,8 @@ impl DrawingEditor {
                     ui,
                     &mut self.sheet_view,
                     moved.as_ref().unwrap_or(page),
-                    book.pages
-                        .iter()
-                        .position(|p| Some(p.id) == self.selected)
-                        .unwrap_or(0)
-                        + 1,
-                    book.pages.len(),
+                    index,
+                    total,
                     evaluation.as_deref(),
                     self.selected_view,
                     self.view_pick.map(|(_, first)| first),
@@ -800,6 +806,7 @@ impl DrawingEditor {
             || self.title_edit.is_some()
             || event.title_field.is_some()
         {
+            event.render = None;
             event.view = None;
             event.annotation = None;
             event.drag = None;
@@ -837,10 +844,16 @@ impl DrawingEditor {
             }
             None => self.view_drag = None,
         }
+        if let Some(render) = event.render
+            && let Err(error) = self.handle_render_event(session, render)
+        {
+            self.error = Some(error);
+        }
         if let Some(id) = event.view {
             self.select_view(id);
         }
         if let Some(id) = event.annotation {
+            self.sheet_view.renders.selected = None;
             self.selected_annotation = Some(id);
             self.selected_view = None;
         }

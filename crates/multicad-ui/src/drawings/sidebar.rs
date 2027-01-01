@@ -24,6 +24,11 @@ pub(super) enum Action {
         book: EntityId,
         page: Option<EntityId>,
     },
+    Render {
+        book: EntityId,
+        page: EntityId,
+        render: EntityId,
+    },
     /// Select a view on a sheet and open its inspector.
     View {
         book: EntityId,
@@ -110,7 +115,7 @@ pub(super) fn new_book_name(session: &Session) -> String {
     }
 }
 impl DrawingEditor {
-    pub(super) fn navigation_ready(&self) -> bool {
+    pub(crate) fn navigation_ready(&self) -> bool {
         !self.dirty()
             && self.sheet_measure.is_none()
             && self.placement.is_none()
@@ -118,6 +123,9 @@ impl DrawingEditor {
             && self.view_pick.is_none()
             && !self.schedules.chooser
             && !self.schedules.placing()
+            && self.title_edit.is_none()
+            && self.view_drag.is_none()
+            && !self.sheet_view.renders.dragging()
     }
     pub fn selected_page(&self) -> Option<multicad_core::exchange::PageRef> {
         Some(multicad_core::exchange::PageRef {
@@ -191,6 +199,32 @@ impl DrawingEditor {
             self.dirty(),
             source.pages.iter().map(|page| page.id),
         )
+    }
+    /// Reuse the sidebar catalog for page counts on repaint. Deserializing
+    /// embedded images twice per frame would make sheet interaction sluggish.
+    pub(super) fn sync_for_display(&mut self, session: &Session) -> Result<(usize, usize), String> {
+        if let Some((stamp, entries)) = &self.sidebar.catalog
+            && session.validate_stamp(stamp).is_ok()
+            && self.revision == Some(session.revision())
+            && let Some(entry) = entries.iter().find(|e| Some(e.id) == self.book)
+            && entry.error.is_none()
+            && let Some(i) = entry.pages.iter().position(|p| Some(p.id) == self.selected)
+            && self
+                .draft
+                .as_ref()
+                .is_some_and(|p| Some(p.id) == self.selected)
+        {
+            return Ok((i + 1, entry.pages.len()));
+        }
+        let book = self.sync(session)?;
+        Ok((
+            book.pages
+                .iter()
+                .position(|p| Some(p.id) == self.selected)
+                .unwrap_or(0)
+                + 1,
+            book.pages.len(),
+        ))
     }
     pub(super) fn select_sheet(
         &mut self,
@@ -290,8 +324,14 @@ impl DrawingEditor {
                             let page = if current { self.draft.as_ref().unwrap_or(&sheet.page) } else { &sheet.page };
                             let title = if page.info.title.trim().is_empty() { crate::localization::text("Untitled sheet") } else { page.info.title.as_str() };
                             let label = format!("{} · {title}{}", page.number, if current && !ready { " •" } else { "" });
-                            if row(ui, 1, Icon::Grid, current && self.selected_view.is_none(), ready || current, &label).clicked() {
+                            if row(ui, 1, Icon::Grid, current && self.selected_view.is_none() && self.sheet_view.renders.selected.is_none(), ready || current, &label).clicked() {
                                 action = Some(Action::Select { book:book.id, page:Some(sheet.id) });
+                            }
+                            for render in &page.renders {
+                                let selected = current && self.sheet_view.renders.selected == Some(render.id);
+                                if row(ui, 2, Icon::Perspective, selected, ready || current, &render.name).clicked() {
+                                    action = Some(Action::Render { book:book.id, page:sheet.id, render:render.id });
+                                }
                             }
                             for view in &page.views {
                                 let selected = current && self.selected_view == Some(view.id);

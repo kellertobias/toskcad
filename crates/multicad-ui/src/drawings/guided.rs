@@ -563,7 +563,12 @@ impl DrawingEditor {
         if self.placing() || self.view_pick.is_some() {
             return None;
         }
-        Some(if page.views.is_empty() {
+        Some(if !page.renders.is_empty() {
+            crate::localization::text(
+                "Drag a render to move it. Click it to edit its name, position or size.",
+            )
+            .into()
+        } else if page.views.is_empty() {
             crate::localization::text("Choose Add model view, then click the sheet to place a front view. Standard views places front, top, right and isometric views.").into()
         } else {
             crate::localization::text(

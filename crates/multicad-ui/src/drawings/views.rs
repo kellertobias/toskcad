@@ -322,7 +322,7 @@ impl DrawingEditor {
     }
     /// Edit the page now: a saved page is applied at once as one undoable
     /// edit; inside a pending draft the change joins the draft for Apply.
-    fn edit_page_now(
+    pub(super) fn edit_page_now(
         &mut self,
         session: &mut Session,
         notice: String,

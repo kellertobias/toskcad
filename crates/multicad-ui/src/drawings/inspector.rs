@@ -76,6 +76,8 @@ impl DrawingEditor {
             "Place model view"
         } else if self.selected_view.is_some() {
             "Model view"
+        } else if self.sheet_view.renders.selected.is_some() {
+            "Sheet render"
         } else if self.draft.is_some() {
             "Sheet settings"
         } else {
@@ -230,6 +232,10 @@ impl DrawingEditor {
             }
             return;
         }
+        if self.render_inspector(ui) {
+            self.page_actions(ui, session);
+            return;
+        }
         // Keep repair reachable without scrolling past all the sheet settings.
         let repair=self.preview_matches(session) && self.feed.result.as_ref().is_some_and(|result|{
             self.draft.as_ref().is_some_and(|page|page.annotations.iter().any(|a|{
@@ -246,6 +252,8 @@ impl DrawingEditor {
         };
         ui.push_id(page.id, |ui| {
             paper_settings(ui, &mut page.settings);
+            controls::form_section(ui, "Sheet renders",None);
+            ui.small(text(renders::PLACE_HINT));
             controls::form_section(ui, "Title block", None);
             ui.checkbox(&mut page.settings.title_block, text("Show title block"));
             ui.add_enabled(

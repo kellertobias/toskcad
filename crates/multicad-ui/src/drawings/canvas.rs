@@ -22,6 +22,7 @@ pub(super) struct SheetView {
     middle: Option<egui::Pos2>,
     image_stamp: Option<multicad_core::commands::SessionStamp>,
     images: Vec<Underlay>,
+    pub(super) renders: super::renders::RenderCanvas,
 }
 
 /// Display colors never enter the drawing book or its export evaluation.
@@ -348,6 +349,7 @@ fn fit_toolbar(
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct CanvasEvent {
     pub view: Option<EntityId>,
+    pub render: Option<super::renders::RenderEvent>,
     pub annotation: Option<EntityId>,
     pub title_field: Option<drawings::TitleField>,
     pub title_cells: [Option<TitleCellTarget>; 6],
@@ -434,6 +436,14 @@ pub(super) fn show(
     let painter = ui.painter().with_clip_rect(available);
     painter.rect_filled(paper, 0, palette.paper);
     camera.paint_images(&painter, paper, scale, page);
+    let render = camera.renders.show(
+        ui,
+        page,
+        paper,
+        scale,
+        edit_title_fields && camera.middle.is_none(),
+        palette,
+    );
     // Reserve the material layers below the sheet furniture and all views.
     // Collect their geometry during the normal pass through the vectors.
     let view_painter = painter.with_clip_rect(paper);
@@ -738,12 +748,16 @@ pub(super) fn show(
     }
     let mut event = CanvasEvent {
         view: clicked.filter(|_| annotation.is_none()),
+        render: render.filter(|_| {
+            clicked.is_none() && annotation.is_none() && dragged.is_none() && title_field.is_none()
+        }),
         annotation,
         title_field,
         title_cells,
         // Check for a miss only after all of the foreground interactions
         // have had their usual hit tolerance, including near a view edge.
-        clear_view: selected.is_some()
+        clear_view: (selected.is_some() || camera.renders.selected.is_some())
+            && render.is_none()
             && clicked.is_none()
             && annotation.is_none()
             && dragged.is_none()
