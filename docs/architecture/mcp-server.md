@@ -87,14 +87,14 @@ share one revision sequence and history.
 - **Exports.** `export_step` writes only into `--export-dir`, using a bare
   `.step` or `.stp` file name. It writes to a hidden partial file, reads the file
   back, then renames it. It fails without an export folder.
-- **Drawings, PNGs and sheet metal STEP.** `export_drawing`, `export_render`
-  and `export_sheet_step` write new files
+- **Drawings, PNGs and sheet metal.** `export_drawing`, `export_render`,
+  `export_sheet_dxf`, `export_sheet_etch` and `export_sheet_step` write new files
   inside `document_info.scope.drawing_render_directory`. Headless sessions
   use `--export-dir`. Desktop sessions use the **MCP Exports** folder shown
   in MCP History. On macOS this is
   `~/Library/Application Support/ToskCAD/MCP Exports`. This folder permits
   only these outputs. It does not enable imports or project saves.
-  Sheet metal exports use a new subfolder per run and report each part's path
+  Sheet metal STEP exports use a new subfolder per run and report each part's path
   and manufacturing checks. Drawing and PNG results give the path, byte
   count and document revision. An existing
   name returns `file_exists`. If the project changes before publication, the
@@ -298,14 +298,16 @@ schema is generated from the Rust argument types with schemars and returned by
 | `place_weld_plan` | yes | Weld symbols at projected joints and a weld sequence table on a drawing page |
 | `create_sheet_stock` | yes | Sheet-metal stock (thickness, sheet size, default inside radius and K-factor) on an existing or new Material (see [sheet metal](sheet-metal.md)) |
 | `set_sheet_part` | yes | Create or edit a sheet Part with a rectangle or sketch-region base and optional radius and K-factor overrides, evaluated natively before commit |
-| `set_sheet_forming` | yes | Replace a sheet part's flanges, hems, jogs, reliefs and cutouts; invalid bends and touching corners are refused with every finding, other touching or overlapping material by native evaluation |
+| `set_sheet_forming` | yes | Replace flanges, hems, jogs, S bends, reliefs and cutouts. Use `s_bend` with `straight` for tangent spacing or `jog` with `offset` for face spacing |
 | `sheet_edges` | no | Numbered base edges of one sheet feature, a guide per flange (bend angles, radius, leg, world leg ends, cross-section) and flange pre-check findings, for the applied or candidate flanges |
 | `convert_to_sheet` | yes | Analyze a Part's solid as a constant-thickness plate and create a sheet Part from its stationary face, or report why it cannot |
 | `sheet_metal` | no | Sheet Parts measured from their solids, bend inputs with their sources and the developed flat pattern |
-| `unfold_sheet` | no | Developed pattern of one sheet Part: cut loops, bend lines, drill points, millimeter units and scoped diagnostics |
-| `set_sheet_fasteners` | yes | Replace a sheet part's mounting patterns (screws, standoffs, catalogue inserts); holes are cut and hardware Parts kept in step |
+| `set_sheet_marks` | yes | Set [welded edges and laser artwork](sheet-metal.md#mark-welds-and-laser-artwork) by flange and sketch. Omitted arrays stay unchanged |
+| `unfold_sheet` | no | Developed cut loops, bend lines, drill points, welds and etch strokes in millimeters, with scoped diagnostics |
+| `set_sheet_fasteners` | yes | Replace mounting patterns for screws, standoffs, catalogue inserts, threaded studs, spacer studs and nuts. Receiving holes follow the attachment method |
 | `sheet_hardware` | no | Attached hardware Parts with designation, source, measured quantity and compatibility findings |
-| `export_sheet_dxf` | no | Developed blank of one sheet Part as a 1:1 DXF in the export folder, with CUT, CUT_INNER, BEND_UP, BEND_DOWN, DRILL and LABEL layers |
+| `export_sheet_dxf` | no | Developed blank of one sheet Part as a 1:1 DXF with CUT, CUT_INNER, BEND_UP, BEND_DOWN, DRILL, LABEL, WELD, ETCH_FRONT and ETCH_BACK layers |
+| `export_sheet_etch` | no | One marked face of the folded sheet as a 1:1 DXF. Choose front or back and optionally a zero-based flange index |
 | `set_sheet_step_export` | yes | Create or edit a [sheet metal STEP set](sheet-metal.md#configure-and-run-the-export-through-mcp) with explicit part IDs, name and filename template |
 | `sheet_step_exports` | no | List saved sheet metal STEP configurations and the document revision |
 | `export_sheet_step` | no | Preview JLCPCB checks or write a verified folded STEP per design in a new output folder |

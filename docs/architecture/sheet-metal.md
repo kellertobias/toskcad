@@ -121,12 +121,12 @@ The values are refused when the radius is negative or the K-factor lies
 outside 0–1. They are inputs to bending, not universal constants and not
 machine or tooling data.
 
-## Flanges, hems and jogs
+## Flanges, hems, jogs and S bends
 
 A sheet part holds a list of flanges. Each flange sits on one straight edge
 of the base outer loop, at most one per edge. Rectangle edges are numbered
 0 (v = 0), 1 (u = length), 2 (v = width) and 3 (u = 0). A flange keeps its
-forming intent as one of three kinds:
+forming intent as one of four kinds:
 
 - **Bend.** One bend of an angle above 0° and at most 180°, then a straight
   leg.
@@ -135,6 +135,12 @@ forming intent as one of three kinds:
 - **Jog.** Two opposite bends of an angle up to 90° that offset the leg.
   The offset is measured between the base face and the leg's matching face.
   An offset too small for the two bends is refused with the minimum.
+- **S bend.** Set the angle and straight length between the two tangent
+  points. For a nesting lip, try 45°, a 1 mm straight and a 15 mm final leg.
+  The second bend turns back 45° so the leg runs parallel to the base.
+  The actual offset depends on the angle, thickness and bend radius. Choose
+  **Jog** instead if the mating clearance requires a particular offset.
+  Check short straights with the shop before ordering.
 
 Every flange also records:
 
@@ -243,13 +249,14 @@ pattern has:
 | Screw | ISO 4762 socket head cap screw; optional ISO 7089 washers under the head and the nut; optional ISO 4032 nut | ISO 273 medium clearance | Nominal values of those standards for M3–M6 |
 | Standoff | Hex standoff of a user length and width across flats | ISO 273 medium clearance | User-specified, not a standard |
 | Insert | One catalogue insert or captive fastener | The catalogue hole diameter | The designation, source, body size and supported sheet thickness the user enters |
+| Threaded stud, spacer stud or threaded nut | M3–M6, spot welded, press fit or riveted | Spot-welded studs sit on intact sheet. Weld nuts need clearance. Mechanical mounts use the specified installation hole. | Use the supplier's dimensions for the seat, body, exposed thread and rivet upset |
 
 Nothing in a preset states torque, strength, installation force or
 certification.
 
 ### Holes and Parts
 
-The sheet cuts each pattern's receiving holes like cutouts, with the id
+The sheet cuts any required receiving holes like cutouts, with the id
 `fastener.<pattern>.<point>`. They appear in the folded solid, the flat
 pattern, the bend-proximity diagnostics and the DXF drill points.
 
@@ -399,6 +406,8 @@ writing.
 | `BEND_DOWN` | `LINE` center lines of bends away from it | no |
 | `DRILL` | `POINT` at each circular cutout center | no |
 | `LABEL` | `TEXT` naming each bend and drill point, and the part | no |
+| `WELD` | Marked flange ends and free edges | no |
+| `ETCH_FRONT`, `ETCH_BACK` | Sketch strokes on the selected side of the sheet | no |
 
 The labels carry the source ids from the pattern:
 
@@ -454,12 +463,56 @@ Anything else is refused with findings that name the measurement:
 the sheet Part from a convertible solid. A refused conversion changes
 nothing.
 
+## Mark welds and laser artwork
+
+Select the applied sheet and choose **Model → Metal → Welds & etching**.
+Mark the start, end or free edge of a flange. The colored seam follows the
+edge through the bends in 3D and appears on the developed blank. This
+records welding intent. It adds no filler and does not join bodies or
+calculate weld strength.
+
+Choose **Front**, **Back** or both for each sketch. Front is the material
+side, back is the datum side. Keep the strokes of each sketch on one flat
+region of the folded part, clear of openings, edges and bend zones. Open
+strokes and closed outlines work. Construction geometry stays out. Edit
+the original sketch to change the artwork.
+
+Open the flat pattern and use **Flat pattern DXF** to review all layers
+together. For laser work choose the **Etch front** or **Etch back** DXF for
+each marked face. Each file shows that flat face as viewed from outside,
+including its outline and openings on a non-cutting `REFERENCE` layer.
+The back view accounts for the change in viewing direction. Check text
+orientation, line widths, spacing and the supplier's fill requirements.
+Use these face views for post-bend marking. Keep the developed blank for
+cutting and bending.
+
+### Configure the part through MCP
+
+- In `set_sheet_forming`, an example flange is
+  `{"edge":0,"kind":"s_bend","angle_deg":45,"straight":{"value":1,"unit":"mm"},"length":{"value":15,"unit":"mm"}}`.
+  For relief, also specify `start_inset`, `end_inset`, `relief_width`
+  and `relief_depth` as lengths. Check the actual offset with `sheet_edges`.
+- Call `set_sheet_marks` with the current `expected_revision`, sheet
+  `feature` and either or both arrays, for example
+  `"welds":[{"flange":0,"seam":"start"}]` and
+  `"etchings":[{"sketch":"<sketch-id>","side":"front"}]`.
+  Seam choices are `start`, `end` and `tip`. An omitted array keeps its
+  entries. An empty array clears them. Read back `marks` with `sheet_metal`.
+- For each `set_sheet_fasteners` pattern choose `kind` from `threaded_stud`,
+  `spacer_stud` or `threaded_nut` and `attachment` from `spot_weld`,
+  `press_fit` or `rivet`. Include `thread`, `body_diameter`, `height` and
+  `points_mm`. Specify `length` for studs, `hole_diameter` for a mechanical
+  mount and `upset_height` for a rivet. Review with `sheet_hardware`.
+- Call `export_sheet_etch` with `expected_revision`, `part`, `side`
+  (`front` or `back`) and `file_name` ending in `.dxf`. Omit `flange`
+  for the base or pass the zero-based flange index for a leg.
+
 ## Access
 
-- **Window.** Model → Sheet metal → **Sheet part / flanges**. The form
+- **Window.** Model → Metal → **Sheet part / flanges**. The form
   places a rectangular base sheet from sheet stock, with an optional
-  reversed side, radius and K-factor overrides, and a bend, hem or jog with
-  an equal corner inset on each edge. Preview builds the native solid and
+  reversed side, radius and K-factor overrides, and a bend, hem, jog or
+  S bend on each edge. Preview builds the native solid and
   Apply commits it. Opening an applied sheet part edits it in place and
   selects its first flange.
   Sketch-region or converted bases, flanges the form cannot show and
@@ -477,11 +530,16 @@ nothing.
     are listed and their edges drawn in red in both views.
   - The viewer and the Inspector edit the same rows, so both produce the
     same checked transaction.
+  - **Bend relief** suggests a rectangular notch one thickness wide
+    (limited by the available gap) and one thickness plus the inside radius
+    deep. Adjust these values or use **Separate end gaps** and set one gap
+    to zero to leave that end flush.
+  - **Attached fasteners** edits mounting patterns on the base or leg.
 - **MCP.** `create_sheet_stock`, `set_sheet_part`, `set_sheet_forming`,
   `sheet_edges`,
-  `set_sheet_fasteners`, `sheet_hardware`,
-  `convert_to_sheet`, `sheet_metal`, `unfold_sheet` and `export_sheet_dxf`.
-  `export_sheet_dxf` writes into the server's export folder.
+  `set_sheet_fasteners`, `sheet_hardware`, `set_sheet_marks`,
+  `convert_to_sheet`, `sheet_metal`, `unfold_sheet`, `export_sheet_dxf`
+  and `export_sheet_etch`. See above for STEP export sets.
 
 ## Limits
 
@@ -495,27 +553,16 @@ nothing.
 - **Missing forming features.** There are no rip or seam features on
   converted closed shapes, no sketched or contour flanges, no louvres or
   formed features, and no punch tool library.
-- **Unfolding in the window.** The Flat pattern and Bend schedule ribbon
-  entries are still placeholders. Unfolding is available through
-  `Model::unfold` and the MCP `unfold_sheet` tool.
 - **Hardware.**
-  - The window has no hardware form; the Attached fastener ribbon entry is
-    still a placeholder. Hardware is available through MCP and the core
-    API.
-  - Threads are modeled as plain cylinders, without thread geometry.
+  - Hardware represents nominal envelopes. Threads, press-fit serrations
+    and weld beads are omitted.
   - Hardware attaches at pattern points, not at selected faces or axes of
     other parts. Hardware cannot yet be aligned to a mating part.
   - Built-in screws cover M3–M6 only.
   - There are no catalogue libraries; inserts are entered with their
     source.
-- **Developed DXF routes.** The window's Export mode has no developed sheet
-  DXF recipe yet. The DXF is written by the exporter API and the MCP
-  `export_sheet_dxf` tool.
 - **Bend allowance.** Bend allowance uses the K-factor model only. There are
   no bend tables or bend deduction data.
-- **Window flange editor.** The form edits one flange per rectangle edge
-  with equal insets. Reliefs, per-flange radii, cutouts and sketch-region
-  bases are API and MCP only.
 - **Conversion.** Only flat plates convert. Bent solids are recognized as
   having curved bend regions but are not developed; rebuild them as sheet
   parts. The captured contour does not follow later edits of the source
