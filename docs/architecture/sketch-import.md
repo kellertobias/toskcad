@@ -7,7 +7,7 @@ extruded and cut like drawn geometry. Nothing is rasterized or tessellated.
 
 ## Preview a DXF without importing
 
-Choose **Open project or DXF…** in the File menu or on the welcome screen.
+Choose **Open file…** in the File menu or on the welcome screen.
 You can also drop a local DXF into the window or run `toskcad drawing.dxf`.
 The preview fits the drawing to the window. Drag to pan, scroll or pinch to
 zoom, double-click to fit, and use **Layers** to hide or restore individual

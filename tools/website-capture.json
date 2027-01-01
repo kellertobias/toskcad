@@ -89,7 +89,7 @@
     "archive": "10d141549371ca781f7c87d3aa5010db9bd2c507e36c82c7650af0b5ed4fba3d",
     "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.48.1",
     "run": "https://github.com/kellertobias/toskcad/actions/runs/50000659203",
-    "manual": "89bd8d7fa9932735b4f8ba4f358211c5f1774b5d3f7b6048e543a910a55a64d7",
+    "manual": "f06f1336ef062bf95fd092ef8bab943ab9f23d5cccf1e9ad64d50407a02f6010",
     "overrides": {
       "wall": {
         "version": "ToskCAD 0.51.0",
@@ -266,6 +266,11 @@
         "archive": "dd05b9f4e6498a95d7c5486f1449a73478753bf675de119c11c10f3facd40415",
         "release": "https://github.com/kellertobias/toskcad/releases/tag/v0.56.0",
         "run": "https://github.com/kellertobias/toskcad/actions/runs/51820907515"
+      },
+      "open": {
+        "build": "Local macOS native debug build",
+        "commit": "c8f70684432cbe47722b1872b680844c1cb40007",
+        "binary": "30cd3a1d28ba2165ba43f628a5e6a932526924bbd8202fe4da2603a8abc3596a"
       }
     }
   },

@@ -47,6 +47,8 @@ The native application includes Project, contextual sketch editing in Model, Mot
 
 The [native modeling checkpoint](docs/verification/native-modeling-2026-10-28.md) records shared-sketch extrusion, Undo/Redo, saved-project regeneration and the remaining limits. Advanced modeling controls, manufacturing exports and specialized workspaces remain under development. The [local MCP server](docs/architecture/mcp-server.md) (`toskcad --mcp`) controls a headless project or the open window through the same transaction API. The linked historical checkpoints record earlier builds and are separate from current Rust kernel validation.
 
+Use **File → Open file…**, drag a file onto the window, or run `toskcad model.step`, `toskcad part.stp` or `toskcad print.3mf`. Each model opens in a separate tab. Choose **Measure** to inspect geometry. On 3MF meshes, pick two vertices or surface points. These distances depend on the mesh resolution. Use **Save As** to keep a native project copy without overwriting the original. [DXF previews](docs/architecture/sketch-import.md#preview-a-dxf-without-importing) open through the same menu.
+
 The Rust geometry backend imports its supported analytic STEP solids in millimeters and rejects unsupported geometry explicitly. The saved project embeds the source so it can rebuild the solid after the original file is moved. Reimport preserves the Part identity when the source changes.
 
 The [Parameters workflow checkpoint](docs/verification/native-parameter-workflow-2026-10-28.md) records table editing, expression diagnostics, stable renamed bindings, native solid rebuilding and save/reopen behavior.
