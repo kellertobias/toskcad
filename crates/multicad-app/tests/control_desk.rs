@@ -259,7 +259,6 @@ fn board_drives_panel_and_guide_through_reimport_and_repair() {
         [
             pair("component_missing", "D1"),
             pair("model_missing", "ENC1"),
-            pair("model_missing", "SW3"),
             pair("panel_stale", "cutout.1"),
             pair("panel_stale", "cutout.5"),
             pair("panel_stale", "fastener.0.3"),
@@ -271,6 +270,13 @@ fn board_drives_panel_and_guide_through_reimport_and_repair() {
     assert!(stale("cutout.1").message.contains("6 mm away"));
     assert!(stale("cutout.5").message.contains("not on the panel"));
     let m = compile(&s.session);
+    // A new component with a resolvable STEP link must have its full
+    // plunger geometry before any panel repairs or manual relinking.
+    near(
+        part(&m, s.component("SW3").body.body).volume_mm3().unwrap(),
+        12. * 12. * 3.5 + 8. * 8. * 9.5,
+        1e-3,
+    );
     // The moved button now collides with the unsynchronized panel.
     let panel = part(&m, s.sheet.body);
     assert!(common(panel, m.solid(s.component("SW1").member).unwrap()) > 1.);
@@ -290,10 +296,9 @@ fn board_drives_panel_and_guide_through_reimport_and_repair() {
     assert!(common(guide, &probe(195.)) > 1.);
     let hardware: Vec<_> = s.hardware.iter().map(|(.., p)| *p).collect();
 
-    // Repair: link SW3's model and synchronize the panel. The hardware
+    // Repair: synchronize the panel around the linked switch. The hardware
     // keeps its Parts and the standoff follows H4.
     let before = s.session.document().clone();
-    review::link_model(&mut s, &sources, "SW3").unwrap();
     let prepared = review::prepare_sync(&s).unwrap();
     review::checked(&mut s.session, prepared).unwrap();
     assert_eq!(

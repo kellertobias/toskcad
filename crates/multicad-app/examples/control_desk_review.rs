@@ -36,7 +36,7 @@ use multicad_kernel::{
 use multicad_model::{
     Compiler, GeometryBackend, Model,
     export::{Exporter, sheet_dxf::SheetDxfLayers},
-    imports::{KicadOptions, read_kicad_file_with_backend, read_step_file_with_backend},
+    imports::{KicadOptions, read_kicad_file_with_backend},
     schedules::{BomOptions, Schedule, bend_schedule, bom_schedule},
 };
 use multicad_precision::PortableMath as _;
@@ -1201,49 +1201,6 @@ pub fn reimport(s: &mut Scenario, sources: &Path) -> Result<imports::KicadUpdate
     Ok(plan)
 }
 
-/// Link the STEP model the reimport left unlinked for `reference`.
-pub fn link_model(s: &mut Scenario, sources: &Path, reference: &str) -> Result<(), Error> {
-    let component = s.component(reference).body.feature;
-    let document = s.session.document();
-    let c = imports::read_component(document, component)?;
-    let name = c
-        .footprint
-        .models
-        .first()
-        .and_then(|m| m.path.rsplit('/').next())
-        .ok_or("The footprint names no model")?
-        .to_owned();
-    let file = read_step_file_with_backend(
-        &sources.canonicalize()?.join("models").join(name),
-        GeometryBackend::default(),
-    )?;
-    let prepared = imports::prepare_step_import(&s.session, s.session.revision(), actor(), &file)?;
-    let source = prepared.source;
-    let loose = prepared.model.outputs.clone();
-    checked(&mut s.session, prepared.model.prepared)?;
-    let prepared = imports::prepare_component_model(
-        &s.session,
-        s.session.revision(),
-        actor(),
-        component,
-        Some(source),
-    )?;
-    checked(&mut s.session, prepared.prepared)?;
-    // A STEP import always creates a Part per solid; the component uses the
-    // source directly, so the unplaced duplicate at the origin goes.
-    let prepared = s.session.prepare(Request {
-        expected_revision: s.session.revision(),
-        actor: actor(),
-        label: "Remove unplaced STEP body".into(),
-        edits: loose
-            .iter()
-            .flat_map(|o| [Mutation::Remove(o.body), Mutation::Remove(o.feature)])
-            .collect(),
-    })?;
-    checked(&mut s.session, prepared)?;
-    Ok(())
-}
-
 /// Write the board-driven standoff points and openings into the panel in
 /// one transaction. Hardware Parts keep their identities.
 pub fn prepare_sync(s: &Scenario) -> Result<Prepared, Error> {
@@ -1260,11 +1217,9 @@ pub fn prepare_sync(s: &Scenario) -> Result<Prepared, Error> {
     Ok(prepared)
 }
 
-/// The operator's repair after revision B: link SW3's model and
-/// synchronize the panel. D1 stays flagged for review
-/// and ENC1's model stays missing.
-pub fn repair(s: &mut Scenario, sources: &Path) -> Result<(), Error> {
-    link_model(s, sources, "SW3").map_err(|e| format!("Link SW3 model: {e}"))?;
+/// Reimport already linked SW3. Synchronize its panel opening and leave
+/// D1 and ENC1 flagged for review.
+pub fn repair(s: &mut Scenario) -> Result<(), Error> {
     let prepared = prepare_sync(s)?;
     checked(&mut s.session, prepared).map_err(|e| format!("Panel sync: {e}"))?;
     refresh_tables(s).map_err(|e| format!("Tables: {e}").into())
@@ -1782,7 +1737,7 @@ pub fn generate(directory: &Path) -> Result<serde_json::Value, Error> {
     let revision_a = s.findings().map_err(|e| format!("Findings A: {e}"))?;
     let plan = reimport(&mut s, &sources).map_err(|e| format!("Reimport: {e}"))?;
     let after_reimport = s.findings().map_err(|e| format!("Findings B: {e}"))?;
-    repair(&mut s, &sources)?;
+    repair(&mut s)?;
     let findings = s.findings()?;
 
     let project = directory.join("control-desk.multicad");
