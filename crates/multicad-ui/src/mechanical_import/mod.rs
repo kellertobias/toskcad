@@ -452,6 +452,7 @@ impl MechanicalImport {
                             .board
                             .footprints
                             .iter()
+                            .filter(|f| f.populated_by_default())
                             .map(|f| f.reference.clone())
                             .collect(),
                         ReadFile::Step(_) => BTreeSet::new(),
@@ -704,13 +705,8 @@ impl Ready {
         }
     }
     fn kicad_import(&self, import: &KicadImport) -> KicadImport {
-        let all = import
-            .board
-            .footprints
-            .iter()
-            .all(|f| self.selected.contains(&f.reference));
         KicadImport {
-            components: (!all).then(|| self.selected.iter().cloned().collect()),
+            components: Some(self.selected.iter().cloned().collect()),
             default_height_mm: self.default_height_mm,
             ..import.clone()
         }

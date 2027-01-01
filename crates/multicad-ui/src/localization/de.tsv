@@ -666,7 +666,7 @@ Choose a wall that is closed into a room	Eine Wand wählen, die Teil eines gesch
 Choose an 8-bit grayscale PNG height map	8-Bit-PNG-Höhenkarte in Graustufen auswählen
 Choose an 8-bit grayscale PNG with no alpha channel	Eine 8-Bit-Graustufen-PNG-Datei ohne Alphakanal wählen
 Choose an 8-bit grayscale PNG with up to 12 pixels on each axis	Eine 8-Bit-Graustufen-PNG mit höchstens 12 Pixeln pro Achse auswählen.
-Choose an STL or 3MF file	Wähle eine STL- oder 3MF-Datei
+Choose an STL, OBJ or 3MF file	Wähle eine STL-, OBJ- oder 3MF-Datei
 Choose an authored layered wall or fence construction	Eine definierte mehrschichtige Wand- oder Zaunkonstruktion wählen
 Choose an embedded definition or use Place on a Library card.	Eine eingebettete Definition auswählen oder eine Karte in der Bibliothek über Platzieren verwenden.
 Choose an embedded symbol to place, or import a definition	Ein eingebettetes Symbol zum Platzieren wählen oder eine Definition importieren
@@ -2753,7 +2753,7 @@ Polyline	Linienzug
 Portrait	Hochformat
 Pose name	Posenname
 Position	Position
-Position an STL or 3MF mesh reference in the current model.	Platziere eine STL- oder 3MF-Netzreferenz im aktuellen Modell.
+Position an STL, OBJ or 3MF mesh reference in the current model.	Platziere eine STL-, OBJ- oder 3MF-Netzreferenz im aktuellen Modell.
 Position u	Position u
 Position v	Position v
 Position x/y mm	Position x/y mm
@@ -3186,7 +3186,7 @@ Run the path the other way and swap Left and Right, so the wall stays in place	D
 STEP and KiCad import is unavailable in this host	STEP- und KiCad-Import sind in dieser Anwendung nicht verfügbar.
 STEP currently supports millimeters; other units are explicitly rejected in Preview	STEP unterstützt derzeit Millimeter. Andere Einheiten werden in der Vorschau ausdrücklich abgelehnt.
 STEP file	STEP-Datei
-STL or 3MF mesh	STL- oder 3MF-Netz
+STL, OBJ or 3MF mesh	STL-, OBJ- oder 3MF-Netz
 STL stores no unit: coordinates use the chosen unit, which is named in the file header.	STL speichert keine Einheit. Die Koordinaten verwenden die gewählte Einheit, die im Dateikopf angegeben wird.
 SVG / DXF artwork	SVG-/DXF-Grafik
 SVG attribute values must be quoted	SVG-Attributwerte müssen in Anführungszeichen stehen.
@@ -6334,8 +6334,10 @@ Captive fasteners are separate parts. Provide installation drawings with attachm
 Weld marks are annotations. Supply a drawing showing the complete weld paths.	Schweißkanten sind Markierungen. Eine Zeichnung mit vollständigen Schweißnähten beilegen.
 Export separate laser artwork for each marked side in its folded face view.	Für jede markierte Seite eine separate Gravuransicht im gefalteten Zustand exportieren.
 Open project, drawing or model	Projekt, Zeichnung oder Modell öffnen
-ToskCAD, DXF, STEP and 3MF	ToskCAD, DXF, STEP und 3MF
+ToskCAD, DXF, STEP, 3MF, OBJ and KiCad PCB	ToskCAD, DXF, STEP, 3MF, OBJ und KiCad-Platine
 Open file…	Datei öffnen…
-Open a project, preview DXF or measure a STEP or 3MF model	Projekt öffnen, DXF ansehen oder STEP- bzw. 3MF-Modell vermessen
+Open a project, DXF, STEP, 3MF, OBJ or KiCad PCB	Projekt, DXF, STEP, 3MF, OBJ oder KiCad-Platine öffnen
 Opening model…	Modell wird geöffnet…
 Model opened · Use Measure to inspect geometry. Save As creates a ToskCAD copy.	Modell geöffnet · Mit Messen die Geometrie prüfen. Speichern unter erstellt eine ToskCAD-Kopie.
+Removed from the source board.	Aus der Quellplatine entfernt.
+Estimated envelope. Check fit with a STEP model.	Geschätzte Hülle. Passung mit einem STEP-Modell prüfen.

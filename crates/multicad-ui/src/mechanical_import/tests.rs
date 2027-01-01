@@ -346,7 +346,7 @@ fn kicad_import_reports_missing_models_and_honours_component_selection() {
         panic!("{:?}", import.error())
     };
     assert_eq!(board.board.holes.len(), 4, "only the M3 mounting holes");
-    let footprints = board.board.footprints.len();
+    let footprints = board.board.footprints.len() - 4; // Mounting holes carry no hardware.
     let Some(Report::KicadNew {
         components,
         missing_models,

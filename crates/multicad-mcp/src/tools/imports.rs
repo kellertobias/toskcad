@@ -1,5 +1,5 @@
 //! STEP and KiCad import tools. Files are read only from the exchange
-//! folder in scope (`--export-dir`), by bare name; KiCad model lookups are
+//! folder in scope (desktop MCP Imports or headless `--export-dir`), by bare name; KiCad model lookups are
 //! confined to the same folder.
 use super::{Request, ToolResult, commit, compile, id, revision_guard};
 use crate::{
@@ -19,7 +19,7 @@ use std::path::PathBuf;
 #[serde(deny_unknown_fields)]
 pub struct StepImportArgs {
     pub expected_revision: u64,
-    /// Bare file name in the exchange folder, ending .step or .stp.
+    /// Bare file name in document_info.scope.model_import_directory, ending .step or .stp.
     pub file_name: String,
     /// A STEP import to update instead of creating a new one.
     #[serde(default)]
@@ -29,12 +29,12 @@ pub struct StepImportArgs {
 #[serde(deny_unknown_fields)]
 pub struct KicadImportArgs {
     pub expected_revision: u64,
-    /// Bare file name in the exchange folder, ending .kicad_pcb.
+    /// Bare file name in document_info.scope.model_import_directory, ending .kicad_pcb.
     pub file_name: String,
     /// A board import feature to update instead of creating a new one.
     #[serde(default)]
     pub board: Option<String>,
-    /// Footprint references to import as components (default all).
+    /// Footprint references to import (default all except unmodeled mounting holes).
     #[serde(default)]
     pub components: Option<Vec<String>>,
     /// Keep drilled holes at least this wide (default 2 mm: mounting holes).
@@ -43,6 +43,9 @@ pub struct KicadImportArgs {
     /// Envelope height for footprints without a model (default 5 mm).
     #[serde(default)]
     pub default_height_mm: Option<f64>,
+    /// Show an estimated envelope if a linked STEP file cannot be read. Default false.
+    #[serde(default)]
+    pub allow_unsupported_models: bool,
 }
 
 pub(super) fn scoped(
@@ -50,7 +53,35 @@ pub(super) fn scoped(
     name: &str,
     extensions: &[&str],
 ) -> Result<PathBuf, ToolError> {
-    let directory = host.scope().export_directory.ok_or_else(|| {
+    scoped_path(host.scope().export_directory, name, extensions)
+}
+
+fn scoped_model(host: &dyn Host, name: &str, extensions: &[&str]) -> Result<PathBuf, ToolError> {
+    let path = scoped_path(host.model_import_directory(), name, extensions)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| ToolError::new("out_of_scope", "Missing model import folder"))?;
+    if parent.is_symlink() || path.is_symlink() {
+        return Err(ToolError::new(
+            "out_of_scope",
+            "Use a regular file in the model import folder",
+        ));
+    }
+    if !path.is_file() {
+        return Err(ToolError::new(
+            "file_not_found",
+            format!("Place {name} in the model import folder shown by document_info"),
+        ));
+    }
+    Ok(path)
+}
+
+fn scoped_path(
+    directory: Option<PathBuf>,
+    name: &str,
+    extensions: &[&str],
+) -> Result<PathBuf, ToolError> {
+    let directory = directory.ok_or_else(|| {
         ToolError::new(
             "out_of_scope",
             "No exchange folder is in scope; start the server with --export-dir",
@@ -92,7 +123,7 @@ fn finish(
 }
 
 pub(super) fn import_step(host: &dyn Host, call: &Request, args: StepImportArgs) -> ToolResult {
-    let path = scoped(host, &args.file_name, &[".step", ".stp"])?;
+    let path = scoped_model(host, &args.file_name, &[".step", ".stp"])?;
     call.check()?;
     let file = call.finish(read_step_file_with_backend(&path, call.backend))?;
     let source = args.source.as_deref().map(id).transpose()?;
@@ -132,13 +163,14 @@ pub(super) fn import_step(host: &dyn Host, call: &Request, args: StepImportArgs)
 }
 
 pub(super) fn import_kicad(host: &dyn Host, call: &Request, args: KicadImportArgs) -> ToolResult {
-    let path = scoped(host, &args.file_name, &[".kicad_pcb"])?;
+    let path = scoped_model(host, &args.file_name, &[".kicad_pcb"])?;
     call.check()?;
     let options = KicadOptions {
         min_hole_mm: args.min_hole_mm.unwrap_or(2.),
         default_height_mm: args.default_height_mm.unwrap_or(5.),
         components: args.components.clone(),
         model_root: path.parent().map(PathBuf::from),
+        allow_unsupported_models: args.allow_unsupported_models,
     };
     let import = call.finish(read_kicad_file_with_backend(&path, &options, call.backend))?;
     let board = args.board.as_deref().map(id).transpose()?;
@@ -148,7 +180,7 @@ pub(super) fn import_kicad(host: &dyn Host, call: &Request, args: KicadImportArg
         revision_guard(target, revision)?;
         let session = target.session();
         let actor = call_owned.actor.clone();
-        Ok::<_, ToolError>(match board {
+        let (model, mut out) = match board {
             Some(board) => {
                 let (plan, p) =
                     imports::prepare_kicad_update(session, revision, actor, board, &import)?;
@@ -157,20 +189,44 @@ pub(super) fn import_kicad(host: &dyn Host, call: &Request, args: KicadImportArg
                     "holes_changed": plan.holes_changed, "moved": plan.moved,
                     "unchanged": plan.unchanged, "added": plan.added, "missing": plan.missing,
                 });
-                (p.prepared, out)
+                (p, out)
             }
             None => {
                 let p = imports::prepare_kicad_import(session, revision, actor, &import)?;
                 let out = json!({
-                    "board": p.board.feature, "board_part": p.board.body,
+                    "board": p.board.feature,
                     "holes": import.board.holes.len(),
-                    "components": p.components.iter().map(|(r, o, m)| json!({ "reference": r, "part": o.body, "model": m })).collect::<Vec<_>>(),
+                    "envelope_height_mm": import.default_height_mm,
                     "missing_models": p.missing_models.iter().map(|(r, path)| json!({ "reference": r, "path": path })).collect::<Vec<_>>(),
                     "unsupported": p.unsupported,
                 });
-                (p.model.prepared, out)
+                (p.model, out)
             }
-        })
+        };
+        // One explicit source list for projections and cuts. Keep removed
+        // footprints in history but omit them from new clearance drawings.
+        let mut parts = vec![model.outputs[0].body];
+        let mut envelopes = Vec::new();
+        let mut components = Vec::new();
+        for output in model.outputs.iter().skip(1) {
+            let c = imports::read_component(model.prepared.document(), output.feature)
+                .map_err(|e| ToolError::invalid(e.to_string()))?;
+            if c.missing {
+                continue;
+            }
+            if c.model.is_none() {
+                envelopes.push(c.footprint.reference.clone());
+            }
+            parts.push(output.body);
+            components.push(
+                json!({"reference":c.footprint.reference,"part":output.body,"model":c.model}),
+            );
+        }
+        out["board_part"] = json!(parts[0]);
+        out["drawing_parts"] = json!(parts);
+        out["components"] = json!(components);
+        out["envelopes"] = json!(envelopes);
+        Ok::<_, ToolError>((model.prepared, out))
     })??;
     finish(host, call, prepared, revision, out)
 }

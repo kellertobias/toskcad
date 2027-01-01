@@ -40,6 +40,7 @@ impl MechanicalImportBackend for Backend {
     fn read_kicad(&self, path: &Path, min_hole_mm: f64) -> Result<KicadImport, String> {
         let options = KicadOptions {
             min_hole_mm,
+            allow_unsupported_models: true,
             ..KicadOptions::default()
         };
         read_kicad_file_with_backend(path, &options, self.geometry_backend)

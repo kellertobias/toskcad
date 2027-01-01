@@ -674,15 +674,16 @@ impl Application {
                 self.replacement = None;
             }
             (PendingFile::OpenModel(path), FileResult::Model(result)) => {
-                let mut p =
-                    Project::new(result.map_err(|error| format!("{} · {error}", path.display()))?)?;
+                let (document, notes) =
+                    result.map_err(|error| format!("{} · {error}", path.display()))?;
+                let mut p = Project::new(document)?;
                 // A viewing session can close immediately. The first edit marks
                 // the tab dirty and Save always requests a native destination.
                 p.session.mark_saved(0).map_err(|e| e.to_string())?;
                 p.imported_from = Some(path);
                 p.view.mode = Mode::Model;
                 p.view.workspace = "Common".into();
-                self.add_loaded_project(p, vec![], crate::localization::text(
+                self.add_loaded_project(p, notes, crate::localization::text(
                     "Model opened · Use Measure to inspect geometry. Save As creates a ToskCAD copy.",
                 ));
             }

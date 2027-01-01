@@ -398,6 +398,27 @@ pub fn read_component(
     check_links(inputs, &value.inputs(), "Component")?;
     Ok(value)
 }
+/// The KiCad component that supplied a picked part or placed occurrence.
+pub fn component_for_part(
+    document: &Document,
+    id: EntityId,
+) -> Result<Option<ComponentDefinition>, DocumentError> {
+    let source = match document.get(id).map(|e| &e.data) {
+        Some(EntityData::Instance { component, .. }) => *component,
+        _ => id,
+    };
+    let Some(EntityData::Part { features, .. }) = document.get(source).map(|e| &e.data) else {
+        return Ok(None);
+    };
+    for &feature in features {
+        if let Some(EntityData::Feature { definition, .. }) = document.get(feature).map(|e| &e.data)
+            && definition.type_id == COMPONENT_TYPE
+        {
+            return read_component(document, feature).map(Some);
+        }
+    }
+    Ok(None)
+}
 pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError> {
     raster::validate_document(document, false)?;
     for entity in mesh_references(document) {
@@ -849,6 +870,29 @@ pub struct KicadPrepared {
     pub unsupported: Vec<String>,
     pub model: ModelPrepared,
 }
+impl Footprint {
+    /// A drill without hardware is empty space, not a component envelope.
+    /// The inspector can still include the courtyard explicitly.
+    pub fn populated_by_default(&self) -> bool {
+        !self.models.is_empty() || !self.library.starts_with("MountingHole:")
+    }
+}
+
+fn link_footprint_model(
+    import: &KicadImport,
+    fp: &Footprint,
+    edits: &mut Vec<Mutation>,
+) -> Result<Option<EntityId>, CommandError> {
+    let Some((_, file)) = import.models.iter().find(|(r, _)| *r == fp.reference) else {
+        return Ok(None);
+    };
+    let source = step_source(file, (1..).map(|i| format!("solid-{i}")));
+    let entity = Entity::new(file.file_name.clone(), source.entity_data()?);
+    let id = entity.id;
+    edits.push(Mutation::Insert(entity));
+    Ok(Some(id))
+}
+
 /// Import a KiCad board, its drilled holes and selected footprints.
 pub fn prepare_kicad_import(
     session: &Session,
@@ -895,10 +939,10 @@ pub fn prepare_kicad_import(
         .footprints
         .iter()
         .filter(|f| {
-            import
-                .components
-                .as_ref()
-                .is_none_or(|refs| refs.contains(&f.reference))
+            import.components.as_ref().map_or_else(
+                || f.populated_by_default(),
+                |refs| refs.contains(&f.reference),
+            )
         })
         .collect();
     if let Some(refs) = &import.components
@@ -912,21 +956,12 @@ pub fn prepare_kicad_import(
         return Err(error(format!("Import at most {MAX_COMPONENTS} components")));
     }
     for fp in selected {
-        let model = match import.models.iter().find(|(r, _)| *r == fp.reference) {
-            Some((_, file)) => {
-                let source = step_source(file, (1..).map(|i| format!("solid-{i}")));
-                let entity = Entity::new(file.file_name.clone(), source.entity_data()?);
-                let id = entity.id;
-                edits.push(Mutation::Insert(entity));
-                Some(id)
-            }
-            None => {
-                if let Some(m) = fp.models.first() {
-                    missing_models.push((fp.reference.clone(), m.path.clone()));
-                }
-                None
-            }
-        };
+        let model = link_footprint_model(import, fp, &mut edits)?;
+        if model.is_none()
+            && let Some(m) = fp.models.first()
+        {
+            missing_models.push((fp.reference.clone(), m.path.clone()));
+        }
         let output = new_output();
         let component = ComponentDefinition {
             output: BodyOutput { body: output.body },
@@ -1044,6 +1079,11 @@ pub fn prepare_kicad_update(
                 } else {
                     plan.unchanged.push(fp.reference.clone());
                 }
+                // Keep explicit replacements. Resolve newly staged STEP files
+                // for footprints that previously had only a courtyard.
+                if next.model.is_none() {
+                    next.model = link_footprint_model(import, fp, &mut edits)?;
+                }
                 next.footprint = fp.clone();
                 next.missing = false;
             }
@@ -1075,13 +1115,16 @@ pub fn prepare_kicad_update(
         let wanted = import
             .components
             .as_ref()
-            .is_none_or(|r| r.contains(&fp.reference));
+            .map_or_else(|| fp.populated_by_default(), |r| r.contains(&fp.reference));
         if !wanted
             || existing
                 .iter()
                 .any(|(_, c)| c.footprint.reference == fp.reference)
         {
             continue;
+        }
+        if outputs.len() > MAX_COMPONENTS {
+            return Err(error(format!("Import at most {MAX_COMPONENTS} components")));
         }
         plan.added.push(fp.reference.clone());
         let output = new_output();
@@ -1090,7 +1133,7 @@ pub fn prepare_kicad_update(
             board: board_feature,
             footprint: fp.clone(),
             height_mm: import.default_height_mm,
-            model: None,
+            model: link_footprint_model(import, fp, &mut edits)?,
             missing: false,
         };
         component.validate()?;

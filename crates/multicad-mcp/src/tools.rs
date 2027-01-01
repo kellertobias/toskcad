@@ -689,10 +689,10 @@ tools! {
         "Delete a machining operation and its cuts, restoring the target Parts.",
         delete_machining;
     "import_step" => StepImportArgs, "Import or update STEP", false,
-        "Import every solid of a STEP file from the exchange folder in scope as its own Part (exact B-rep, file placement, millimeters), or update an earlier import: solids matching by shape or name keep their Parts; new ones are added and vanished ones are kept and reported missing.",
+        "Import a STEP file from document_info.scope.model_import_directory (MCP Imports in the desktop app) with its exact solids and original placement in millimeters, or update an earlier import: solids matching by shape or name keep their Parts; new ones are added and vanished ones are kept and reported missing.",
         import_step;
     "import_kicad" => KicadImportArgs, "Import or update KiCad board", false,
-        "Import a .kicad_pcb from the exchange folder in scope: the Edge.Cuts outline with cutouts and drilled holes (mounting holes by default) as a board Part, and selected footprints as component Parts from their STEP models in that folder or courtyard envelopes when a model is missing. Updating keeps the board and matching components. Missing models and unsupported items are reported.",
+        "Import a .kicad_pcb by bare file name from document_info.scope.model_import_directory (MCP Imports in the desktop app): the Edge.Cuts outline with cutouts and drilled holes (mounting holes by default) as a board Part, and selected footprints as component Parts from their STEP models in that folder or courtyard envelopes when a model is missing. Pass drawing_parts to set_drawing as sources or standard_views to include the populated board. Updating keeps the board and matching components. Check envelopes for approximate dimensions.",
         import_kicad;
     "schedule" => ScheduleArgs, "Schedule", true,
         "A schedule from the evaluated model as columns and rows with its revision and source hash: the BOM (one row per Part, quantity from physical occurrences, supply class, explicit aid/purchased inclusion, stack layers listed individually), the panel cut list, machining, the grouped member cut list, the weld schedule or the bend schedule. With file_name, also writes it as CSV into the export folder in scope.",
@@ -1395,6 +1395,7 @@ fn diagnostics_json(d: &multicad_solver::Diagnostics) -> Value {
 fn document_info(host: &dyn Host, call: &Request, _: NoArgs) -> ToolResult {
     let mut scope = json!(host.scope());
     scope["drawing_render_directory"] = json!(host.drawing_render_directory());
+    scope["model_import_directory"] = json!(host.model_import_directory());
     let geometry_backend = match call.backend {
         GeometryBackend::OpenCascade => "opencascade",
         GeometryBackend::Rust => "rust",

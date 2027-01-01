@@ -33,6 +33,8 @@ pub fn is_dxf_path(path: &Path) -> bool {
 pub enum ModelFile {
     Step,
     ThreeMf,
+    Obj,
+    Kicad,
 }
 
 pub fn model_file(path: &Path) -> Option<ModelFile> {
@@ -41,6 +43,10 @@ pub fn model_file(path: &Path) -> Option<ModelFile> {
         Some(ModelFile::Step)
     } else if ext.eq_ignore_ascii_case("3mf") {
         Some(ModelFile::ThreeMf)
+    } else if ext.eq_ignore_ascii_case("obj") {
+        Some(ModelFile::Obj)
+    } else if ext.eq_ignore_ascii_case("kicad_pcb") {
+        Some(ModelFile::Kicad)
     } else {
         None
     }

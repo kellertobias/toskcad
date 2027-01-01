@@ -211,7 +211,7 @@ pub enum FileResult {
     HeightMap(Result<multicad_core::model::SurfaceStructurePattern, String>),
     Image(Result<multicad_core::model::imports::raster::Image, String>),
     Mesh(Result<multicad_core::model::imports::MeshReference, String>),
-    Model(Result<Document, String>),
+    Model(Result<(Document, Vec<String>), String>),
     Saved(Result<SavedProject, StorageError>),
     Loaded(Result<Box<LoadedProject>, StorageError>),
     Snapshot(Result<RecoveryEntry, StorageError>),
@@ -251,7 +251,7 @@ fn open_model(
     path: &Path,
     format: multicad_core::project_path::ModelFile,
     backend: Option<&dyn crate::mechanical_import::MechanicalImportBackend>,
-) -> Result<Document, String> {
+) -> Result<(Document, Vec<String>), String> {
     use multicad_core::{
         commands::{Actor, Channel, Session},
         model::imports,
@@ -265,6 +265,7 @@ fn open_model(
     let session =
         Session::new(Document::new(name).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let actor = Actor::local(Channel::Ui);
+    let mut notes = Vec::new();
     let model = match format {
         ModelFile::Step => {
             let file = backend
@@ -272,7 +273,21 @@ fn open_model(
                 .read_step(path)?;
             imports::prepare_step_import(&session, 0, actor, &file).map(|p| p.model)
         }
-        ModelFile::ThreeMf => imports::prepare_mesh_reference(
+        ModelFile::Kicad => {
+            let file = backend.ok_or("KiCad import is unavailable in this host")?.read_kicad(path, 0.)?;
+            imports::prepare_kicad_import(&session, 0, actor, &file).map(|p| {
+                let approximate = p.components.iter().filter(|(_,_,m)|m.is_none()).count();
+                if approximate > 0 {
+                    notes.push(crate::localization::localized_format!(
+                        "{approximate} approximate component envelopes. Check heights before using clearances.",
+                        "{approximate} angenäherte Bauteilhüllen. Vor der Abstandsprüfung Höhen kontrollieren."
+                    ));
+                }
+                notes.extend(p.unsupported.into_iter().take(3));
+                p.model
+            })
+        }
+        ModelFile::ThreeMf | ModelFile::Obj => imports::prepare_mesh_reference(
             &session,
             0,
             actor,
@@ -282,7 +297,7 @@ fn open_model(
         ),
     }
     .map_err(|e| e.to_string())?;
-    Ok(model.prepared.document().clone())
+    Ok((model.prepared.document().clone(), notes))
 }
 
 impl FileWorker {

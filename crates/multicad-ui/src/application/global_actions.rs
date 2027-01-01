@@ -74,7 +74,7 @@ impl Application {
                         "Place from file",
                         Command::Extension("place-from-file"),
                         self.current().sketch.mesh_placement_ready(),
-                        "Position an STL or 3MF mesh reference in the current model.",
+                        "Position an STL, OBJ or 3MF mesh reference in the current model.",
                     ),
                     (
                         "Reference image",

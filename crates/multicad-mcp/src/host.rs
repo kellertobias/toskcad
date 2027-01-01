@@ -45,6 +45,11 @@ pub trait Host: Send + Sync + 'static {
     fn drawing_render_directory(&self) -> Option<PathBuf> {
         self.scope().export_directory
     }
+    /// User-staged PCB and STEP files only. This never grants native project
+    /// access or enables exports to the inbox.
+    fn model_import_directory(&self) -> Option<PathBuf> {
+        self.scope().export_directory
+    }
     /// Use the same solid backend for the document owner and its tool workers.
     fn geometry_backend(&self) -> GeometryBackend {
         GeometryBackend::default()

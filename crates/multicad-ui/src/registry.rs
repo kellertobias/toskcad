@@ -1668,7 +1668,7 @@ mod tests {
     #[test]
     fn command_line_aliases_reach_the_correct_tool_and_complete_without_guessing() {
         let registry = Registry::default();
-        for alias in ["place-stl", "place-3mf"] {
+        for alias in ["place-stl", "place-3mf", "place-obj"] {
             assert_eq!(
                 registry.parse_line(alias).unwrap().0,
                 Command::Extension("place-from-file")

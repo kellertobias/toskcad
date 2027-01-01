@@ -537,6 +537,29 @@ fn scene_with_display_cache(
     let has_stock_patterns = materials.has_stock_patterns();
     let parameters = OnceCell::new();
     let mut panel_bands = panel_bands::PanelBands::new(document, &parameters);
+    // Distinguish the substrate and approximate footprint envelopes from
+    // dimensioned component solids while respecting assigned appearances.
+    let mut pcb_colors = BTreeMap::new();
+    {
+        use multicad_core::model::imports;
+        for entity in imports::boards(document) {
+            if let Ok(board) = imports::read_board(document, entity.id) {
+                pcb_colors.insert(board.output.body, [35, 123, 88, 255]);
+            }
+        }
+        for entity in imports::components(document) {
+            if let Ok(c) = imports::read_component(document, entity.id) {
+                pcb_colors.insert(
+                    c.output.body,
+                    if c.model.is_some() {
+                        [82, 94, 110, 255]
+                    } else {
+                        [215, 153, 67, 255]
+                    },
+                );
+            }
+        }
+    }
     let mut parts = BTreeMap::new();
     let mut part_look = |part| -> Result<PartLook, String> {
         if let std::collections::btree_map::Entry::Vacant(entry) = parts.entry(part) {
@@ -553,7 +576,16 @@ fn scene_with_display_cache(
                 stock = Some(viewport::StockSurface { pattern, frame });
             }
             entry.insert(PartLook {
-                color: properties.appearance.color_rgba,
+                color: if properties.material.is_none()
+                    && properties.appearance == Default::default()
+                {
+                    pcb_colors
+                        .get(&part)
+                        .copied()
+                        .unwrap_or(properties.appearance.color_rgba)
+                } else {
+                    properties.appearance.color_rgba
+                },
                 stock,
             });
         }

@@ -74,6 +74,11 @@ impl Host for WindowHost {
     fn drawing_render_directory(&self) -> Option<PathBuf> {
         self.output_directory.clone()
     }
+    fn model_import_directory(&self) -> Option<PathBuf> {
+        self.output_directory
+            .as_ref()
+            .map(|dir| dir.with_file_name("MCP Imports"))
+    }
     fn geometry_backend(&self) -> GeometryBackend {
         self.geometry_backend
     }
@@ -274,6 +279,9 @@ impl ExternalControl for WindowControl {
             #[cfg(not(unix))]
             start_on_launch: None,
             drawing_render_directory: self.output_directory(),
+            model_import_directory: self
+                .output_directory()
+                .map(|dir| dir.with_file_name("MCP Imports")),
             endpoint: self.endpoint.as_ref().ok().map(|p| p.display().to_string()),
             clients: self
                 .clients
@@ -566,6 +574,66 @@ mod tests {
         assert_eq!(info["geometry_backend"], "rust");
         assert_eq!(info["scope"]["mode"], "application");
         assert!(info["scope"]["export_directory"].is_null());
+    }
+
+    #[test]
+    fn desktop_model_inbox_imports_populated_board_into_the_active_view() {
+        use multicad_kernel::rust_kernel::{Rational, step::write_box};
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("private/app.sock");
+        let mut control = WindowControl::new(
+            egui::Context::default(),
+            Ok(socket.clone()),
+            GeometryBackend::Rust,
+        )
+        .with_startup(directory.path().to_path_buf());
+        control.set_enabled(true).unwrap();
+        let inbox = directory.path().join("MCP Imports");
+        std::fs::create_dir(&inbox).unwrap();
+        let source = r#"(kicad_pcb (version 20240108)(general (thickness 1.6))
+(gr_rect(start 0 0)(end 80 50)(layer "Edge.Cuts"))
+(footprint "Housing" (layer "F.Cu")(at 20 20)(property "Reference" "U1")
+(model "${KICAD9_3DMODEL_DIR}/housing.step" (offset(xyz 0 0 10))(rotate(xyz 90 0 0))))
+(footprint "Header" (layer "B.Cu")(at 60 14)(property "Reference" "J1")
+(fp_rect(start -3 -2)(end 3 2)(layer "B.CrtYd"))
+(pad "1" thru_hole circle (at 0 0)(size 2 2)(drill 1))))"#;
+        std::fs::write(inbox.join("board.kicad_pcb"), source).unwrap();
+        let step = write_box(
+            [20, 10, 4].map(|v| Rational::new(v, 1).unwrap()),
+            [0.; 3],
+            [0., 0., 1.],
+            [1., 0., 0.],
+        )
+        .unwrap();
+        std::fs::write(inbox.join("housing.step"), step).unwrap();
+        std::os::unix::fs::symlink(inbox.join("board.kicad_pcb"), inbox.join("alias.kicad_pcb"))
+            .unwrap();
+        let mut app = Application::new(Box::new(crate::files::SnapshotStore)).unwrap();
+        app.set_external_control(Box::new(control));
+        app.set_client_trusted("window-test", true);
+        pump(&mut app, move || {
+            let mut wire = connect(&socket);
+            let info = wire.call("document_info", json!({}));
+            assert_eq!(info["scope"]["model_import_directory"], json!(inbox));
+            assert!(info["scope"]["export_directory"].is_null());
+            let mut import = |name: &str| {
+                wire.call(
+                    "import_kicad",
+                    json!({"expected_revision":0,"file_name":name,"min_hole_mm":0}),
+                )
+            };
+            for name in ["../board.kicad_pcb", "alias.kicad_pcb"] {
+                assert_eq!(import(name)["code"], "out_of_scope");
+            }
+            let board = import("board.kicad_pcb");
+            assert_eq!(board["revision"], 1, "{board}");
+            assert!(board["board_part"].is_string());
+            assert_eq!(board["holes"], 1);
+            assert_eq!(board["components"].as_array().unwrap().len(), 2);
+            assert_eq!(board["drawing_parts"].as_array().unwrap().len(), 3);
+            assert_eq!(board["envelopes"], json!(["J1"]));
+        });
+        assert_eq!(app.mode(), multicad_ui::registry::Mode::Model);
     }
 
     #[test]

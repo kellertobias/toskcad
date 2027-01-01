@@ -82,7 +82,10 @@ fn mcp_imports_step_and_kicad_from_the_exchange_folder_only() {
     .unwrap();
     assert_eq!(board["holes"], 1);
     let components = board["components"].as_array().unwrap();
-    assert_eq!(components.len(), 3);
+    assert_eq!(components.len(), 2);
+    assert_eq!(board["envelopes"], json!(["J1"]));
+    assert_eq!(board["drawing_parts"].as_array().unwrap().len(), 3);
+    assert!(components.iter().all(|c| c["reference"] != "H1"));
     let u1 = components.iter().find(|c| c["reference"] == "U1").unwrap();
     assert!(u1["model"].is_string(), "{u1}");
     // A model outside the exchange folder is reported missing, not read.

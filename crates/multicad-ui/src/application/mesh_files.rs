@@ -18,7 +18,7 @@ impl Application {
         self.file_path.clear();
         self.picker_started = false;
         self.replacement = None;
-        self.message = "Choose an STL or 3MF file".into();
+        self.message = "Choose an STL, OBJ or 3MF file".into();
         self.message_error = false;
         Ok(())
     }

@@ -296,6 +296,8 @@ pub struct KicadOptions {
     pub components: Option<Vec<String>>,
     /// When set, models outside this folder are treated as missing.
     pub model_root: Option<PathBuf>,
+    /// Keep a board viewable even if a linked STEP file cannot be decoded.
+    pub allow_unsupported_models: bool,
 }
 impl Default for KicadOptions {
     fn default() -> Self {
@@ -304,23 +306,63 @@ impl Default for KicadOptions {
             default_height_mm: 5.,
             components: None,
             model_root: None,
+            allow_unsupported_models: false,
         }
     }
 }
 /// Resolve a footprint model path: `${KIPRJMOD}` is the board folder, other
 /// variables come from the environment, and a `.wrl` model is looked up as
 /// `.step` or `.stp` beside it.
-fn resolve_model(board_dir: &Path, path: &str) -> Option<PathBuf> {
+fn resolve_model(board_dir: &Path, path: &str, scoped: bool) -> Option<PathBuf> {
+    // An MCP exchange can mirror the KiCad library layout directly.
+    // Never consult the host environment for client-supplied variables.
+    if let Some((variable, relative)) = path.strip_prefix("${").and_then(|s| s.split_once("}/"))
+        && let Some(version) = variable
+            .strip_prefix("KICAD")
+            .and_then(|s| s.strip_suffix("_3DMODEL_DIR"))
+        && version.bytes().all(|b| b.is_ascii_digit())
+    {
+        let local = board_dir.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Some(found) = step_candidate(local) {
+            return Some(found);
+        }
+        if scoped {
+            return None;
+        }
+        if std::env::var_os(variable).is_none() {
+            let library = if cfg!(target_os = "macos") {
+                PathBuf::from("/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels")
+            } else if cfg!(windows) {
+                PathBuf::from(std::env::var_os("ProgramFiles")?)
+                    .join("KiCad")
+                    .join(format!("{version}.0"))
+                    .join("share/kicad/3dmodels")
+            } else {
+                PathBuf::from("/usr/share/kicad/3dmodels")
+            };
+            return step_candidate(library.join(relative));
+        }
+    }
     let mut text = path.to_owned();
-    while let Some(start) = text.find("${") {
+    // Bound nested library substitutions, including cyclic definitions.
+    for _ in 0..16 {
+        let Some(start) = text.find("${") else { break };
         let end = text[start..].find('}')? + start;
         let var = &text[start + 2..end];
         let value = if var == "KIPRJMOD" {
             board_dir.display().to_string()
+        } else if scoped {
+            return None;
         } else {
             std::env::var(var).ok()?
         };
         text.replace_range(start..=end, &value);
+        if text.len() > 32768 {
+            return None;
+        }
+    }
+    if text.contains("${") {
+        return None;
     }
     // Canonical Windows board/environment paths can have a verbatim prefix.
     // Unlike ordinary Windows paths, those do not accept KiCad's '/' separator.
@@ -332,6 +374,9 @@ fn resolve_model(board_dir: &Path, path: &str) -> Option<PathBuf> {
     } else {
         base
     };
+    step_candidate(base)
+}
+fn step_candidate(base: PathBuf) -> Option<PathBuf> {
     let ext = base.extension().map(|e| e.to_string_lossy().to_lowercase());
     let candidates = match ext.as_deref() {
         Some("step" | "stp") => vec![base.clone()],
@@ -350,11 +395,20 @@ pub fn read_kicad_file_with_backend(
     options: &KicadOptions,
     backend: GeometryBackend,
 ) -> Result<KicadImport, ModelError> {
-    let text = std::fs::read_to_string(path)
+    const MAX_BOARD_BYTES: u64 = 64 * 1024 * 1024;
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(MAX_BOARD_BYTES + 1).read_to_string(&mut text))
         .map_err(|e| error(None, format!("Cannot read {}: {e}", path.display())))?;
+    if text.len() as u64 > MAX_BOARD_BYTES {
+        return Err(error(None, "The KiCad board exceeds 64 MiB"));
+    }
     let mut board =
         imports::kicad::read_board(&text, options.min_hole_mm).map_err(|e| error(None, e))?;
-    let dir = path.parent().unwrap_or(Path::new("."));
+    // Resolve KIPRJMOD from an absolute path even when launched as
+    // "toskcad board.kicad_pcb" or with a relative subdirectory.
+    let absolute = std::path::absolute(path).map_err(|e| error(None, e))?;
+    let dir = absolute.parent().unwrap_or(Path::new("."));
     let mut models = vec![];
     for fp in &board.footprints {
         if options
@@ -365,11 +419,17 @@ pub fn read_kicad_file_with_backend(
             continue;
         }
         let Some(m) = fp.models.first() else { continue };
-        if m.rotate[0] != 0. || m.rotate[1] != 0. || m.scale != [1.; 3] {
+        if fp.models.len() > 1 {
             board.unsupported.push(format!(
-                "{}: model rotation about X/Y or scaling (envelope used)",
-                fp.reference
+                "{}: only the first of {} model references is used",
+                fp.reference,
+                fp.models.len()
             ));
+        }
+        if m.scale != [1.; 3] {
+            board
+                .unsupported
+                .push(format!("{}: scaled model (envelope used)", fp.reference));
             continue;
         }
         let inside = |p: &Path| {
@@ -380,11 +440,17 @@ pub fn read_kicad_file_with_backend(
                 }
             })
         };
-        if let Some(found) = resolve_model(dir, &m.path).filter(|p| inside(p)) {
-            models.push((
-                fp.reference.clone(),
-                read_step_file_with_backend(&found, backend)?,
-            ));
+        if let Some(found) =
+            resolve_model(dir, &m.path, options.model_root.is_some()).filter(|p| inside(p))
+        {
+            match read_step_file_with_backend(&found, backend) {
+                Ok(file) if !file.solids.is_empty() => models.push((fp.reference.clone(), file)),
+                Err(e) if !options.allow_unsupported_models => return Err(e),
+                _ => board.unsupported.push(format!(
+                    "{}: no supported STEP solid in {} (envelope used)",
+                    fp.reference, m.path
+                )),
+            }
         }
     }
     Ok(KicadImport {
@@ -565,8 +631,18 @@ fn placement(c: &ComponentDefinition, thickness: f64) -> RigidTransform {
         translation_mm: [fp.at[0], fp.at[1], if fp.back { 0. } else { thickness }],
     }
 }
-/// A component: its linked STEP model (offset and turned about Z as in the
-/// footprint), or a courtyard envelope of its height.
+// Match STEP_PCB_MODEL::getModelLocation in KiCad. Component-local angles
+// have the opposite sign to the footprint angle. Apply X, then Y, then Z,
+// before translating to the footprint and flipping back-side parts.
+fn kicad_orientation([x, y, z]: [f64; 3]) -> [[f64; 3]; 3] {
+    let (sx, cx) = (-x).to_radians().portable_sin_cos();
+    let (sy, cy) = (-y).to_radians().portable_sin_cos();
+    let rx = [[1., 0., 0.], [0., cx, -sx], [0., sx, cx]];
+    let ry = [[cy, 0., sy], [0., 1., 0.], [-sy, 0., cy]];
+    multiply(rotate_z(-z), multiply(ry, rx))
+}
+
+/// A component uses its linked STEP model or a courtyard envelope.
 pub(crate) fn build_component(
     document: &Document,
     id: EntityId,
@@ -577,8 +653,7 @@ pub(crate) fn build_component(
     let c = imports::read_component(document, id).map_err(e)?;
     let board = imports::read_board(document, c.board).map_err(e)?;
     let place = placement(&c, board.thickness_mm);
-    let model_ref = c.footprint.models.first();
-    if let (Some(model), Some(m)) = (c.model, model_ref) {
+    if let Some(model) = c.model {
         let source = imports::read_step_source(document, model).map_err(e)?;
         if backend == GeometryBackend::Rust && source.encoding == StepEncoding::OpenCascadeBrep {
             return Err(error(
@@ -598,10 +673,15 @@ pub(crate) fn build_component(
             });
         }
         let solid = solid.ok_or_else(|| error(Some(id), "The component model has no solids"))?;
-        let local = RigidTransform {
-            rotation: rotate_z(m.rotate[2]),
-            translation_mm: m.offset,
-        };
+        // Manually linked models may have no prior placement metadata.
+        let local = c
+            .footprint
+            .models
+            .first()
+            .map_or_else(RigidTransform::default, |m| RigidTransform {
+                rotation: kicad_orientation(m.rotate),
+                translation_mm: m.offset,
+            });
         return solid
             .transformed(local)
             .and_then(|s| s.transformed(place))
@@ -683,10 +763,11 @@ mod path_tests {
             "${KIPRJMOD}/models with spaces/button.step",
             "${KIPRJMOD}/models with spaces/button.wrl",
             "models with spaces/button.step",
+            "${KICAD9_3DMODEL_DIR}/models with spaces/button.wrl",
         ] {
-            let found = resolve_model(&board_dir, path).expect(path);
+            let found = resolve_model(&board_dir, path, false).expect(path);
             assert_eq!(found.canonicalize().unwrap(), model.canonicalize().unwrap());
         }
-        assert!(resolve_model(&board_dir, "${KIPRJMOD}/missing.step").is_none());
+        assert!(resolve_model(&board_dir, "${KIPRJMOD}/missing.step", false).is_none());
     }
 }

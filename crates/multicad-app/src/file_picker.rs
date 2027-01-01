@@ -48,8 +48,24 @@ impl FilePicker for NativePicker {
         dialog = match request.kind {
             Kind::OpenDocument => {
                 let mut extensions = multicad_core::project_path::OPEN_EXTENSIONS.to_vec();
-                extensions.extend(["dxf", "DXF", "step", "STEP", "stp", "STP", "3mf", "3MF"]);
-                dialog.add_filter(text("ToskCAD, DXF, STEP and 3MF"), &extensions)
+                extensions.extend([
+                    "dxf",
+                    "DXF",
+                    "step",
+                    "STEP",
+                    "stp",
+                    "STP",
+                    "3mf",
+                    "3MF",
+                    "obj",
+                    "OBJ",
+                    "kicad_pcb",
+                    "KICAD_PCB",
+                ]);
+                dialog.add_filter(
+                    text("ToskCAD, DXF, STEP, 3MF, OBJ and KiCad PCB"),
+                    &extensions,
+                )
             }
             Kind::ImportPreferences | Kind::ExportPreferences => {
                 dialog.add_filter(text("ToskCAD settings"), &["json"])
@@ -60,7 +76,10 @@ impl FilePicker for NativePicker {
                 text("PNG or JPEG image"),
                 &["png", "jpg", "jpeg", "PNG", "JPG", "JPEG"],
             ),
-            Kind::PlaceMesh => dialog.add_filter(text("STL or 3MF mesh"), &["stl", "3mf"]),
+            Kind::PlaceMesh => dialog.add_filter(
+                text("STL, OBJ or 3MF mesh"),
+                &["stl", "3mf", "obj", "STL", "3MF", "OBJ"],
+            ),
             Kind::ImportStep => {
                 dialog.add_filter(text("STEP file"), &["step", "stp", "STEP", "STP"])
             }

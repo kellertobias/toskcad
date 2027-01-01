@@ -344,6 +344,26 @@ impl MeasurementInspector {
                 })
                 .unwrap_or_else(|| "Not selected".into());
             ui.label(text).on_hover_text(crate::localization::text("This is a persistent reference to the source geometry, including its selected subshape"));
+            if let Some(reference) = &self.refs[index]
+                && let Ok(Some(component)) = multicad_core::model::imports::component_for_part(
+                    s.document(),
+                    reference.source,
+                )
+            {
+                if component.missing {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        crate::localization::text("Removed from the source board."),
+                    );
+                } else if component.model.is_none() {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        crate::localization::text(
+                            "Estimated envelope. Check fit with a STEP model.",
+                        ),
+                    );
+                }
+            }
         }
         if self.picking.is_some() {
             ui.label(crate::localization::text(

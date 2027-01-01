@@ -16,6 +16,7 @@ pub struct ControlStatus {
     /// Where same-user local clients connect, shown to the user.
     pub endpoint: Option<String>,
     pub drawing_render_directory: Option<std::path::PathBuf>,
+    pub model_import_directory: Option<std::path::PathBuf>,
     pub clients: Vec<ControlClient>,
     pub error: Option<String>,
 }
@@ -167,10 +168,32 @@ impl Application {
                 .unwrap_or_default();
             self.message = crate::localization::localized_format!("MCP · {label}", "MCP · {label}");
             self.message_error = false;
+            if active == bound {
+                self.show_imported_board();
+            }
         } else if project.control.pending().len() > before.1 {
             self.message = "MCP change awaiting review in Command and MCP history".into();
             self.message_error = false;
             self.history_open = true;
+        }
+    }
+    // Use the committed feature type so renames, file names and translations
+    // cannot cause unrelated commands to switch workspaces.
+    fn show_imported_board(&mut self) {
+        use multicad_core::{
+            commands::ActivityKind, document::EntityData, model::imports::BOARD_TYPE,
+        };
+        let session = &self.current().session;
+        if session.activity().last().is_some_and(|a| {
+            a.kind == ActivityKind::Apply && a.change.changed.iter().any(|&id| {
+                matches!(
+                    session.document().get(id).map(|e| &e.data),
+                    Some(EntityData::Feature { definition, .. }) if definition.type_id == BOARD_TYPE
+                )
+            })
+        }) {
+            self.mode = Mode::Model;
+            self.current_mut().sketch.fit_after_rebuild();
         }
     }
     /// Expire stale reviews, import window history into each audit and poll
@@ -274,6 +297,7 @@ impl Application {
         let project = self.current_mut();
         let revision = project.control.accept(review, &mut project.session)?;
         self.close_review_preview();
+        self.show_imported_board();
         self.message = crate::localization::localized_format!(
             "Accepted MCP change · revision {revision}",
             "MCP-Änderung angenommen · Revision {revision}"
@@ -347,6 +371,13 @@ impl Application {
                 ui.small(crate::localization::localized_format!(
                     "Drawings, PNGs and sheet metal STEP: {folder}",
                     "Zeichnungen, PNGs und Blech-STEP: {folder}"
+                ));
+            }
+            if let Some(directory) = &status.model_import_directory {
+                let folder = directory.display();
+                ui.small(crate::localization::localized_format!(
+                    "KiCad and STEP import folder · {folder}",
+                    "Importordner für KiCad und STEP · {folder}"
                 ));
             }
             if status.clients.is_empty() {

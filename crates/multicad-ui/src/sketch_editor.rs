@@ -386,6 +386,7 @@ pub struct SketchEditor {
     measure_pin_allowed: bool,
     initial_fit: crate::initial_fit::InitialFit,
     home_requested: bool,
+    fit_after_rebuild: bool,
     /// Plane normal (toward the eye) of the sketch the view was last
     /// oriented to; roll arrows turn about it while editing (CAD-419).
     sketch_normal: Option<[f32; 3]>,
@@ -533,6 +534,7 @@ impl Default for SketchEditor {
             initial_fit: Default::default(),
             submodel: Default::default(),
             home_requested: false,
+            fit_after_rebuild: false,
             sketch_normal: None,
             tree: Default::default(),
             tree_selection: Default::default(),
@@ -2688,6 +2690,9 @@ impl SketchEditor {
     }
     pub fn set_display_style(&mut self, style: DisplayStyle) {
         self.style = style;
+    }
+    pub(crate) fn fit_after_rebuild(&mut self) {
+        self.fit_after_rebuild = true;
     }
     pub fn request_fit(&mut self) {
         self.fit_requested = true;
@@ -5480,6 +5485,9 @@ impl SketchEditor {
         let paneling_2d = self.model.showing_paneling_2d();
         if developed_view || paneling_2d || self.architecture.planar() {
             self.viewport_panes.suspend(&mut self.camera);
+        }
+        if current && std::mem::take(&mut self.fit_after_rebuild) {
+            self.request_fit();
         }
         let model_bounds = scene.as_ref().and_then(|scene| scene.world_bounds());
         if !paneling_2d
