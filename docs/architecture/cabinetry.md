@@ -188,6 +188,27 @@ While the form is open:
 Preview builds the whole cabinet; Apply commits it as one undoable
 "Edit carcass" transaction on the same carcass.
 
+### Columns and wardrobe fittings
+
+Choose one to eight equal clear **Columns**. A fixed shelf runs the full width
+and starts a new row. Click a cell in **Front** or select it in **Compartments**.
+**Join next** removes the divider on its right in this row. **Separate last**
+restores one divider. Clear an occupied neighbour before joining it.
+
+For example, set three columns. Join the two lower left cells and add two
+drawers. Join the two upper left cells, choose **Double** and **2:1**, then
+choose **Left** for the meeting lip. Turn on **Keep dividers behind doors**
+if the shelves behind these doors should remain separate. Put a **Clothes
+rail** in the upper right opening. Its drop measures from the opening top to
+the centre of the rail. With drawers in that opening the rail gets the upper
+half for hanging space.
+
+Wide drawers and rails require a clear span. System 32 adjustable shelves and
+hole rows need the full width in their row. The meeting lip attaches to the
+back of the chosen leaf. Swing-out and piano fittings model occupied space.
+Check the hardware supplier's drilling pattern separately. Existing barrel
+hinges stay in place until edited.
+
 ### What the planner refuses
 
 The planner reports these cases instead of building overlapping or invalid

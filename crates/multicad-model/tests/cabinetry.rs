@@ -199,6 +199,7 @@ fn explicit_cabinet(f: &Fixture) -> CarcassDefinition {
         toe_clearance: length(100.),
         front_plinth: false,
         compartments: vec![],
+        columns: 1,
         upper_rail_height: None,
         rear_plinth: false,
         shelf_stock: f.ply,
@@ -386,6 +387,8 @@ fn cabinet_rear_reference_moves_the_front_and_both_pin_rows_follow_the_shelf() {
     }
 }
 
+mod columns;
+
 #[test]
 fn cabinet_compartments_keep_independent_panels_hardware_and_local_pin_rows() {
     use model::CabinetCompartment as Bay;
@@ -406,6 +409,7 @@ fn cabinet_compartments_keep_independent_panels_hardware_and_local_pin_rows() {
             Bay {
                 bay: 1,
                 doors: 2,
+                hinge: model::CabinetHinge::Barrel,
                 pins: true,
                 ..Default::default()
             },
@@ -449,6 +453,7 @@ fn cabinet_compartments_keep_independent_panels_hardware_and_local_pin_rows() {
                     near(b.min[1], -6.);
                 }
                 model::CabinetFitting::Slide { .. } => assert!(b.min[2] > 118. && b.max[2] < 500.),
+                other => panic!("Unexpected fitting {other:?}"),
             }
         }
         let rows = |s: &Session| {

@@ -623,7 +623,7 @@ pub fn resolve_carcass(
                     },
                     [None; 4],
                 ),
-                PanelRole::LeftSide | PanelRole::RightSide => {
+                PanelRole::LeftSide | PanelRole::RightSide | PanelRole::Divider { .. } => {
                     (1, 2, min, GrainAxis::V, [front, None, None, None])
                 }
                 PanelRole::UpperRail | PanelRole::FrontPlinth | PanelRole::RearPlinth => {

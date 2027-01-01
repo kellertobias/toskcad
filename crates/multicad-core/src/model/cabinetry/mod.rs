@@ -135,6 +135,10 @@ pub enum PanelRole {
     Top,
     Bottom,
     Back,
+    Divider {
+        bay: u32,
+        after: u8,
+    },
     Door {
         bay: u32,
         right: bool,
@@ -159,6 +163,7 @@ impl PanelRole {
             Self::Top => "top".into(),
             Self::Bottom => "bottom".into(),
             Self::Back => "back".into(),
+            Self::Divider { bay, after } => format!("{} divider {after}", bay_label(bay)),
             Self::Door { bay, right } => format!(
                 "{} {} door",
                 bay_label(bay),
@@ -497,6 +502,19 @@ impl CarcassDefinition {
                     .iter()
                     .flat_map(CabinetCompartment::roles),
             );
+            for bay in std::iter::once(0).chain(
+                cabinet
+                    .shelves
+                    .iter()
+                    .filter(|s| s.support == ShelfSupport::Fixed)
+                    .map(|s| s.key + 1),
+            ) {
+                roles.extend(
+                    cabinet
+                        .dividers(bay)
+                        .map(|after| PanelRole::Divider { bay, after }),
+                );
+            }
             if cabinet.front_plinth {
                 roles.push(PanelRole::FrontPlinth);
             }

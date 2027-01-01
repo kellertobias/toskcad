@@ -164,6 +164,9 @@ pub struct CabinetOptions {
     pub shelves: Vec<CabinetShelf>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub compartments: Vec<CabinetCompartment>,
+    /// Equal clear-width columns, counted before joining adjacent openings.
+    #[serde(default = "one_column", skip_serializing_if = "is_one_column")]
+    pub columns: u8,
     pub joinery: CabinetJoinery,
     pub pins: CabinetPins,
 }

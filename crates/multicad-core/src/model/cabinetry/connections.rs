@@ -271,7 +271,7 @@ pub(super) fn pin_definition(
                 let enabled = cabinet
                     .compartments
                     .iter()
-                    .any(|c| c.bay == opening.key && c.pins);
+                    .any(|c| c.key() == opening.key && c.pins);
                 if opening.adjustable.is_empty() && !enabled {
                     continue;
                 }
