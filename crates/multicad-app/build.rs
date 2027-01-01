@@ -13,6 +13,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../assets/branding/app/DxfIcon.ico");
     println!("cargo:rerun-if-changed=../../assets/branding/app/StepIcon.ico");
     println!("cargo:rerun-if-changed=../../assets/branding/app/ThreeMfIcon.ico");
+    println!("cargo:rerun-if-changed=../../assets/branding/app/ObjIcon.ico");
     println!("cargo:rerun-if-env-changed={PORTABLE_RESOURCES}");
     println!("cargo:rustc-check-cfg=cfg(multicad_embedded_resources)");
     #[cfg(windows)]
@@ -42,6 +43,7 @@ fn embed_windows_application_info() {
         .set_icon_with_id("../../assets/branding/app/DxfIcon.ico", "3")
         .set_icon_with_id("../../assets/branding/app/StepIcon.ico", "4")
         .set_icon_with_id("../../assets/branding/app/ThreeMfIcon.ico", "5")
+        .set_icon_with_id("../../assets/branding/app/ObjIcon.ico", "6")
         .set("ProductName", "ToskCAD")
         .set("FileDescription", "ToskCAD")
         .set("FileVersion", &version)

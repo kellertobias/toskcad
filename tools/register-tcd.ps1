@@ -6,7 +6,7 @@ $executable = Join-Path $PSScriptRoot 'toskcad.exe'
 if (!(Test-Path -LiteralPath $executable -PathType Leaf)) {
     throw 'Extract the ZIP and run register-tcd.ps1 beside toskcad.exe.'
 }
-if (!$PSCmdlet.ShouldProcess($executable, 'Register .tcd files and offer DXF, STEP and 3MF previews for this Windows user')) { return }
+if (!$PSCmdlet.ShouldProcess($executable, 'Register .tcd files and offer DXF, STEP, 3MF and OBJ previews for this Windows user')) { return }
 
 if (-not ('ToskAssociation' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -38,6 +38,7 @@ $viewers = @(
     @{ Id = 'ToskCAD.DxfPreview'; Name = 'DXF Drawing'; Icon = 3; Extensions = @('.dxf') }
     @{ Id = 'ToskCAD.StepPreview'; Name = 'STEP Model'; Icon = 4; Extensions = @('.step', '.stp') }
     @{ Id = 'ToskCAD.ThreeMfPreview'; Name = '3MF Model'; Icon = 5; Extensions = @('.3mf') }
+    @{ Id = 'ToskCAD.ObjPreview'; Name = 'Wavefront OBJ Model'; Icon = 6; Extensions = @('.obj') }
 )
 foreach ($format in $viewers) {
     $viewer = $format.Id
@@ -49,4 +50,4 @@ foreach ($format in $viewers) {
     }
 }
 [ToskAssociation]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
-Write-Output 'Registered ToskCAD for .tcd files and added it to Open With for DXF, STEP and 3MF files. Existing defaults are preserved.'
+Write-Output 'Registered ToskCAD for .tcd files and added it to Open With for DXF, STEP, 3MF and OBJ files. Existing defaults are preserved.'

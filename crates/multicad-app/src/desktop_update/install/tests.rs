@@ -79,6 +79,7 @@ fn check_staged_candidate(layout: Layout, brand: Brand) {
         "toskcad-dxf.png",
         "toskcad-step.png",
         "toskcad-3mf.png",
+        "toskcad-obj.png",
     ] {
         fs::write(icons.join(icon), b"document icon").unwrap();
     }

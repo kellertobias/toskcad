@@ -20,6 +20,7 @@ const VIEWER_TYPES=[
   {uti:'com.autodesk.dxf',mime:'image/vnd.dxf',extensions:['dxf'],icon:'DxfIcon',linuxIcon:'toskcad-dxf',name:'DXF Drawing'},
   {uti:'org.iso.step',compatible:['com.bambulab.step'],mime:'model/step',extensions:['step','stp'],icon:'StepIcon',linuxIcon:'toskcad-step',name:'STEP Model'},
   {uti:'org.3mfconsortium.3mf',compatible:['com.bambulab.3mf'],mime:'model/3mf',extensions:['3mf'],icon:'ThreeMfIcon',linuxIcon:'toskcad-3mf',name:'3MF Model'},
+  {uti:'public.geometry-definition-format',mime:'model/obj',extensions:['obj'],icon:'ObjIcon',linuxIcon:'toskcad-obj',name:'Wavefront OBJ Model'},
 ];
 const documentTypes=[...PROJECT_TYPES,...VIEWER_TYPES];
 const fileIcons=documentTypes.filter(type=>type.linuxIcon);
@@ -47,9 +48,11 @@ function macOSDocumentTypes(){
       <key>public.mime-type</key>${strings([type.mime])}
     </dict>
   </dict>`).join('');
+  // macOS already declares public types such as Wavefront OBJ.
+  const imported=VIEWER_TYPES.filter(type=>!type.uti.startsWith('public.'));
   return `<key>CFBundleDocumentTypes</key><array>${documents}</array>
     <key>UTExportedTypeDeclarations</key><array>${declarations(PROJECT_TYPES)}</array>
-    <key>UTImportedTypeDeclarations</key><array>${declarations(VIEWER_TYPES)}</array>`;
+    <key>UTImportedTypeDeclarations</key><array>${declarations(imported)}</array>`;
 }
 
 export function stageLinuxAssociations(stage){
@@ -277,7 +280,7 @@ export function stagePortableResources(source,metadata){
   collectNotices(resources,source,metadata);
   return resources;
 }
-const windowsRegistration='Optional: run .\\register-tcd.ps1 in PowerShell from the extracted folder to register the .tcd icon and Open command and add ToskCAD to Open With for .dxf, .step, .stp and .3mf files. Existing defaults are preserved.\n';
+const windowsRegistration='Optional: run .\\register-tcd.ps1 in PowerShell from the extracted folder to register the .tcd icon and Open command and add ToskCAD to Open With for .dxf, .step, .stp, .3mf and .obj files. Existing defaults are preserved.\n';
 export function assembleRuntime(stage,binary,version){
   mkdirSync(stage,{recursive:true});
   const executable=runtimeExecutable(stage);mkdirSync(dirname(executable),{recursive:true});copyFileSync(binary,executable);
@@ -292,7 +295,7 @@ export function assembleRuntime(stage,binary,version){
     for(const {icon} of fileIcons)copyFileSync(join(root,'assets/branding/app',icon+'.icns'),join(resources,icon+'.icns'));
   }
   const build='native development build with the ToskCAD Rust kernel.';
-  writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window. Pass PROJECT.tcd to open a project or DRAWING.dxf to preview a drawing read-only. Pass PART.step, PART.stp or PART.3mf to inspect and measure a model. Use --diagnostics for headless checks.\ntoskcad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open ToskCAD.app. Windows: run toskcad.exe. Linux: run ./toskcad on an Ubuntu 24.04+ desktop with graphics drivers. On Raspberry Pi, use the Linux ARM64 archive and Raspberry Pi OS (64-bit) Desktop based on Debian Trixie.\n${process.platform==='win32'?windowsRegistration:''}No Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
+  writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window. Pass PROJECT.tcd to open a project or DRAWING.dxf to preview a drawing read-only. Pass PART.step, PART.stp, PART.3mf or PART.obj to inspect and measure a model. Use --diagnostics for headless checks.\ntoskcad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open ToskCAD.app. Windows: run toskcad.exe. Linux: run ./toskcad on an Ubuntu 24.04+ desktop with graphics drivers. On Raspberry Pi, use the Linux ARM64 archive and Raspberry Pi OS (64-bit) Desktop based on Debian Trixie.\n${process.platform==='win32'?windowsRegistration:''}No Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
   // Old MCP clients and scripts may use a fixed executable path. The POSIX
   // launcher replaces itself, preserving stdin/stdout and signal handling.
   if(process.platform==='win32'){

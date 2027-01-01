@@ -9,7 +9,7 @@ import {debianControl, debianName, stageDebian, verifyDebian, writeDebianPayload
 const version='1.2.3',target='linux-x64',stem=`toskcad-${version}-${target}`;
 const icon='share/icons/hicolor/512x512/apps/toskcad.png',mime='share/mime/packages/toskcad.xml';
 const projectIcon='share/icons/hicolor/512x512/mimetypes/application-x-toskcad-project.png';
-const viewerIcons=['dxf','step','3mf'].map(extension=>`share/icons/hicolor/512x512/mimetypes/toskcad-${extension}.png`);
+const viewerIcons=['dxf','step','3mf','obj'].map(extension=>`share/icons/hicolor/512x512/mimetypes/toskcad-${extension}.png`);
 
 function fixture(t) {
   const dir=mkdtempSync(join(tmpdir(),'toskcad-debian-test-'));

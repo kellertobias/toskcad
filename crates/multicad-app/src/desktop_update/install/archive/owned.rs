@@ -39,6 +39,7 @@ pub(in super::super) fn check_owned_tree(
             "toskcad-dxf",
             "toskcad-step",
             "toskcad-3mf",
+            "toskcad-obj",
         ] {
             owned.insert(PathBuf::from(format!(
                 "share/icons/hicolor/512x512/mimetypes/{icon}.png"

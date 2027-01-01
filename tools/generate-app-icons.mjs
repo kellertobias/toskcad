@@ -45,6 +45,7 @@ try{
   for(const [name,id,color] of [
     ['ProjectIcon','tcd'],['DxfIcon','dxf','#00756f'],
     ['StepIcon','step','#5141aa'],['ThreeMfIcon','three-mf','#b64b10'],
+    ['ObjIcon','obj','#a42f69'],
   ]){
     const style=color?`#tcd {display:none} #${id} {display:inline} #band {fill:${color};opacity:1}`:'';
     const css=join(temporary,name+'.css');

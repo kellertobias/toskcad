@@ -14,6 +14,7 @@ const formats=[
   {name:'Dxf',uti:'com.autodesk.dxf',mime:'image/vnd.dxf',extensions:['dxf'],id:3},
   {name:'Step',uti:'org.iso.step',compatible:'com.bambulab.step',mime:'model/step',extensions:['step','stp'],id:4},
   {name:'ThreeMf',uti:'org.3mfconsortium.3mf',compatible:'com.bambulab.3mf',mime:'model/3mf',extensions:['3mf'],id:5},
+  {name:'Obj',uti:'public.geometry-definition-format',mime:'model/obj',extensions:['obj'],id:6},
 ];
 const icons=['Project',...formats.map(format=>format.name)];
 test('each document format has distinct artwork',()=>{
@@ -212,6 +213,7 @@ test('native build entry loads without a pre-existing node_modules directory',()
 
 test('Windows viewer registrations use embedded icons and leave existing defaults alone',()=>{
   const script=readFileSync(new URL('./register-tcd.ps1',import.meta.url),'utf8');
+  assert.doesNotMatch(script,/kicad/i);
   const build=readFileSync(new URL('../crates/multicad-app/build.rs',import.meta.url),'utf8');
   for(const {name,extensions,id} of formats){
     const row=script.split(/\r?\n/).find(line=>line.includes(`Id = 'ToskCAD.${name}Preview'`));
@@ -231,8 +233,9 @@ test('Linux registers all exchange extensions with their own MIME icons',t=>{
   const desktop=readFileSync(join(stage,'toskcad.desktop'),'utf8');
   assert.match(desktop,/^Icon=toskcad$/m);
   assert.match(desktop,/^Exec=toskcad %f$/m);
-  assert.match(desktop,/^MimeType=application\/x-toskcad-project;application\/x-multicad-project;image\/vnd\.dxf;model\/step;model\/3mf;$/m);
+  assert.match(desktop,/^MimeType=application\/x-toskcad-project;application\/x-multicad-project;image\/vnd\.dxf;model\/step;model\/3mf;model\/obj;$/m);
   const mime=readFileSync(join(stage,'share/mime/packages/toskcad.xml'),'utf8');
+  assert.doesNotMatch(mime,/kicad/i);
   assert.match(mime,/<glob pattern="\*\.multicad" case-sensitive="false"\/>/);
   assert.deepEqual(readFileSync(join(stage,'share/icons/hicolor/512x512/apps/toskcad.png')),asset('toskcad.png'));
   const project={name:'Project',mime:'application/x-toskcad-project',extensions:['tcd']};
@@ -331,17 +334,21 @@ test('macOS development bundle declares its principal class and seals every reso
     assert.deepEqual(readFileSync(join(layout.resources,'ProjectIcon.icns')),asset('ProjectIcon.icns'));
     for(const type of Object.values(exported))assert(type.UTTypeConformsTo.includes('public.data'));
     const imported=info.UTImportedTypeDeclarations;
-    assert.equal(imported.length,formats.length);
+    assert.doesNotMatch(JSON.stringify(info),/kicad/i);
+    assert.equal(imported.length,3);
     for(const {name,uti,mime,extensions,compatible} of formats){
       assert(!exported[uti]);
       const type=imported.find(t=>t.UTTypeIdentifier===uti);
-      assert.deepEqual(type.UTTypeTagSpecification['public.filename-extension'],extensions);
-      assert.deepEqual(type.UTTypeTagSpecification['public.mime-type'],[mime]);
-      assert.equal(type.UTTypeIconFile,name+'Icon.icns');
+      if(name==='Obj')assert.equal(type,undefined);
+      else{
+        assert.deepEqual(type.UTTypeTagSpecification['public.filename-extension'],extensions);
+        assert.deepEqual(type.UTTypeTagSpecification['public.mime-type'],[mime]);
+        assert.equal(type.UTTypeIconFile,name+'Icon.icns');
+      }
       const doc=info.CFBundleDocumentTypes.find(d=>d.LSItemContentTypes.includes(uti));
-      assert.equal(doc.CFBundleTypeIconFile,type.UTTypeIconFile);
+      assert.equal(doc.CFBundleTypeIconFile,name+'Icon.icns');
       if(compatible)assert(doc.LSItemContentTypes.includes(compatible));
-      assert.deepEqual(readFileSync(join(layout.resources,type.UTTypeIconFile)),asset(type.UTTypeIconFile));
+      assert.deepEqual(readFileSync(join(layout.resources,doc.CFBundleTypeIconFile)),asset(doc.CFBundleTypeIconFile));
     }
     assert.deepEqual(info.CFBundleDocumentTypes.map(type=>[type.LSItemContentTypes[0],type.CFBundleTypeRole,type.LSHandlerRank]),
       [['de.tokenet.toskcad.project','Editor','Owner'],['de.tokenet.multicad.project','Editor','Owner'],...formats.map(type=>[type.uti,'Viewer','Alternate'])]);
