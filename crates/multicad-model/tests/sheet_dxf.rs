@@ -74,6 +74,14 @@ struct Read {
     labels: Vec<String>,
 }
 fn read(bytes: &[u8]) -> Read {
+    // Some readers silently repair missing table handles on import.
+    let text = std::str::from_utf8(bytes).unwrap();
+    let mut ids = std::collections::BTreeSet::new();
+    for table in ["LTYPE", "LAYER"] {
+        let (_, record) = text.split_once(&format!("0\nTABLE\n2\n{table}\n")).unwrap();
+        let id = record.strip_prefix("5\n").unwrap().lines().next().unwrap();
+        assert!(u32::from_str_radix(id, 16).unwrap() > 0 && ids.insert(id));
+    }
     let drawing = Drawing::load(&mut Cursor::new(bytes)).unwrap();
     let mut r = Read {
         units: Some(drawing.header.default_drawing_units),
@@ -386,6 +394,8 @@ fn developed_sheet_dxf_reopens_with_cut_bend_and_drill_layers() {
                     },
                 },
             ],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );

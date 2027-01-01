@@ -72,6 +72,8 @@ fn fixture() -> (Session, SheetRequest, ProfileSource) {
                     diameter: length(4.),
                 },
             }],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );

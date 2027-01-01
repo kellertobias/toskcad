@@ -6,12 +6,13 @@
 //!
 //! Built-in metric dimensions are nominal values from the named standards.
 //! Inserts and other catalogue items carry the designation and source the
-//! user gives. No torque, strength or installation data is stored.
+//! user gives. Attachment methods record intent, not torque or strength.
 use super::*;
 
 pub const HARDWARE_TYPE: &str = "sheet_metal.hardware";
 pub const HARDWARE_SCHEMA: u32 = 1;
 pub const HARDWARE_CAPABILITY: &str = "sheet_metal.hardware.1";
+pub const CAPTIVE_HARDWARE_CAPABILITY: &str = "sheet_metal.captive_hardware.1";
 pub const MAX_PATTERNS: usize = 32;
 pub const MAX_PATTERN_POINTS: usize = 64;
 
@@ -80,10 +81,58 @@ impl Thread {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SheetAttachment {
+    SpotWeld,
+    PressFit,
+    Rivet,
+}
+
+impl SheetAttachment {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SpotWeld => "Spot weld",
+            Self::PressFit => "Press fit",
+            Self::Rivet => "Rivet",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptiveKind {
+    ThreadedStud,
+    SpacerStud,
+    ThreadedNut,
+}
+
+impl CaptiveKind {
+    pub fn item(self) -> HardwareItem {
+        match self {
+            Self::ThreadedStud => HardwareItem::ThreadedStud,
+            Self::SpacerStud => HardwareItem::SpacerStud,
+            Self::ThreadedNut => HardwareItem::ThreadedNut,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
 pub enum HardwarePreset {
+    /// Round installed envelope. A stud's length starts at the end of
+    /// its shoulder or spacer. The thread is nominal, without helical detail.
+    Captive {
+        item: CaptiveKind,
+        thread: Thread,
+        attachment: SheetAttachment,
+        body_diameter: Dimension,
+        height: Dimension,
+        length: Option<Dimension>,
+        hole_diameter: Option<Dimension>,
+        upset_height: Option<Dimension>,
+    },
     /// An ISO 4762 socket head cap screw through an ISO 273 clearance hole,
     /// with optional ISO 7089 washers and an ISO 4032 nut.
     Screw {
@@ -142,6 +191,9 @@ pub enum HardwareItem {
     Nut,
     Standoff,
     Insert,
+    ThreadedStud,
+    SpacerStud,
+    ThreadedNut,
 }
 impl HardwareItem {
     pub fn label(self) -> &'static str {
@@ -151,6 +203,9 @@ impl HardwareItem {
             Self::Nut => "nut",
             Self::Standoff => "standoff",
             Self::Insert => "insert",
+            Self::ThreadedStud => "threaded stud",
+            Self::SpacerStud => "spacer stud",
+            Self::ThreadedNut => "threaded nut",
         }
     }
 }
@@ -168,11 +223,26 @@ impl HardwarePreset {
                 out
             }
             Self::Standoff { .. } => vec![HardwareItem::Standoff],
+            Self::Captive { item, .. } => vec![item.item()],
             Self::Insert { .. } => vec![HardwareItem::Insert],
         }
     }
     fn lengths(&self) -> Vec<&Dimension> {
         match self {
+            Self::Captive {
+                body_diameter,
+                height,
+                length,
+                hole_diameter,
+                upset_height,
+                ..
+            } => {
+                let mut out = vec![body_diameter, height];
+                out.extend(length);
+                out.extend(hole_diameter);
+                out.extend(upset_height);
+                out
+            }
             Self::Screw { length, .. } => vec![length],
             Self::Standoff {
                 length,
@@ -190,6 +260,35 @@ impl HardwarePreset {
         }
     }
     fn validate(&self) -> Result<(), DocumentError> {
+        if let Self::Captive {
+            item,
+            attachment,
+            length,
+            hole_diameter,
+            upset_height,
+            ..
+        } = self
+        {
+            let nut = *item == CaptiveKind::ThreadedNut;
+            if nut == length.is_some() {
+                return Err(invalid(
+                    "Only studs and spacer studs need an exposed thread length",
+                ));
+            }
+            if (*attachment == SheetAttachment::Rivet) != upset_height.is_some() {
+                return Err(invalid("Only riveted hardware needs a rear collar height"));
+            }
+            if *attachment != SheetAttachment::SpotWeld && hole_diameter.is_none() {
+                return Err(invalid(
+                    "Specify the mounting hole diameter for pressed or riveted hardware",
+                ));
+            }
+            if *attachment == SheetAttachment::SpotWeld && !nut && hole_diameter.is_some() {
+                return Err(invalid(
+                    "A welded stud seats on uncut sheet. Omit the hole diameter",
+                ));
+            }
+        }
         if let Self::Insert {
             designation,
             source,
@@ -238,9 +337,23 @@ impl MountingPattern {
     }
 }
 
+/// Nominal dimensions of the installed captive fastener.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedCaptive {
+    pub item: CaptiveKind,
+    pub thread: Thread,
+    pub attachment: SheetAttachment,
+    pub body_mm: f64,
+    pub height_mm: f64,
+    pub length_mm: Option<f64>,
+    pub hole_mm: Option<f64>,
+    pub upset_mm: Option<f64>,
+}
+
 /// A resolved preset in millimeters, with its designation and source.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResolvedPreset {
+    Captive(ResolvedCaptive),
     Screw {
         thread: Thread,
         length_mm: f64,
@@ -262,8 +375,10 @@ pub enum ResolvedPreset {
     },
 }
 impl ResolvedPreset {
+    /// A zero diameter means this mount does not pierce the sheet.
     pub fn hole_mm(&self) -> f64 {
         match self {
+            Self::Captive(c) => c.hole_mm.unwrap_or_default(),
             Self::Screw { thread, .. } | Self::Standoff { thread, .. } => thread.data().clearance,
             Self::Insert { hole_mm, .. } => *hole_mm,
         }
@@ -271,6 +386,26 @@ impl ResolvedPreset {
     /// The designation and dimension source of one item.
     pub fn identity(&self, item: HardwareItem) -> (String, String) {
         match (self, item) {
+            (Self::Captive(c), _) => {
+                let mut name = format!(
+                    "{} · {} {} · Ø{} × {}",
+                    c.attachment.label(),
+                    c.thread.label(),
+                    c.item.item().label(),
+                    c.body_mm,
+                    c.height_mm
+                );
+                if let Some(length) = c.length_mm {
+                    name.push_str(&format!(" + {length} mm thread"));
+                }
+                if let Some(hole) = c.hole_mm {
+                    name.push_str(&format!(" · hole Ø{hole}"));
+                }
+                if let Some(upset) = c.upset_mm {
+                    name.push_str(&format!(" · rear {upset}"));
+                }
+                (name, "Nominal installed envelope, user dimensions. Verify hole, grip and installation with supplier.".into())
+            }
             (
                 Self::Screw {
                     thread, length_mm, ..
@@ -336,7 +471,32 @@ pub(super) fn resolve_patterns(
     let mut out = vec![];
     for (index, p) in patterns.iter().enumerate() {
         let what = |m: &str| invalid(format!("Mounting pattern {}: {m}", index + 1));
+        p.preset.validate()?;
         let preset = match &p.preset {
+            HardwarePreset::Captive {
+                item,
+                thread,
+                attachment,
+                body_diameter,
+                height,
+                length,
+                hole_diameter,
+                upset_height,
+            } => {
+                let hole_mm = hole_diameter.as_ref().map(mm).transpose()?.or_else(|| {
+                    (*item == CaptiveKind::ThreadedNut).then(|| thread.data().clearance)
+                });
+                ResolvedPreset::Captive(ResolvedCaptive {
+                    item: *item,
+                    thread: *thread,
+                    attachment: *attachment,
+                    body_mm: mm(body_diameter)?,
+                    height_mm: mm(height)?,
+                    length_mm: length.as_ref().map(mm).transpose()?,
+                    hole_mm,
+                    upset_mm: upset_height.as_ref().map(mm).transpose()?,
+                })
+            }
             HardwarePreset::Screw {
                 thread,
                 length,
@@ -375,6 +535,23 @@ pub(super) fn resolve_patterns(
             },
         };
         let positive = match &preset {
+            ResolvedPreset::Captive(c) => {
+                let diameter = c.thread.data().diameter;
+                if c.body_mm <= diameter
+                    || c.hole_mm.is_some_and(|hole| {
+                        hole <= 0.
+                            || hole >= c.body_mm
+                            || (c.item == CaptiveKind::ThreadedNut && hole <= diameter)
+                    })
+                {
+                    return Err(what(
+                        "the body must be wider than the thread and mounting hole. A nut needs a hole wider than its thread",
+                    ));
+                }
+                c.height_mm > 0.
+                    && c.length_mm.is_none_or(|v| v > 0.)
+                    && c.upset_mm.is_none_or(|v| v > 0.)
+            }
             ResolvedPreset::Screw { length_mm, .. } => *length_mm > 0.,
             ResolvedPreset::Standoff {
                 thread,

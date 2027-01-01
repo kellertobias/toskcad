@@ -45,10 +45,13 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 pub const SHEET_TYPE: &str = "sheet_metal.part";
+pub const SHEET_ETCH_CAPABILITY: &str = "sheet_metal.etch.1";
+pub const SHEET_WELD_CAPABILITY: &str = "sheet_metal.edge_weld.1";
 pub const SHEET_SCHEMA: u32 = 1;
 pub const SHEET_CAPABILITY: &str = "sheet_metal.part.1";
 pub const SHEET_PLACEMENT_CAPABILITY: &str = "sheet_metal.placement.1";
 pub const SHEET_POSITIONED_BEND_CAPABILITY: &str = "sheet_metal.positioned_bend.1";
+pub const SHEET_S_BEND_CAPABILITY: &str = "sheet_metal.s_bend.1";
 /// Captured contour budget for converted bases.
 pub const MAX_CONTOUR_LOOPS: usize = 64;
 pub const MAX_CONTOUR_EDGES: usize = 4096;
@@ -147,13 +150,65 @@ pub struct SheetDefinition {
     /// Through-cuts in the base or a flange leg, in that face's coordinates.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cutouts: Vec<Cutout>,
-    /// Mounting patterns of attached hardware; each cuts receiving holes.
+    /// Mounting patterns cut receiving holes unless mounted on intact sheet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fasteners: Vec<MountingPattern>,
+    /// Annotation only. A seam follows the authored flange, even after reorder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub welds: Vec<SheetWeld>,
+    /// Sketch artwork is evaluated after folding. It removes no material.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub etchings: Vec<SheetEtching>,
+}
+
+/// Front follows the material direction through the bend. Back is the
+/// stationary face at the base datum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EtchSide {
+    Front,
+    Back,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SheetEtching {
+    pub sketch: EntityId,
+    pub side: EtchSide,
 }
 
 fn no_sheet_placement(placement: &Option<RigidPose>) -> bool {
     placement.is_none_or(|pose| pose == RigidPose::default())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WeldEdge {
+    Start,
+    End,
+    Tip,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SheetWeld {
+    pub edge: u32,
+    pub reference: FlangeReference,
+    pub seam: WeldEdge,
+}
+
+impl SheetWeld {
+    pub fn new(flange: &Flange, seam: WeldEdge) -> Self {
+        Self {
+            edge: flange.edge,
+            reference: flange.reference(),
+            seam,
+        }
+    }
+
+    pub fn matches(&self, flange: &Flange) -> bool {
+        self.reference == flange.reference() && self.edge == flange.edge
+    }
 }
 
 /// Which way a flange bends from the base: `Up` toward the material side
@@ -228,6 +283,15 @@ pub enum FlangeKind {
     /// Two opposite bends of `angle` that offset the leg by `offset`,
     /// measured between the base face and the leg's matching face.
     Jog { angle: Dimension, offset: Dimension },
+    /// Two equal and opposite bends with a specified straight length
+    /// between tangencies. The first bend starts on the reference.
+    #[serde(rename = "s_bend")]
+    SBend {
+        angle: Dimension,
+        straight: Dimension,
+        #[serde(default)]
+        reference: FlangeReference,
+    },
 }
 /// A rectangular relief cut into the base at each inset end of a flange:
 /// `width` along the edge beyond the flange end, `depth` into the base.
@@ -263,7 +327,9 @@ pub struct Flange {
 impl Flange {
     pub fn reference(&self) -> FlangeReference {
         match self.kind {
-            FlangeKind::PositionedBend { reference, .. } => reference,
+            FlangeKind::PositionedBend { reference, .. } | FlangeKind::SBend { reference, .. } => {
+                reference
+            }
             _ => FlangeReference::Edge,
         }
     }
@@ -273,6 +339,7 @@ impl Flange {
         match &self.kind {
             FlangeKind::Hem { gap } => out.push(gap),
             FlangeKind::Jog { offset, .. } => out.push(offset),
+            FlangeKind::SBend { straight, .. } => out.push(straight),
             FlangeKind::Bend { .. } | FlangeKind::PositionedBend { .. } => {}
         }
         out.extend(&self.inside_radius);
@@ -287,6 +354,7 @@ impl Flange {
         match &self.kind {
             FlangeKind::Bend { angle }
             | FlangeKind::PositionedBend { angle, .. }
+            | FlangeKind::SBend { angle, .. }
             | FlangeKind::Jog { angle, .. } => vec![angle],
             FlangeKind::Hem { .. } => vec![],
         }
@@ -409,6 +477,17 @@ impl SheetDefinition {
             }
             SheetBase::Rectangle { .. } => {}
         }
+        let mut marks = std::collections::BTreeSet::new();
+        if self.etchings.len() > 256
+            || self
+                .etchings
+                .iter()
+                .any(|e| e.sketch.is_nil() || !marks.insert((e.sketch, e.side)))
+        {
+            return Err(invalid(
+                "Choose up to 256 laser marks, each sketch once per side",
+            ));
+        }
         if self.flanges.len() > MAX_FLANGES || self.cutouts.len() > MAX_CUTOUTS {
             return Err(invalid(format!(
                 "A sheet part holds at most {MAX_FLANGES} flanges and {MAX_CUTOUTS} cutouts"
@@ -432,6 +511,16 @@ impl SheetDefinition {
                     ));
                 }
                 _ => {}
+            }
+        }
+        for (index, weld) in self.welds.iter().enumerate() {
+            if self.welds[..index].contains(weld) {
+                return Err(invalid("A flange edge can only be marked welded once"));
+            }
+            if !self.flanges.iter().any(|flange| weld.matches(flange)) {
+                return Err(invalid(
+                    "Remove the weld from its flange before replacing the bend",
+                ));
             }
         }
         if self.fasteners.len() > MAX_PATTERNS {
@@ -502,6 +591,9 @@ impl SheetDefinition {
     pub fn inputs(&self) -> Vec<Link> {
         let mut links = parameter_links(self.dimensions());
         links.push(Link::new(self.stock, "stock"));
+        for (index, mark) in self.etchings.iter().enumerate() {
+            links.push(Link::new(mark.sketch, format!("etch/{index}/sketch")));
+        }
         if let SheetBase::Profile { profile } = &self.base {
             links.push(Link::new(profile.sketch, "profile"));
         }
@@ -518,6 +610,27 @@ pub fn sheet_parts(document: &Document) -> impl Iterator<Item = &Entity> {
     document.entities().filter(
         |e| matches!(&e.data, EntityData::Feature { definition, .. } if definition.type_id == SHEET_TYPE),
     )
+}
+/// A sketch drawn on the folded part references its face. Its etching
+/// consumes geometry but cannot change that solid. Keep the references for
+/// invalidation, remapping and deletion; defer only the etching inputs.
+pub(crate) fn sheet_solid_dependencies(
+    document: &Document,
+    id: EntityId,
+) -> Option<std::collections::BTreeSet<EntityId>> {
+    let EntityData::Feature {
+        definition, inputs, ..
+    } = &document.get(id)?.data
+    else {
+        return None;
+    };
+    (definition.type_id == SHEET_TYPE && definition.data.get("etchings").is_some()).then(|| {
+        inputs
+            .iter()
+            .filter(|l| !l.role.starts_with("etch/"))
+            .map(|l| l.target)
+            .collect()
+    })
 }
 /// Sheet stock: a stock library entry with a sheet specification.
 pub fn read_sheet_stock(document: &Document, id: EntityId) -> Result<Stock, DocumentError> {
@@ -546,6 +659,14 @@ pub fn read_sheet(
         return Err(invalid("Choose a sheet-metal feature"));
     };
     let sheet = SheetDefinition::from_definition(definition)?;
+    for mark in &sheet.etchings {
+        if !matches!(
+            document.get(mark.sketch).map(|e| &e.data),
+            Some(EntityData::Sketch { .. })
+        ) {
+            return Err(invalid("A laser mark needs an existing sketch"));
+        }
+    }
     let expected = sheet.inputs();
     if inputs.len() != expected.len() || expected.iter().any(|l| !inputs.contains(l)) {
         return Err(invalid("Sheet source and canonical input links disagree"));

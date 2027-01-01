@@ -7,6 +7,25 @@ impl ModelToolController {
         super::super::sheet::SheetPanel::flange_source(document, target).map(|_| ())
     }
 
+    pub(crate) fn begin_sheet_marks(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        target: EntityId,
+        channel: Channel,
+    ) -> Result<(), String> {
+        let (feature, panel) =
+            super::super::sheet::SheetPanel::for_marks(session.document(), target)?;
+        self.begin_form(
+            session,
+            resources,
+            channel,
+            ModelForm::Sheet(Box::new(panel)),
+        )?;
+        self.scope.as_mut().expect("opened scope").execution = Execution::Edit { feature };
+        Ok(())
+    }
+
     pub fn begin_sheet_flange(
         &mut self,
         session: &Session,

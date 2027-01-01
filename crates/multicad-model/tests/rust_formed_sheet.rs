@@ -1120,6 +1120,8 @@ fn rust_builds_and_develops_a_single_full_length_bend_with_a_web_opening() {
             SheetDefinition {
                 reverse,
                 flanges: vec![flange],
+                welds: vec![],
+                etchings: vec![],
                 fasteners: vec![],
                 cutouts: vec![Cutout {
                     face: CutoutFace::Base,
@@ -1298,6 +1300,8 @@ fn control_desk_reliefs_form_one_solid_and_develop_exactly() {
                     },
                 },
             ],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         };
         let request = SheetRequest::new("Relieved Control Desk panel", sheet);

@@ -3,7 +3,9 @@
 //! radius and K-factor come from the stock unless overridden here.
 mod edges;
 mod flange;
+mod forming;
 mod linked;
+mod marks;
 mod placement;
 mod viewport_dimensions;
 mod visual;
@@ -103,9 +105,9 @@ enum RowKind {
     Bend,
     Hem,
     Jog,
+    SBend,
 }
-/// One rectangle edge's flange in the form: off, or a bend, hem or jog with
-/// its values and an equal corner inset at both ends.
+/// One flange, referenced to a rectangle edge or a sketch line.
 struct FlangeRow {
     on: bool,
     kind: RowKind,
@@ -114,8 +116,13 @@ struct FlangeRow {
     length: DimensionField,
     gap: DimensionField,
     offset: DimensionField,
+    s_angle: DimensionField,
+    straight: DimensionField,
     down: bool,
     inset: DimensionField,
+    end_inset: Option<DimensionField>,
+    radius: Option<DimensionField>,
+    relief: Option<forming::ReliefFields>,
 }
 impl FlangeRow {
     fn new() -> Self {
@@ -127,8 +134,13 @@ impl FlangeRow {
             length: field(20., "mm"),
             gap: field(1., "mm"),
             offset: field(10., "mm"),
+            s_angle: field(45., "deg"),
+            straight: field(1., "mm"),
             down: false,
             inset: field(0., "mm"),
+            end_inset: None,
+            radius: None,
+            relief: None,
         }
     }
     fn positioned() -> Self {
@@ -138,11 +150,7 @@ impl FlangeRow {
         }
     }
 
-    /// The row for an applied flange, when the form can show it.
-    fn from_flange(f: &Flange) -> Result<Option<Self>, String> {
-        if f.relief.is_some() || f.inside_radius.is_some() || f.start_inset != f.end_inset {
-            return Ok(None);
-        }
+    fn from_flange(f: &Flange) -> Result<Self, String> {
         let mut row = Self::new();
         row.on = true;
         row.length = of(&f.length, "mm")?;
@@ -150,6 +158,18 @@ impl FlangeRow {
         if let Some(inset) = &f.start_inset {
             row.inset = of(inset, "mm")?;
         }
+        if f.start_inset != f.end_inset {
+            row.end_inset = Some(match &f.end_inset {
+                Some(inset) => of(inset, "mm")?,
+                None => field(0., "mm"),
+            });
+        }
+        row.radius = f.inside_radius.as_ref().map(|r| of(r, "mm")).transpose()?;
+        row.relief = f
+            .relief
+            .as_ref()
+            .map(forming::ReliefFields::saved)
+            .transpose()?;
         match &f.kind {
             FlangeKind::Bend { angle } => row.angle = of(angle, "deg")?,
             FlangeKind::PositionedBend {
@@ -166,8 +186,20 @@ impl FlangeRow {
                 row.angle = of(angle, "deg")?;
                 row.offset = of(offset, "mm")?;
             }
+            FlangeKind::SBend {
+                angle,
+                straight,
+                reference,
+            } => {
+                row.kind = RowKind::SBend;
+                row.s_angle = of(angle, "deg")?;
+                row.straight = of(straight, "mm")?;
+                if *reference != FlangeReference::Edge {
+                    row.positioned = Some(PositionedBendFields::default());
+                }
+            }
         }
-        Ok(Some(row))
+        Ok(row)
     }
     fn flange(&self, edge: u32, document: &Document) -> Result<Flange, String> {
         self.flange_for(edge, FlangeReference::Edge, document)
@@ -179,8 +211,15 @@ impl FlangeRow {
         reference: FlangeReference,
         document: &Document,
     ) -> Result<Flange, String> {
-        let inset = self.inset.resolve(document)?;
-        let zero = matches!(inset, Dimension::Literal { value, .. } if value == 0.);
+        let inset = |field: &DimensionField| -> Result<Option<Dimension>, String> {
+            let d = field.resolve(document)?;
+            Ok((!matches!(d, Dimension::Literal { value: 0., .. })).then_some(d))
+        };
+        let start_inset = inset(&self.inset)?;
+        let end_inset = match &self.end_inset {
+            Some(end) => inset(end)?,
+            None => start_inset.clone(),
+        };
         let mut direction = if self.down {
             BendDirection::Down
         } else {
@@ -208,16 +247,29 @@ impl FlangeRow {
                 angle: self.angle.resolve(document)?,
                 offset: self.offset.resolve(document)?,
             },
+            RowKind::SBend => FlangeKind::SBend {
+                angle: self.s_angle.resolve(document)?,
+                straight: self.straight.resolve(document)?,
+                reference,
+            },
         };
         Ok(Flange {
             edge,
             kind,
             direction,
             length: self.length.resolve(document)?,
-            inside_radius: None,
-            start_inset: (!zero).then(|| inset.clone()),
-            end_inset: (!zero).then_some(inset),
-            relief: None,
+            inside_radius: self
+                .radius
+                .as_ref()
+                .map(|r| r.resolve(document))
+                .transpose()?,
+            start_inset,
+            end_inset,
+            relief: self
+                .relief
+                .as_ref()
+                .map(|r| r.resolve(document))
+                .transpose()?,
         })
     }
 
@@ -249,6 +301,12 @@ impl FlangeRow {
                 text(&self.angle),
                 text(&self.offset)
             ),
+            RowKind::SBend => crate::localization::localized_format!(
+                "S bend {}° {side} · straight {} mm",
+                "S-Biegung {}° {side} · Gerade {} mm",
+                text(&self.s_angle),
+                text(&self.straight)
+            ),
         };
         crate::localization::localized_format!(
             "{shape} · leg {} mm",
@@ -256,7 +314,13 @@ impl FlangeRow {
             text(&self.length)
         )
     }
-    fn show_fields(&mut self, ui: &mut egui::Ui) -> bool {
+    fn show_fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        review: Option<&FlangeReview>,
+        sketch: bool,
+    ) -> bool {
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             for (kind, text) in [
@@ -264,10 +328,20 @@ impl FlangeRow {
                 (RowKind::Hem, "Hem"),
                 (RowKind::Jog, "Jog"),
             ] {
+                if sketch && kind != RowKind::Bend {
+                    continue;
+                }
                 changed |= ui
                     .radio_value(&mut self.kind, kind, crate::localization::text(text))
                     .changed();
             }
+            changed |= ui
+                .radio_value(
+                    &mut self.kind,
+                    RowKind::SBend,
+                    crate::localization::localized_format!("S bend", "S-Biegung"),
+                )
+                .changed();
             if self.kind != RowKind::Bend || self.positioned.is_none() {
                 changed |= ui
                     .checkbox(&mut self.down, crate::localization::text("Down"))
@@ -306,19 +380,37 @@ impl FlangeRow {
                     ),
                 );
             }
+            RowKind::SBend => {
+                changed |= self.s_angle.show_named(
+                    ui,
+                    "sheet-s-angle",
+                    crate::localization::text("Bend angle"),
+                    &crate::localization::localized_format!(
+                        "The second bend reverses this angle. Use 0° < angle ≤ 90°.",
+                        "Die zweite Biegung kehrt den Winkel um. Zulässig sind 0° < Winkel ≤ 90°."
+                    ),
+                );
+                changed |= self.straight.show_named(
+                    ui,
+                    "sheet-s-straight",
+                    &crate::localization::localized_format!(
+                        "Straight between bends",
+                        "Gerade zwischen Biegungen"
+                    ),
+                    &crate::localization::localized_format!(
+                        "Length from the end of the first curve to the start of the second.",
+                        "Länge vom Ende des ersten Bogens bis zum Anfang des zweiten."
+                    ),
+                );
+            }
         }
-        changed |= self.length.show(
+        changed |= self.length.show_named(
             ui,
+            "sheet-flange-leg",
             crate::localization::text("Leg length"),
             crate::localization::text("Straight leg beyond the last bend"),
         );
-        changed |= self.inset.show(
-            ui,
-            crate::localization::text("Corner inset"),
-            crate::localization::text(
-                "Gap at both ends of the edge, so flanges on neighboring edges do not touch",
-            ),
-        );
+        changed |= self.show_relief(ui, document, review);
         changed
     }
 }
@@ -347,6 +439,7 @@ pub(super) struct SheetPanel {
     kept_forming: (Vec<Flange>, Vec<Cutout>),
     /// Mounting patterns kept unchanged by this form.
     kept_fasteners: Vec<MountingPattern>,
+    marks_source: Option<SheetDefinition>,
     /// Flanges on the four rectangle edges, when the form can edit them.
     rows: Option<[FlangeRow; 4]>,
     reference_mode: ReferenceMode,
@@ -390,6 +483,7 @@ impl SheetPanel {
             viewport_dimensions: Default::default(),
             kept_forming: (vec![], vec![]),
             kept_fasteners: vec![],
+            marks_source: None,
             rows: None,
             reference_mode: ReferenceMode::Edge,
             sketch_bend: SketchBend::default(),
@@ -456,12 +550,11 @@ impl SheetPanel {
             .enumerate()
             .filter(|(_, f)| flange::is_sketch_bend(f));
         let editable_sketch = match (sketch_rows.next(), sketch_rows.next()) {
-            (Some((index, flange)), None) => FlangeRow::from_flange(flange)?.map(|row| {
-                let FlangeKind::PositionedBend { reference, .. } = &flange.kind else {
-                    unreachable!("filtered sketch bend")
-                };
-                SketchBend::saved(*reference, row, index)
-            }),
+            (Some((index, flange)), None) => Some(SketchBend::saved(
+                flange.reference(),
+                FlangeRow::from_flange(flange)?,
+                index,
+            )),
             _ => None,
         };
         let sketch_index = editable_sketch.as_ref().and_then(|bend| bend.saved_index);
@@ -472,11 +565,8 @@ impl SheetPanel {
                 if Some(index) == sketch_index {
                     continue;
                 }
-                if !flange::is_sketch_bend(f)
-                    && f.edge < 4
-                    && let Some(row) = FlangeRow::from_flange(f)?
-                {
-                    rows[f.edge as usize] = row;
+                if !flange::is_sketch_bend(f) && f.edge < 4 {
+                    rows[f.edge as usize] = FlangeRow::from_flange(f)?;
                 } else {
                     shown = false;
                 }
@@ -581,7 +671,9 @@ impl SheetPanel {
         self.stamp
     }
     pub fn label(&self) -> &'static str {
-        if self.flange_edit.is_some() {
+        if self.marks_source.is_some() {
+            "Welds & etching"
+        } else if self.flange_edit.is_some() {
             "Add flange"
         } else if self.existing.is_some() {
             "Edit sheet part"
@@ -613,6 +705,9 @@ impl SheetPanel {
     /// The sheet definition the form describes, shared by the Inspector
     /// and the viewer.
     fn definition(&self, document: &Document) -> Result<SheetDefinition, String> {
+        if let Some(sheet) = &self.marks_source {
+            return Ok(sheet.clone());
+        }
         if let Some(edit) = &self.flange_edit {
             let mut sheet = edit.sheet.clone();
             self.append_flange_rows(document, &mut sheet.flanges)?;
@@ -636,7 +731,16 @@ impl SheetPanel {
         // Adding a flange must leave the earlier authored indices intact.
         let mut flanges = self.kept_forming.0.clone();
         self.append_flange_rows(document, &mut flanges)?;
+        let (welds, etchings) = self
+            .existing
+            .map(|feature| model::read_sheet(document, feature))
+            .transpose()
+            .map_err(|error| error.to_string())?
+            .map(|s| (s.welds, s.etchings))
+            .unwrap_or_default();
         Ok(SheetDefinition {
+            welds,
+            etchings,
             output: BodyOutput { body: self.body },
             stock,
             base,
@@ -741,6 +845,11 @@ impl SheetPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_form(ui, self.label());
+        if let Some(sheet) = &mut self.marks_source {
+            ui.label(&self.name);
+            let changed = marks::show(ui, document, sheet);
+            return self.show_actions(ui, document, enabled, preview, changed);
+        }
         let mut changed = false;
         if self.flange_edit.is_some() {
             ui.label(&self.name);
@@ -872,7 +981,7 @@ impl SheetPanel {
                     }
                     if selected == Some(edge) {
                         ui.indent(("sheet-flange", edge), |ui| {
-                            changed |= row.show_fields(ui);
+                            changed |= row.show_fields(ui, document, review.as_ref(), false);
                         });
                     } else {
                         ui.small(format!("    {}", row.summary()));
@@ -923,6 +1032,17 @@ impl SheetPanel {
                 self.kept_forming.1.len()
             ));
         }
+        self.show_actions(ui, document, enabled, preview, changed)
+    }
+
+    fn show_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState<'_>,
+        changed: bool,
+    ) -> Option<ModelEvent> {
         ui.separator();
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);

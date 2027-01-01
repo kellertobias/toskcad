@@ -49,6 +49,65 @@ fn show<'a>(p: &'a mut SheetPanel, d: &'a Document) -> impl FnMut(&mut egui::Ui)
 }
 
 #[test]
+fn s_bend_and_relief_can_be_selected_in_the_inspector_then_reopened() {
+    let mut s = session();
+    let actor = Actor::local(Channel::Ui);
+    let base = SheetPanel::new(s.document(), "Cover".into());
+    let command = base.request(s.document(), true).unwrap();
+    let prepared = command.prepare(&s, actor.clone()).unwrap();
+    s.commit(prepared.prepared).unwrap();
+    let d = s.document();
+    let (feature, mut draft) = SheetPanel::for_flange(d, command.sheet.output.body).unwrap();
+    draft.use_sheet_edge_reference();
+    assert!(draft.pick_edge(0));
+    let ctx = egui::Context::default();
+    let click = |draft: &mut SheetPanel, label: &str| {
+        let painted = harness::settle(&ctx, 265., &mut show(draft, d));
+        let rect = painted
+            .find(label)
+            .unwrap_or_else(|| panic!("missing {label}"));
+        harness::frame(
+            &ctx,
+            265.,
+            harness::click(rect.center()),
+            &mut show(draft, d),
+        );
+    };
+    click(&mut draft, "S bend");
+    click(&mut draft, "Bend relief");
+    let painted = harness::settle(&ctx, 265., &mut show(&mut draft, d));
+    for label in [
+        "Straight between bends",
+        "Relief width",
+        "Relief depth",
+        "Straight 1.000 mm",
+    ] {
+        assert!(painted.has_prefix(label), "missing {label}");
+    }
+    let relieved = draft.definition(d).unwrap();
+    let flange = &relieved.flanges[0];
+    assert!(matches!(flange.kind, FlangeKind::SBend { .. }));
+    assert_eq!(flange.start_inset, Some(length(2.)));
+    assert_eq!(flange.end_inset, Some(length(2.)));
+    assert_eq!(
+        flange.relief,
+        Some(model::Relief {
+            width: length(2.),
+            depth: length(5.)
+        })
+    );
+    click(&mut draft, "Bend relief");
+    let plain = draft.definition(d).unwrap();
+    assert!(plain.flanges[0].relief.is_none());
+    assert!(plain.flanges[0].start_inset.is_none());
+    click(&mut draft, "Bend relief");
+    let prepared = draft.request(d, true).unwrap().prepare(&s, actor).unwrap();
+    s.commit(prepared.prepared).unwrap();
+    let reopened = SheetPanel::existing(s.document(), feature).unwrap();
+    assert_eq!(reopened.definition(s.document()).unwrap(), relieved);
+}
+
+#[test]
 fn the_bend_section_reads_the_stock_and_the_overrides_it_explains() {
     let s = session();
     let d = s.document();

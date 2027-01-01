@@ -1,6 +1,7 @@
 //! Sheet-metal tools over the shared sheet API. Each mutation builds the
 //! sheet with the selected backend before it commits. Records and flat
 //! patterns use the evaluated solids.
+pub(super) mod marks;
 use super::{
     Quantity, Request, ToolResult, commit, compile, id, revision_guard, sketch_support_report,
     snapshot,
@@ -294,8 +295,16 @@ pub(super) fn set_sheet_part(host: &dyn Host, call: &Request, args: SheetPartArg
         })
         .or_else(|| previous.as_ref().and_then(|sheet| sheet.placement));
     // Keep forming and mounted hardware attached to the edited Part.
-    let (flanges, cutouts, fasteners) = previous
-        .map(|sheet| (sheet.flanges, sheet.cutouts, sheet.fasteners))
+    let (flanges, cutouts, fasteners, welds, etchings) = previous
+        .map(|sheet| {
+            (
+                sheet.flanges,
+                sheet.cutouts,
+                sheet.fasteners,
+                sheet.welds,
+                sheet.etchings,
+            )
+        })
         .unwrap_or_default();
     let sheet = SheetDefinition {
         output,
@@ -315,6 +324,8 @@ pub(super) fn set_sheet_part(host: &dyn Host, call: &Request, args: SheetPartArg
         flanges,
         cutouts,
         fasteners,
+        welds,
+        etchings,
     };
     let name = args.name.clone();
     let call_owned = call.clone();
@@ -351,6 +362,8 @@ pub enum FlangeKindArg {
     Bend,
     Hem,
     Jog,
+    #[serde(rename = "s_bend")]
+    SBend,
 }
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -364,7 +377,8 @@ pub struct FlangeArg {
     /// Straight base edge index; rectangle edges are 0: v = 0, 1: u = length, 2: v = width, 3: u = 0.
     pub edge: u32,
     pub kind: FlangeKindArg,
-    /// Bend and jog angle in degrees (bend: 0–180, jog: 0–90; default 90).
+    /// Bend angle in degrees (up to 180, or 90 for jog and s_bend).
+    /// Defaults to 45 for s_bend and 90 otherwise.
     #[serde(default)]
     pub angle_deg: Option<f64>,
     /// Hem: gap between the hem leg and the base face.
@@ -373,6 +387,10 @@ pub struct FlangeArg {
     /// Jog: offset between the base face and the leg's matching face.
     #[serde(default)]
     pub offset: Option<Quantity>,
+    /// S bend: straight length between opposite bends, measured between
+    /// tangencies. A jog can also specify this instead of offset.
+    #[serde(default)]
+    pub straight: Option<Quantity>,
     /// Up bends toward the material side (default), down away from it.
     #[serde(default)]
     pub direction: Option<BendDirectionArg>,
@@ -445,7 +463,18 @@ fn need(
     opt(v, d, e)?.ok_or_else(|| ToolError::invalid(format!("This needs {what}")))
 }
 fn flange(f: &FlangeArg, d: &Document, e: &EvaluatedParameters) -> Result<Flange, ToolError> {
-    let angle = model::angle(f.angle_deg.unwrap_or(90.));
+    if f.straight.is_some() && !matches!(f.kind, FlangeKindArg::SBend | FlangeKindArg::Jog) {
+        return Err(ToolError::invalid(
+            "Only an S bend or jog takes a straight between bends",
+        ));
+    }
+    let s_bend = matches!(f.kind, FlangeKindArg::SBend) || f.straight.is_some();
+    if s_bend && f.offset.is_some() {
+        return Err(ToolError::invalid(
+            "Choose either s_bend with straight or jog with offset",
+        ));
+    }
+    let angle = model::angle(f.angle_deg.unwrap_or(if s_bend { 45. } else { 90. }));
     Ok(Flange {
         edge: f.edge,
         kind: match f.kind {
@@ -453,9 +482,14 @@ fn flange(f: &FlangeArg, d: &Document, e: &EvaluatedParameters) -> Result<Flange
             FlangeKindArg::Hem => FlangeKind::Hem {
                 gap: need(&f.gap, "a hem gap", d, e)?,
             },
-            FlangeKindArg::Jog => FlangeKind::Jog {
+            FlangeKindArg::Jog if !s_bend => FlangeKind::Jog {
                 angle,
                 offset: need(&f.offset, "a jog offset", d, e)?,
+            },
+            FlangeKindArg::SBend | FlangeKindArg::Jog => FlangeKind::SBend {
+                angle,
+                straight: need(&f.straight, "a straight length between S bends", d, e)?,
+                reference: model::FlangeReference::Edge,
             },
         },
         direction: match f.direction {
@@ -618,6 +652,8 @@ pub(super) fn sheet_edges(host: &dyn Host, _: &Request, args: SheetEdgesArgs) ->
                     },
                     "bend_angles_deg": g.bends.iter().map(|b| b.1).collect::<Vec<_>>(),
                     "inside_radius_mm": g.inside_radius_mm, "leg_mm": g.leg_mm,
+                    "straight_mm": g.straight_mm, "offset_mm": g.offset_mm(),
+                    "relief_mm": g.relief_mm,
                     "span_mm": g.span_mm,
                     "leg_start_mm": g.world(o, g.leg[0], mid),
                     "leg_end_mm": g.world(o, g.leg[1], mid),
@@ -707,6 +743,7 @@ pub(super) fn sheet_metal(host: &dyn Host, call: &Request, _: super::NoArgs) -> 
         "scope": "Measured from the evaluated sheet solids. The flat pattern is the developed blank of the same feature in base-frame millimeters (outer loop counterclockwise, openings clockwise). Bend inputs state whether they come from the stock or the part; they are not machine or tooling data.",
         "sheet_parts": records.iter().map(|r| json!({
             "part": r.part, "feature": r.feature, "name": r.name,
+            "marks": model::read_sheet(&document,r.feature).ok().map(|sheet| marks::settings(&sheet)),
             "material": r.material, "stock": r.stock, "stock_name": r.stock_name,
             "base": r.base, "converted_from": r.converted_from,
             "thickness_mm": r.thickness_mm, "measured_thickness_mm": r.measured_thickness_mm,
@@ -750,6 +787,8 @@ pub(super) fn pattern_json(p: &multicad_model::DevelopedPattern) -> Value {
         "k_factor_source": p.k_factor_source,
         "size_mm": p.size_mm, "area_mm2": p.area_mm2,
         "cut": p.cut,
+        "welds": p.welds.iter().map(|w|json!({"flange":w.flange,"seam":w.seam,"flat_mm":w.flat_mm,"world_mm":w.world_mm})).collect::<Vec<_>>(),
+        "etchings": p.etchings.iter().map(|e|json!({"sketch":e.sketch,"side":e.side,"face":e.face,"flat_mm":e.flat_mm})).collect::<Vec<_>>(),
         "bends": p.bends.iter().map(|b| with_bend_reference(json!({
             "id": b.id, "order": b.order, "flange": b.record.flange, "edge": b.record.edge,
             "direction": b.record.direction, "angle_deg": b.record.angle_deg,
@@ -801,24 +840,7 @@ pub struct SheetDxfArgs {
 }
 
 pub(super) fn export_sheet_dxf(host: &dyn Host, call: &Request, args: SheetDxfArgs) -> ToolResult {
-    let directory = host.scope().export_directory.ok_or_else(|| {
-        ToolError::new(
-            "out_of_scope",
-            "No export folder is in scope; start the server with --export-dir",
-        )
-    })?;
-    let name = &args.file_name;
-    let valid = !name.is_empty()
-        && name.len() <= 200
-        && !name.starts_with('.')
-        && !name.contains(['/', '\\', ':', '\0'])
-        && name.to_ascii_lowercase().ends_with(".dxf");
-    if !valid {
-        return Err(ToolError::new(
-            "out_of_scope",
-            "file_name must be a bare name ending in .dxf",
-        ));
-    }
+    let (document, revision, path) = super::output::source(host, &args.file_name, &["dxf"], None)?;
     call.check()?;
     let part = id(&args.part)?;
     let units = match args.units {
@@ -827,7 +849,6 @@ pub(super) fn export_sheet_dxf(host: &dyn Host, call: &Request, args: SheetDxfAr
         Some(DxfUnitArg::In) => LengthUnit::Inch,
         _ => LengthUnit::Millimeter,
     };
-    let (document, revision, _) = snapshot(host)?;
     let interrupt = || call.cancelled();
     let file = Exporter::default()
         .developed_sheet_dxf_with_backend(
@@ -846,27 +867,7 @@ pub(super) fn export_sheet_dxf(host: &dyn Host, call: &Request, args: SheetDxfAr
     let (current, current_revision, _) = snapshot(host)?;
     file.check_current(&current, current_revision)
         .map_err(|e| ToolError::new("stale_revision", e.message.clone()))?;
-    call.check()?;
-    let path = directory.join(name);
-    let partial = directory.join(format!(".{name}.partial"));
-    let written = std::fs::write(&partial, &file.bytes)
-        .and_then(|()| std::fs::read(&partial))
-        .map_err(|e| ToolError::new("export_failed", e.to_string()))
-        .and_then(|back| {
-            if back == file.bytes {
-                std::fs::rename(&partial, &path)
-                    .map_err(|e| ToolError::new("export_failed", e.to_string()))
-            } else {
-                Err(ToolError::new(
-                    "export_failed",
-                    "DXF readback differs from the developed output",
-                ))
-            }
-        });
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&partial);
-        return Err(error);
-    }
+    let path = super::output::publish(host, call, revision, path, &file.bytes)?;
     let mut out = pattern_json(&file.pattern);
     out["revision"] = json!(revision);
     out["path"] = json!(path);
@@ -883,6 +884,16 @@ pub(super) fn export_sheet_dxf(host: &dyn Host, call: &Request, args: SheetDxfAr
         "BEND_DOWN": "bend center lines bending away from it",
         "DRILL": "circular cutout centers", "LABEL": "bend, cutout and part labels (non-cut)",
     });
+    for stroke in &file.pattern.etchings {
+        let layer = match stroke.side {
+            model::EtchSide::Front => "ETCH_FRONT",
+            model::EtchSide::Back => "ETCH_BACK",
+        };
+        out["layers"][layer] = json!("laser paths in blank coordinates, non-cut");
+    }
+    if !file.pattern.welds.is_empty() {
+        out["layers"]["WELD"] = json!("flange weld paths, non-cut");
+    }
     Ok(out)
 }
 
@@ -892,6 +903,16 @@ pub enum HardwareKindArg {
     Screw,
     Standoff,
     Insert,
+    ThreadedStud,
+    SpacerStud,
+    ThreadedNut,
+}
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentArg {
+    SpotWeld,
+    PressFit,
+    Rivet,
 }
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 pub enum ThreadArg {
@@ -910,10 +931,14 @@ pub enum HardwareSideArg {
 #[serde(deny_unknown_fields)]
 pub struct PatternArg {
     pub kind: HardwareKindArg,
-    /// Screw and standoff thread (ISO metric coarse).
+    /// Required for threaded_stud, spacer_stud and threaded_nut. Spot-welded studs do not pierce the sheet.
+    pub attachment: Option<AttachmentArg>,
+    /// Rivet only: height of the set rear collar, with the same OD as the front body.
+    pub upset_height: Option<Quantity>,
+    /// Screw, standoff or captive thread (ISO metric coarse).
     #[serde(default)]
     pub thread: Option<ThreadArg>,
-    /// Screw or standoff length.
+    /// Screw or standoff length, or exposed thread length beyond the stud shoulder/spacer.
     #[serde(default)]
     pub length: Option<Quantity>,
     /// Screw: ISO 7089 washers under the head and the nut.
@@ -930,10 +955,13 @@ pub struct PatternArg {
     pub designation: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
+    /// Required for press_fit and rivet. A welded nut defaults to ISO 273 medium clearance.
     #[serde(default)]
     pub hole_diameter: Option<Quantity>,
+    /// Insert or captive body outside diameter.
     #[serde(default)]
     pub body_diameter: Option<Quantity>,
+    /// Insert, stud shoulder, spacer or nut height above the selected face.
     #[serde(default)]
     pub height: Option<Quantity>,
     /// Insert: supported sheet thickness range from the catalogue.
@@ -965,6 +993,15 @@ fn pattern(
     d: &Document,
     e: &EvaluatedParameters,
 ) -> Result<MountingPattern, ToolError> {
+    if matches!(
+        p.kind,
+        HardwareKindArg::Screw | HardwareKindArg::Standoff | HardwareKindArg::Insert
+    ) && (p.attachment.is_some() || p.upset_height.is_some())
+    {
+        return Err(ToolError::invalid(
+            "Choose a threaded stud, spacer stud or threaded nut for a captive attachment",
+        ));
+    }
     let thread = || {
         p.thread
             .map(|t| match t {
@@ -979,29 +1016,57 @@ fn pattern(
         v.clone()
             .ok_or_else(|| ToolError::invalid(format!("An insert needs {what}")))
     };
-    Ok(MountingPattern {
-        preset: match p.kind {
-            HardwareKindArg::Screw => HardwarePreset::Screw {
-                thread: thread()?,
-                length: need(&p.length, "a length", d, e)?,
-                washers: p.washers,
-                nut: p.nut,
+    let captive = |item| -> Result<HardwarePreset, ToolError> {
+        if p.nut || p.washers {
+            return Err(ToolError::invalid(
+                "Washer and hex nut options apply only to screws",
+            ));
+        }
+        Ok(HardwarePreset::Captive {
+            item,
+            thread: thread()?,
+            attachment: match p
+                .attachment
+                .ok_or_else(|| ToolError::invalid("Specify attachment for captive hardware"))?
+            {
+                AttachmentArg::SpotWeld => model::SheetAttachment::SpotWeld,
+                AttachmentArg::PressFit => model::SheetAttachment::PressFit,
+                AttachmentArg::Rivet => model::SheetAttachment::Rivet,
             },
-            HardwareKindArg::Standoff => HardwarePreset::Standoff {
-                thread: thread()?,
-                length: need(&p.length, "a length", d, e)?,
-                across_flats: need(&p.across_flats, "a width across flats", d, e)?,
-            },
-            HardwareKindArg::Insert => HardwarePreset::Insert {
-                designation: text(&p.designation, "a designation")?,
-                source: text(&p.source, "a catalogue source")?,
-                hole_diameter: need(&p.hole_diameter, "a hole diameter", d, e)?,
-                body_diameter: need(&p.body_diameter, "a body diameter", d, e)?,
-                height: need(&p.height, "a height", d, e)?,
-                min_sheet: need(&p.min_sheet, "a minimum sheet thickness", d, e)?,
-                max_sheet: need(&p.max_sheet, "a maximum sheet thickness", d, e)?,
-            },
+            body_diameter: need(&p.body_diameter, "a captive body diameter", d, e)?,
+            height: need(&p.height, "a shoulder, spacer or nut height", d, e)?,
+            length: opt(&p.length, d, e)?,
+            hole_diameter: opt(&p.hole_diameter, d, e)?,
+            upset_height: opt(&p.upset_height, d, e)?,
+        })
+    };
+    let preset = match p.kind {
+        HardwareKindArg::ThreadedStud => captive(model::CaptiveKind::ThreadedStud)?,
+        HardwareKindArg::SpacerStud => captive(model::CaptiveKind::SpacerStud)?,
+        HardwareKindArg::ThreadedNut => captive(model::CaptiveKind::ThreadedNut)?,
+        HardwareKindArg::Screw => HardwarePreset::Screw {
+            thread: thread()?,
+            length: need(&p.length, "a length", d, e)?,
+            washers: p.washers,
+            nut: p.nut,
         },
+        HardwareKindArg::Standoff => HardwarePreset::Standoff {
+            thread: thread()?,
+            length: need(&p.length, "a length", d, e)?,
+            across_flats: need(&p.across_flats, "a width across flats", d, e)?,
+        },
+        HardwareKindArg::Insert => HardwarePreset::Insert {
+            designation: text(&p.designation, "a designation")?,
+            source: text(&p.source, "a catalogue source")?,
+            hole_diameter: need(&p.hole_diameter, "a hole diameter", d, e)?,
+            body_diameter: need(&p.body_diameter, "a body diameter", d, e)?,
+            height: need(&p.height, "a height", d, e)?,
+            min_sheet: need(&p.min_sheet, "a minimum sheet thickness", d, e)?,
+            max_sheet: need(&p.max_sheet, "a maximum sheet thickness", d, e)?,
+        },
+    };
+    Ok(MountingPattern {
+        preset,
         face: match p.flange {
             Some(index) => CutoutFace::Flange { index },
             None => CutoutFace::Base,
@@ -1056,11 +1121,14 @@ pub(super) fn sheet_hardware(host: &dyn Host, call: &Request, _: super::NoArgs) 
     let records = model.sheet_hardware(&document)?;
     Ok(json!({
         "revision": revision,
-        "scope": "Purchased hardware Parts attached to sheet parts. Quantities are measured from the hardware solids. Built-in dimensions are nominal values from the named standards; insert dimensions come from the source given. No torque, strength or installation data is provided.",
+        "scope": "Quantities count separate hardware solids. Captive bodies are nominal installed envelopes. A zero hole_mm means intact sheet. Check supplier hole, grip and installation data. No torque or strength claim.",
         "hardware": records.iter().map(|r| json!({
             "part": r.part, "feature": r.feature, "sheet_part": r.sheet_part,
             "pattern": r.pattern, "item": r.item.label(), "designation": r.designation,
             "source": r.source, "quantity": r.quantity, "hole_mm": r.hole_mm,
+            "captive": r.captive.map(|c| json!({"kind":c.item,"attachment":c.attachment,"thread":c.thread,
+                "body_diameter_mm":c.body_mm,"height_mm":c.height_mm,"length_mm":c.length_mm,
+                "hole_diameter_mm":c.hole_mm,"upset_height_mm":c.upset_mm})),
             "findings": r.findings,
         })).collect::<Vec<_>>(),
     }))

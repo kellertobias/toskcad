@@ -129,6 +129,8 @@ mod tests {
             thickness_mm: flat.thickness_mm,
             bends: vec![],
             drills: vec![],
+            marks: vec![],
+            files: vec![],
             chart: Chart {
                 base: flat.chart.base,
                 legs: flat

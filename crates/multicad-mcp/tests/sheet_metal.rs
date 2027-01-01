@@ -408,6 +408,179 @@ fn sheet_step_fixture() -> (Headless, Value, Value) {
 }
 
 #[test]
+fn sheet_marks_attach_to_flange_and_both_sides_then_export_independent_files() {
+    let (source, lid, _) = sheet_step_fixture();
+    let folder = tempfile::tempdir().unwrap();
+    let host = Headless::new(
+        Workspace::new(source.document()).unwrap(),
+        Some(folder.path().to_owned()),
+        false,
+    );
+    let run = |name, args| dispatch(&host, &call(), name, args);
+    let old = run("sheet_metal", json!({})).unwrap();
+    let record = sheet(&old, "Lid");
+    let feature = &record["feature"];
+    let sketch = run(
+        "create_sketch",
+        json!({"expected_revision":0,"name":"Laser","plane":"xy"}),
+    )
+    .unwrap()["sketch"]
+        .clone();
+    run("sketch_add_rectangle",json!({"expected_revision":1,"sketch":sketch,"origin_mm":[10,10],"width":mm(12.),"height":mm(8.)})).unwrap();
+    let args = json!({"expected_revision":2,"feature":feature,
+        "welds":[{"flange":0,"seam":"start"},{"flange":0,"seam":"tip"}],
+        "etchings":[{"sketch":sketch,"side":"front"},{"sketch":sketch,"side":"back"}]});
+    let mut invalid = args.clone();
+    invalid["welds"][0]["flange"] = json!(9);
+    assert!(run("set_sheet_marks", invalid).is_err());
+    let applied = run("set_sheet_marks", args).unwrap();
+    assert_eq!(applied["revision"], 3);
+    let new = run("sheet_metal", json!({})).unwrap();
+    assert_eq!(sheet(&new, "Lid")["marks"], applied["marks"]);
+    assert_eq!(sheet(&new, "Lid")["volume_mm3"], record["volume_mm3"]);
+    let flat = run("unfold_sheet", json!({"part":lid})).unwrap();
+    assert_eq!(flat["welds"].as_array().unwrap().len(), 2);
+    assert!(flat["welds"][0]["world_mm"].as_array().unwrap().len() > 3);
+    assert_eq!(flat["etchings"].as_array().unwrap().len(), 8);
+    for (side, other) in [("front", "BACK"), ("back", "FRONT")] {
+        let filename = format!("lid-{side}.dxf");
+        let args = json!({"part":lid,"expected_revision":3,"side":side,"file_name":filename});
+        run("export_sheet_etch", args.clone()).unwrap();
+        let file = std::fs::read_to_string(folder.path().join(filename)).unwrap();
+        assert!(file.contains(&format!("ETCH_{}", side.to_uppercase())));
+        assert!(!file.contains(&format!("ETCH_{other}")));
+        assert!(!file.contains("WELD"));
+        assert_eq!(
+            run("export_sheet_etch", args).unwrap_err().code,
+            "file_exists"
+        );
+    }
+    let before = host.document();
+    assert!(
+        run(
+            "set_sheet_forming",
+            json!({"expected_revision":3,"feature":feature,"flanges":[]})
+        )
+        .is_err()
+    );
+    assert_eq!(host.document(), before);
+    run(
+        "set_sheet_marks",
+        json!({"expected_revision":3,"feature":feature,"welds":[]}),
+    )
+    .unwrap();
+    let changed = run("sheet_metal", json!({})).unwrap();
+    let marks = &sheet(&changed, "Lid")["marks"];
+    assert_eq!(marks["welds"], json!([]));
+    assert_eq!(marks["etchings"], applied["marks"]["etchings"]);
+}
+
+#[test]
+fn mcp_s_bend_with_relief_tracks_the_web_and_rejects_conflicting_inputs() {
+    let (host, _, base) = sheet_step_fixture();
+    let run = |name, args| dispatch(&host, &call(), name, args);
+    let records = run("sheet_metal", json!({})).unwrap();
+    let feature = &sheet(&records, "Base")["feature"];
+    let flange = json!({"edge":0,"kind":"s_bend","angle_deg":45,"straight":mm(1.),"length":mm(15.),
+        "start_inset":mm(3.),"end_inset":mm(3.),"relief_width":mm(1.5),"relief_depth":mm(2.75)});
+    let set = |flange: Value| {
+        run(
+            "set_sheet_forming",
+            json!({"feature":feature,"expected_revision":4,"flanges":[flange]}),
+        )
+    };
+    let before = host.document();
+    for (key, value) in [
+        ("straight", mm(0.)),
+        ("offset", mm(4.)),
+        ("relief_width", mm(4.)),
+    ] {
+        let mut bad = flange.clone();
+        bad[key] = value;
+        set(bad).unwrap_err();
+        assert_eq!(host.document(), before);
+    }
+    set(flange).unwrap();
+    let edges = run("sheet_edges", json!({"feature":feature})).unwrap();
+    let guide = &edges["flanges"][0];
+    assert_eq!(guide["kind"], "s_bend");
+    near(&guide["bend_angles_deg"][0], 45.);
+    near(&guide["bend_angles_deg"][1], -45.);
+    near(&guide["straight_mm"], 1.);
+    near(
+        &guide["offset_mm"],
+        4. - 3. * std::f64::consts::FRAC_1_SQRT_2,
+    );
+    assert_eq!(guide["relief_mm"], json!([1.5, 2.75]));
+    let folder = tempfile::tempdir().unwrap();
+    let scoped = Headless::new(
+        Workspace::new(host.document()).unwrap(),
+        Some(folder.path().to_owned()),
+        false,
+    );
+    let run = |name, args| dispatch(&scoped, &call(), name, args).unwrap();
+    let job = run(
+        "set_sheet_step_export",
+        json!({"expected_revision":0,"parts":[base]}),
+    );
+    let export = run(
+        "export_sheet_step",
+        json!({"expected_revision":1,"set":job["set"]}),
+    );
+    let file = &export["files"][0];
+    assert_eq!(file["sheet_step"]["bends"], 2);
+    assert!(
+        file["sheet_step"]["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("1.000 mm"))
+    );
+    let step = std::fs::read_to_string(file["path"].as_str().unwrap()).unwrap();
+    assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+    assert!(step.matches("CYLINDRICAL_SURFACE(").count() >= 4);
+}
+
+#[test]
+fn captive_sheet_hardware_reports_installation_and_refuses_unsafe_hole_defaults() {
+    let (host, _, _) = sheet_step_fixture();
+    let run = |name, args| dispatch(&host, &call(), name, args);
+    let sheets = run("sheet_metal", json!({})).unwrap();
+    let feature = &sheet(&sheets, "Base")["feature"];
+    let mut stud = json!({"kind":"threaded_stud","thread":"M3","length":mm(12.),"height":mm(1.),
+        "body_diameter":mm(8.),"points_mm":[[10,20]],"attachment":"spot_weld"});
+    let mut spacer = json!({"kind":"spacer_stud","thread":"M3","length":mm(8.),"height":mm(8.),
+        "body_diameter":mm(8.),"points_mm":[[40,20]],"attachment":"press_fit"});
+    let mut nut = json!({"kind":"threaded_nut","thread":"M3","height":mm(3.),"body_diameter":mm(8.),
+        "hole_diameter":mm(5.),"points_mm":[[60,20]],"attachment":"rivet"});
+    let set = |patterns| {
+        run(
+            "set_sheet_fasteners",
+            json!({"expected_revision":4,"feature":feature,"patterns":patterns}),
+        )
+    };
+    let before = host.document();
+    stud["hole_diameter"] = mm(4.);
+    for invalid in [&stud, &spacer, &nut] {
+        set(json!([invalid])).unwrap_err();
+        assert_eq!(host.document(), before);
+    }
+    stud.as_object_mut().unwrap().remove("hole_diameter");
+    spacer["hole_diameter"] = mm(4.5);
+    nut["upset_height"] = mm(1.5);
+    let receipt = set(json!([stud, spacer, nut])).unwrap();
+    assert_eq!(receipt["revision"], 5);
+    let items = run("sheet_hardware", json!({})).unwrap();
+    let list = items["hardware"].as_array().unwrap();
+    assert_eq!(list.len(), 3);
+    let find = |name: &str| list.iter().find(|r| r["captive"]["kind"] == name).unwrap();
+    near(&find("threaded_stud")["hole_mm"], 0.);
+    assert_eq!(find("threaded_stud")["captive"]["attachment"], "spot_weld");
+    near(&find("spacer_stud")["captive"]["height_mm"], 8.);
+    near(&find("threaded_nut")["captive"]["upset_height_mm"], 1.5);
+}
+
+#[test]
 fn mcp_sheet_step_reconfigures_a_saved_set_and_publishes_one_file_per_part() {
     let (host, lid, base) = sheet_step_fixture();
     let run = |name, args| dispatch(&host, &call(), name, args);

@@ -111,6 +111,8 @@ fn bend_fixture(profile_base: bool) -> (Document, EntityId, EntityId, EntityId) 
             k_factor: None,
             flanges: vec![],
             cutouts: vec![],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );
@@ -1119,6 +1121,33 @@ fn linked_sheet_viewport_moves_and_rotates_its_native_outline_before_apply() {
 
 const BENT_SHEET: &str = "Bent stock sheet";
 
+#[test]
+fn sheet_marks_edit_flange_seams_without_removing_metal() {
+    let (doc, input) = bent_stock_sheet();
+    let mut h = Harness::new(doc);
+    current_scene(&mut h);
+    let before = native_sheet_record(&h).volume_mm3;
+    h.click_label("Metal");
+    h.click_label(BENT_SHEET);
+    assert!(h.app.enabled(Command::SheetMarks));
+    h.click_label("Welds & etching");
+    h.click_label("Free edge");
+    apply_sheet(&mut h);
+    let (_, source) = sheet_source(&h);
+    assert_eq!(
+        source.welds,
+        vec![model::SheetWeld::new(
+            &source.flanges[0],
+            model::WeldEdge::Tip
+        )]
+    );
+    assert_eq!(native_sheet_record(&h).volume_mm3, before);
+    let flat = unfolded(&h, input.body);
+    assert_eq!(flat.welds.len(), 1);
+    let [a, b] = flat.welds[0].flat_mm;
+    assert_eq!(b[0] - a[0], 200.);
+}
+
 fn bent_stock_sheet() -> (Document, model::BodyInput) {
     let (document, stock) = stock_document();
     let mut session = Session::new(document).unwrap();
@@ -1152,6 +1181,8 @@ fn bent_stock_sheet() -> (Document, model::BodyInput) {
                 relief: None,
             }],
             cutouts: vec![],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );

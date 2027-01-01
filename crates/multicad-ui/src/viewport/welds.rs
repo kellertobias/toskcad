@@ -44,53 +44,15 @@ impl<'a> ViewportWelds<'a> {
             }
             let mut spans = Vec::new();
             for path in &source.paths {
-                for points in path.windows(2) {
-                    let [a, b] = [points[0], points[1]];
-                    let Some([a, b]) = section.map_or(Some([a, b]), |s| s.clip_segment(a, b))
-                    else {
-                        continue;
-                    };
-                    let Some([a, b]) = camera.clip_segment(a, b, rect) else {
-                        continue;
-                    };
-                    let [x, y, _] = project(a);
-                    let [u, v, _] = project(b);
-                    let [start, end] = [Pos2::new(x, y), Pos2::new(u, v)];
-                    let pixels = start.distance(end);
-                    if pixels < 0.1 || !Rect::from_two_pos(start, end).intersects(rect) {
-                        continue;
-                    }
-                    // Depth checks at short projected intervals let a span
-                    // disappear behind an intervening solid or section cut.
-                    let count = (pixels / 18.).ceil().clamp(1., 32.) as usize;
-                    let world = |step: f64| {
-                        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * step / count as f64)
-                    };
-                    for step in 0..count {
-                        let midpoint = world(step as f64 + 0.5);
-                        let [x, y, depth] = project(midpoint);
-                        let at = Pos2::new(x, y);
-                        if depth < 0.1 || !rect.expand(12.).contains(at) {
-                            continue;
-                        }
-                        let Some(ray) = camera.ray(at, rect) else {
-                            continue;
-                        };
-                        let origin = ray.origin();
-                        let direction = ray.direction();
-                        let distance = (0..3)
-                            .map(|i| (midpoint[i] - origin[i]) * direction[i])
-                            .sum::<f64>();
-                        if scene.occludes_before(ray, section, distance) {
-                            continue;
-                        }
-                        let screen = [world(step as f64), world(step as f64 + 1.)].map(|point| {
-                            let [x, y, _] = project(point);
-                            Pos2::new(x, y)
-                        });
-                        spans.push(ProjectedSpan { screen, depth });
-                    }
-                }
+                visible_spans(
+                    scene,
+                    camera,
+                    rect,
+                    section,
+                    path,
+                    super::Transform::default(),
+                    &mut spans,
+                );
             }
             let anchor = if let Some(span) = spans.iter().max_by(|a, b| {
                 a.screen[0]
@@ -196,4 +158,101 @@ impl<'a> ViewportWelds<'a> {
 
 fn depth_key(a: &(f32, f32), b: &(f32, f32)) -> std::cmp::Ordering {
     a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+}
+
+fn visible_spans(
+    scene: &Scene,
+    camera: Camera,
+    rect: Rect,
+    section: Option<SectionPlane>,
+    path: &[[f64; 3]],
+    transform: super::Transform,
+    spans: &mut Vec<ProjectedSpan>,
+) {
+    let project = |point: [f64; 3]| camera.project(point.map(|v| v as f32), rect);
+    for points in path.windows(2) {
+        let [a, b] = [points[0], points[1]].map(|p| transform.point(p));
+        let Some([a, b]) = section.map_or(Some([a, b]), |s| s.clip_segment(a, b)) else {
+            continue;
+        };
+        let Some([a, b]) = camera.clip_segment(a, b, rect) else {
+            continue;
+        };
+        let [x, y, _] = project(a);
+        let [u, v, _] = project(b);
+        let [start, end] = [Pos2::new(x, y), Pos2::new(u, v)];
+        let pixels = start.distance(end);
+        if pixels < 0.1 || !Rect::from_two_pos(start, end).intersects(rect) {
+            continue;
+        }
+        // Depth checks at short projected intervals let a span
+        // disappear behind an intervening solid or section cut.
+        let count = (pixels / 18.).ceil().clamp(1., 32.) as usize;
+        let world = |step: f64| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * step / count as f64);
+        for step in 0..count {
+            let midpoint = world(step as f64 + 0.5);
+            let [x, y, depth] = project(midpoint);
+            let at = Pos2::new(x, y);
+            if depth < 0.1 || !rect.expand(12.).contains(at) {
+                continue;
+            }
+            let Some(ray) = camera.ray(at, rect) else {
+                continue;
+            };
+            let origin = ray.origin();
+            let direction = ray.direction();
+            let distance = (0..3)
+                .map(|i| (midpoint[i] - origin[i]) * direction[i])
+                .sum::<f64>();
+            if scene.occludes_before(ray, section, distance) {
+                continue;
+            }
+            let screen = [world(step as f64), world(step as f64 + 1.)].map(|point| {
+                let [x, y, _] = project(point);
+                Pos2::new(x, y)
+            });
+            spans.push(ProjectedSpan { screen, depth });
+        }
+    }
+}
+
+pub(crate) fn paint_sheet_marks(
+    scene: &Scene,
+    camera: Camera,
+    rect: Rect,
+    section: Option<SectionPlane>,
+    painter: &Painter,
+) {
+    let mut spans = Vec::new();
+    for (part, mark, path) in scene.sheet_marks() {
+        let geometry = scene.source_producer(*part);
+        for instance in scene
+            .instances()
+            .iter()
+            .filter(|i| i.id == *part || Some(i.geometry) == geometry)
+        {
+            spans.clear();
+            visible_spans(
+                scene,
+                camera,
+                rect,
+                section,
+                path,
+                instance.transform,
+                &mut spans,
+            );
+            let weld = *mark == crate::sheet_pattern::Mark::Weld;
+            let width = if weld {
+                (camera.scale * 1.5).clamp(2.5, 5.)
+            } else {
+                1.6
+            };
+            for span in &spans {
+                painter.line_segment(span.screen, Stroke::new(width + 1.6, BACKDROP));
+            }
+            for span in &spans {
+                painter.line_segment(span.screen, Stroke::new(width, mark.color()));
+            }
+        }
+    }
 }

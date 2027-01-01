@@ -66,8 +66,9 @@ pub(super) fn bend_text(g: &FlangeGuide) -> String {
             direction(g.direction),
             fmt(2. * g.inside_radius_mm)
         ),
-        "jog" => format!(
-            "Jog {}° {} · R {} mm",
+        "jog" | "s_bend" => format!(
+            "{} {}° {} · R {} mm",
+            if g.kind == "s_bend" { "S" } else { "Jog" },
             fmt(angle),
             direction(g.direction),
             fmt(g.inside_radius_mm)
@@ -326,7 +327,7 @@ impl SheetPanel {
             review = self.review(document)?;
             self.selected_bend_guide(&review)?
         };
-        if guide.kind != "bend" {
+        if guide.kind == "hem" {
             return None;
         }
         let transform = self.viewport_transform(scene)?;
@@ -336,6 +337,11 @@ impl SheetPanel {
             fold: transform.vector(guide.outward),
             normal: transform.vector(guide.material),
             angle_degrees: guide.bends.first()?.1,
+            limit_degrees: if guide.straight_mm.is_some() {
+                90.
+            } else {
+                180.
+            },
             bend_start: transform.point(guide.point_mm(*guide.section.first()?, halfway)),
             free_end: transform.point(guide.point_mm(guide.leg[1], halfway)),
         })

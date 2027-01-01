@@ -72,6 +72,7 @@ impl Application {
                 FileAction::PreviewImage => Kind::PreviewImage,
                 FileAction::SurfaceHeightMap(_) => Kind::ImportHeightMap,
                 FileAction::PrintPackage | FileAction::PrintPlate(_) => Kind::SavePrintPackage,
+                FileAction::SheetDxf(..) => Kind::SaveSheetDxf,
                 FileAction::ScheduleCsv => Kind::SaveCsv,
                 FileAction::ViewportPng => Kind::SaveViewportPng,
                 FileAction::ExportArchive => Kind::SaveExportArchive,
@@ -105,6 +106,13 @@ impl Application {
                         .with_extension("zip")
                         .to_string_lossy()
                         .into_owned(),
+                ),
+                FileAction::SheetDxf(part, revision, index) => Some(
+                    self.current()
+                        .sheet_pattern
+                        .file(&self.current().session, part, revision, index)?
+                        .name
+                        .clone(),
                 ),
                 FileAction::ScheduleCsv => Some(
                     self.current()

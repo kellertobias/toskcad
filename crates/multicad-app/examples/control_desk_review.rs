@@ -920,6 +920,8 @@ pub fn build(sources: &Path) -> Result<Scenario, Error> {
                 flange(2, "=30 mm", &document)?,
             ],
             cutouts,
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );

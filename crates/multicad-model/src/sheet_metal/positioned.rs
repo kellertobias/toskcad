@@ -141,7 +141,11 @@ pub(super) fn prepare(
     sheet: &model::ResolvedSheet,
     lines: &SketchBendLines,
 ) -> Result<Option<Vec<Located>>, String> {
-    if !sheet.flanges.iter().any(|flange| flange.position.is_some()) {
+    if !sheet
+        .flanges
+        .iter()
+        .any(|flange| flange.position.is_some() || flange.reference != FlangeReference::Edge)
+    {
         return Ok(None);
     }
     let edges: Vec<_> = base

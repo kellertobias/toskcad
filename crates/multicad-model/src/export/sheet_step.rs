@@ -62,6 +62,24 @@ pub(super) fn check(
         .clone();
     let bends = bend_records(layout);
     let mut warnings = Vec::new();
+    if let Some(web) = layout
+        .flanges
+        .iter()
+        .filter_map(|f| f.flange.jog_web_mm())
+        .min_by(f64::total_cmp)
+    {
+        warnings.push(format!("The shortest straight between opposite bends is {web:.3} mm. Confirm die clearance with JLCPCB."));
+    }
+    if !source.welds.is_empty() {
+        warnings.push(
+            "Weld marks are annotations. Supply a drawing showing the complete weld paths.".into(),
+        );
+    }
+    if !source.etchings.is_empty() {
+        warnings.push(
+            "Export separate laser artwork for each marked side in its folded face view.".into(),
+        );
+    }
     if let Some(outer) = radius {
         if bends
             .iter()
@@ -72,7 +90,13 @@ pub(super) fn check(
     } else if !bends.is_empty() {
         warnings.push("Confirm the outside bend radius with JLCPCB for this stock.".into());
     }
-    if !layout.patterns.is_empty() {
+    if layout
+        .patterns
+        .iter()
+        .any(|p| matches!(p.preset, model::ResolvedPreset::Captive(_)))
+    {
+        warnings.push("Captive fasteners are separate parts. Provide installation drawings with attachment, side and position. Welded studs have no mounting hole.".into());
+    } else if !layout.patterns.is_empty() {
         warnings.push(
             "Mounting holes only. Installed hardware needs a separate manufacturing review.".into(),
         );

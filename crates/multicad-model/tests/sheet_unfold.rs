@@ -121,6 +121,8 @@ fn unfolding_links_bends_and_drills_and_reports_scoped_diagnostics() {
                 circle(CutoutFace::Base, 50., 30., 8.),
                 circle(CutoutFace::Flange { index: 0 }, 50., 12., 5.),
             ],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );

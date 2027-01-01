@@ -2835,6 +2835,39 @@ impl Compiler {
                 );
             }
         }
+        // Artwork may depend on the very face it marks. Resolve it only
+        // after every solid and downstream opening has been rebuilt, even
+        // on cache hits. Etching is never a solid operation.
+        if roots.is_none() || focus.is_some() {
+            let external = profiles.external_sources(&solids, &topologies);
+            for producer in bodies.values() {
+                let Some(layout) = sheet_layouts.get_mut(producer) else {
+                    continue;
+                };
+                let source = model::read_sheet(document, layout.forming_feature)
+                    .map_err(|e| error(Some(*producer), e))?;
+                if source.etchings.is_empty() {
+                    continue;
+                }
+                layout.etchings = crate::sheet_metal::place_etchings(
+                    document,
+                    layout,
+                    &source.etchings,
+                    self.policy,
+                    profiles.queries,
+                    |sketch| {
+                        checkpoint(interrupt)?;
+                        Profiles::evaluate_sketch(
+                            &context,
+                            &mut profiles.references,
+                            &external,
+                            sketch,
+                            interrupt,
+                        )
+                    },
+                )?;
+            }
+        }
         let mut references = profiles
             .references
             .take()

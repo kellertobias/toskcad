@@ -159,6 +159,8 @@ pub fn fixture() -> Result<Fixture, Error> {
             k_factor: None,
             flanges: vec![],
             cutouts: vec![],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );

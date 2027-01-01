@@ -2404,6 +2404,17 @@ impl SketchEditor {
             fill,
         }))
     }
+    pub(crate) fn begin_sheet_marks(
+        &mut self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        target: EntityId,
+        channel: Channel,
+    ) -> Result<(), String> {
+        self.finish()?;
+        self.model
+            .begin_sheet_marks(session, resources, target, channel)
+    }
     pub(crate) fn begin_sheet_fasteners(
         &mut self,
         session: &Session,
@@ -6793,6 +6804,9 @@ impl SketchEditor {
                 }
                 if self.guides {
                     Self::paint_guides(painter, scene, rect, camera);
+                }
+                if project_welds {
+                    crate::viewport::paint_sheet_marks(scene, camera, rect, section, painter);
                 }
                 if pane == 0 {
                     if let Some(welds) = &active_welds {

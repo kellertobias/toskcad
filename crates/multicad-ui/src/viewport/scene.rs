@@ -727,6 +727,7 @@ pub struct Scene {
     weld_markers: Arc<[multicad_core::model::WeldDisplay]>,
     weld_schedule: Option<Arc<Result<Vec<multicad_core::model::WeldScheduleRow>, String>>>,
     display_elements: Arc<[DisplayElement]>,
+    sheet_marks: Arc<[(EntityId, crate::sheet_pattern::Mark, Vec<Point>)]>,
     sheet_faces: Arc<[multicad_core::model::SheetFaceFrame]>,
     sheet_flange_guides: Arc<BTreeMap<EntityId, Vec<multicad_core::model::FlangeGuide>>>,
     sheet_cut_previews: Arc<BTreeMap<EntityId, multicad_core::manufacturing::PlanarContours>>,
@@ -915,6 +916,7 @@ impl Scene {
             weld_markers: Arc::default(),
             weld_schedule: None,
             display_elements: Arc::default(),
+            sheet_marks: Arc::default(),
             sheet_faces: Arc::default(),
             sheet_flange_guides: Arc::default(),
             sheet_cut_previews: Arc::default(),
@@ -1268,6 +1270,15 @@ impl Scene {
         self.weld_schedule.as_deref().map_or(Ok(&[]), |rows| {
             rows.as_ref().map(Vec::as_slice).map_err(String::as_str)
         })
+    }
+    pub fn set_sheet_marks(
+        &mut self,
+        marks: Vec<(EntityId, crate::sheet_pattern::Mark, Vec<Point>)>,
+    ) {
+        self.sheet_marks = marks.into();
+    }
+    pub(super) fn sheet_marks(&self) -> &[(EntityId, crate::sheet_pattern::Mark, Vec<Point>)] {
+        &self.sheet_marks
     }
     pub fn set_sheet_faces(&mut self, faces: Vec<multicad_core::model::SheetFaceFrame>) {
         self.sheet_faces = faces.into();
@@ -1861,6 +1872,7 @@ impl Scene {
                 .map(|(id, space)| (*id, *space))
                 .collect(),
         );
+        view.sheet_marks = self.sheet_marks.clone();
         view.sheet_faces = self.sheet_faces.clone();
         view.sheet_flange_guides = self.sheet_flange_guides.clone();
         view.sheet_cut_previews = self.sheet_cut_previews.clone();

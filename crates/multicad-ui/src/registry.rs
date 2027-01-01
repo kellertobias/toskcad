@@ -131,6 +131,7 @@ pub enum Command {
     Assembly(crate::assembly::AssemblyTool),
     Transfer,
     SheetFlange,
+    SheetMarks,
     SheetFasteners,
     SheetView,
     Construction,
@@ -190,7 +191,10 @@ pub struct Registry {
 }
 pub(crate) const METAL_TITLE: &str = "Metal";
 pub(crate) const METAL_GROUPS: [(&str, &[&str]); 3] = [
-    ("Sheet metal", &["sheet", "sheet-flange", "fastener"]),
+    (
+        "Sheet metal",
+        &["sheet", "sheet-flange", "sheet-marks", "fastener"],
+    ),
     ("Profiles", &["tube", "cope"]),
     ("Weld", &["weld-joint", "weld-list"]),
 ];
@@ -223,9 +227,10 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
         ) => Some((Mode::Drawings, "Common")),
         Command::Extension("duplicate") => Some((Mode::Model, "Common")),
         Command::Extension("place-project" | "include-file") => Some((Mode::Model, "Relations")),
-        Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
-            Some((Mode::Model, METAL_TITLE))
-        }
+        Command::SheetFlange
+        | Command::SheetMarks
+        | Command::SheetFasteners
+        | Command::SheetView => Some((Mode::Model, METAL_TITLE)),
         Command::Modeling(ModelingTool::MechanicalPart) => Some((Mode::Model, "Mechanical")),
         Command::WoodPreset(_)
         | Command::Modeling(
@@ -802,6 +807,13 @@ impl Default for Registry {
                 Icon::SheetFlange,
                 Command::SheetFlange,
                 &["add-flange"][..],
+            ),
+            (
+                "sheet-marks",
+                "Welds & etching",
+                Icon::SheetMarks,
+                Command::SheetMarks,
+                &["sheet-weld", "laser-etch", "laser-mark", "sheet-seam"][..],
             ),
             (
                 "fastener",
@@ -1570,6 +1582,7 @@ mod tests {
             [
                 "sheet",
                 "sheet-flange",
+                "sheet-marks",
                 "fastener",
                 "tube",
                 "cope",

@@ -75,8 +75,7 @@ fn bounds(m: &Model, part: EntityId) -> multicad_kernel::Bounds {
         .unwrap()
 }
 
-#[test]
-fn mounting_patterns_cut_holes_and_place_separate_hardware_parts() {
+fn folded_panel() -> (Session, SheetRequest) {
     let mut s = Session::new(Document::new("Hardware").unwrap()).unwrap();
     let steel = Entity::new(
         "DC01",
@@ -102,7 +101,6 @@ fn mounting_patterns_cut_holes_and_place_separate_hardware_parts() {
     let stock_id = stock.id;
     s.commit(prepare_library(&s, 0, actor(), &[steel, stock]).unwrap())
         .unwrap();
-    let t = 1.5;
     let request = SheetRequest::new(
         "Panel",
         SheetDefinition {
@@ -131,11 +129,108 @@ fn mounting_patterns_cut_holes_and_place_separate_hardware_parts() {
                 relief: None,
             }],
             cutouts: vec![],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );
     let p = model::prepare_sheet(&s, s.revision(), actor(), &request).unwrap();
     commit(&mut s, p.prepared);
+    (s, request)
+}
+
+#[test]
+fn captive_hardware_tracks_both_sides_and_cuts_only_required_holes() {
+    use model::{CaptiveKind::*, SheetAttachment::*};
+    let (mut s, request) = folded_panel();
+    let plain = compile(&s).sheet_metal(s.document()).unwrap()[0].volume_mm3;
+    let pattern = |item, attachment, x, height| MountingPattern {
+        face: CutoutFace::Base,
+        side: HardwareSide::Material,
+        points: vec![[x, 30.].map(length)],
+        preset: HardwarePreset::Captive {
+            item,
+            attachment,
+            thread: Thread::M3,
+            body_diameter: length(8.),
+            height: length(height),
+            length: (item != ThreadedNut).then(|| length(10.)),
+            hole_diameter: (attachment != SpotWeld).then(|| length(5.)),
+            upset_height: (attachment == Rivet).then(|| length(1.)),
+        },
+    };
+    let mut patterns = [
+        pattern(ThreadedStud, SpotWeld, 20., 1.),
+        MountingPattern {
+            side: HardwareSide::Base,
+            ..pattern(SpacerStud, PressFit, 50., 8.)
+        },
+        pattern(ThreadedNut, Rivet, 80., 3.),
+        MountingPattern {
+            face: CutoutFace::Flange { index: 0 },
+            points: vec![[50., 10.].map(length)],
+            ..pattern(ThreadedNut, SpotWeld, 50., 3.)
+        },
+    ];
+    let p = model::prepare_sheet_fasteners(&s, s.revision(), actor(), request.feature, &patterns)
+        .unwrap();
+    commit(&mut s, p.model.prepared);
+    let m = compile(&s);
+    let hardware = m.sheet_hardware(s.document()).unwrap();
+    assert_eq!(hardware.len(), 4);
+    assert!(
+        model::required_capabilities(s.document()).contains(model::CAPTIVE_HARDWARE_CAPABILITY)
+    );
+    let stud = record(&hardware, HardwareItem::ThreadedStud);
+    near(stud.hole_mm, 0.);
+    near(bounds(&m, stud.part).min[2], 1.5);
+    near(bounds(&m, stud.part).max[2], 12.5);
+    let spacer = record(&hardware, HardwareItem::SpacerStud);
+    near(bounds(&m, spacer.part).min[2], -18.);
+    near(bounds(&m, spacer.part).max[2], 1.5);
+    let nut = hardware.iter().find(|r| r.pattern == 2).unwrap();
+    near(bounds(&m, nut.part).min[2], -1.);
+    near(bounds(&m, nut.part).max[2], 4.5);
+    for r in &hardware {
+        let solid = m.solid(m.snapshot().bodies[&r.part]).unwrap();
+        assert_eq!(solid.solid_count().unwrap(), 1);
+        assert!(!solid.mesh(Default::default()).unwrap().indices.is_empty());
+        // Nominal Ø3 threaded pins or bores, Ø8 bodies and Ø5 pilots.
+        let area_integral = match r.pattern {
+            0 => 16. + 2.25 * 10.,
+            1 => 16. * 8. + 2.25 * 10. + 6.25 * 1.5,
+            2 => (16. - 2.25) * 4. + (6.25 - 2.25) * 1.5,
+            _ => (16. - 2.25) * 3.,
+        };
+        near(solid.volume_mm3().unwrap(), PI * area_integral);
+    }
+    let flat = m.unfold(s.document(), request.body).unwrap();
+    let drills: Vec<_> = flat.drills.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(drills, ["fastener.1.0", "fastener.2.0", "fastener.3.0"]);
+    near(flat.drills[2].diameter_mm, 3.4);
+    near(
+        m.sheet_metal(s.document()).unwrap()[0].volume_mm3,
+        plain - PI * 1.5 * (2. * 6.25 + 1.7 * 1.7),
+    );
+
+    // Even a holeless weld must sit over solid metal.
+    for x in [1., 50., 140.] {
+        patterns[0].points = vec![[x, 30.].map(length)];
+        let p =
+            model::prepare_sheet_fasteners(&s, s.revision(), actor(), request.feature, &patterns)
+                .unwrap();
+        assert!(
+            Compiler::default()
+                .compile(p.model.prepared.document(), s.revision() + 1)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn mounting_patterns_cut_holes_and_place_separate_hardware_parts() {
+    let (mut s, request) = folded_panel();
+    let t = 1.5;
     let plain = compile(&s).sheet_metal(s.document()).unwrap()[0].volume_mm3;
 
     // Two M3 screws with washers and nuts on the base, one insert on the flange.
@@ -384,6 +479,8 @@ fn rust_flat_sheet_builds_nominal_purchased_pieces_and_the_same_hardware_records
             k_factor: None,
             flanges: vec![],
             cutouts: vec![],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );

@@ -14,6 +14,11 @@ use multicad_core::{
     exchange::{ErrorKind, ExportError, ExportStamp, LengthUnit, StampedPlanarContours},
 };
 
+use multicad_core::{model::EtchSide, sketch_regions::ExactCurve};
+mod etch;
+pub use etch::encode_etch_faces;
+use etch::{layer, write_curve};
+
 /// Layer names of a developed sheet DXF. Openings use `<cut>_INNER`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetDxfLayers {
@@ -95,59 +100,26 @@ pub fn encode_developed(
         return Err("Developed patterns must be in millimeters".into());
     }
     let names = layers.names()?;
-    let (scale, unit) = unit_scale(units);
-    let mut w = Writer {
-        text: String::new(),
-        handle: 0x100,
-    };
-    w.pair(0, "SECTION");
-    w.pair(2, "HEADER");
-    w.pair(9, "$ACADVER");
-    w.pair(1, "AC1021");
-    w.pair(9, "$INSUNITS");
-    w.pair(70, unit);
-    w.pair(9, "$MEASUREMENT");
-    w.pair(70, if units == LengthUnit::Inch { 0 } else { 1 });
-    w.pair(9, "$LUNITS");
-    w.pair(70, 2);
-    w.pair(9, "$LUPREC");
-    w.pair(70, 9);
-    w.pair(0, "ENDSEC");
-    w.pair(0, "SECTION");
-    w.pair(2, "TABLES");
-    w.pair(0, "TABLE");
-    w.pair(2, "LTYPE");
-    w.pair(70, 1);
-    w.pair(0, "LTYPE");
-    w.pair(2, "CONTINUOUS");
-    w.pair(70, 0);
-    w.pair(3, "Solid line");
-    w.pair(72, 65);
-    w.pair(73, 0);
-    w.pair(40, 0);
-    w.pair(0, "ENDTAB");
-    w.pair(0, "TABLE");
-    w.pair(2, "LAYER");
-    w.pair(70, 7);
-    for (i, name) in std::iter::once("0")
-        .chain(names.iter().map(String::as_str))
-        .enumerate()
-    {
-        w.pair(0, "LAYER");
-        w.pair(100, "AcDbSymbolTableRecord");
-        w.pair(100, "AcDbLayerTableRecord");
-        w.pair(2, name);
-        w.pair(70, 0);
-        w.pair(62, [7, 1, 3, 4, 6, 5, 7][i]);
-        w.pair(6, "CONTINUOUS");
+    let mut table = names.iter().map(String::as_str).collect::<Vec<_>>();
+    for side in [EtchSide::Front, EtchSide::Back] {
+        if pattern.etchings.iter().any(|e| e.side == side) {
+            table.push(layer(side));
+        }
     }
-    w.pair(0, "ENDTAB");
-    w.pair(0, "ENDSEC");
-    w.pair(0, "SECTION");
-    w.pair(2, "BLOCKS");
-    w.pair(0, "ENDSEC");
-    w.pair(0, "SECTION");
-    w.pair(2, "ENTITIES");
+    if !pattern.welds.is_empty() {
+        table.push("WELD");
+    }
+    if table
+        .iter()
+        .map(|name| name.to_uppercase())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
+        != table.len()
+    {
+        return Err("DXF layer conflicts with a laser or weld layer".into());
+    }
+    let scale = unit_scale(units).0;
+    let mut w = header(units, &table);
     for wire in &pattern.cut.loops {
         let vertices = vertices(wire);
         w.entity(
@@ -227,6 +199,92 @@ pub fn encode_developed(
             pattern.name, pattern.thickness_mm, pattern.k_factor, pattern.feature
         ),
     );
+    for stroke in &pattern.etchings {
+        write_curve(&mut w, layer(stroke.side), &stroke.flat_curve, scale, None);
+    }
+    for seam in &pattern.welds {
+        let [a, b] = seam.flat_mm;
+        write_curve(&mut w, "WELD", &ExactCurve::Line { a, b }, scale, None);
+    }
+    finish(w)
+}
+
+// AC1021 table heads and records need distinct handles, including in
+// artwork-only files. Share the entity counter so no IDs can collide.
+fn table_handle(w: &mut Writer, owner: u32) -> u32 {
+    let id = w.handle;
+    w.handle += 1;
+    w.pair(5, format!("{id:X}"));
+    w.pair(330, format!("{owner:X}"));
+    id
+}
+
+fn header(units: LengthUnit, names: &[&str]) -> Writer {
+    let (_, unit) = unit_scale(units);
+    let mut w = Writer {
+        text: String::new(),
+        handle: 0x100,
+    };
+    w.pair(0, "SECTION");
+    w.pair(2, "HEADER");
+    w.pair(9, "$ACADVER");
+    w.pair(1, "AC1021");
+    w.pair(9, "$INSUNITS");
+    w.pair(70, unit);
+    w.pair(9, "$MEASUREMENT");
+    w.pair(70, if units == LengthUnit::Inch { 0 } else { 1 });
+    w.pair(9, "$LUNITS");
+    w.pair(70, 2);
+    w.pair(9, "$LUPREC");
+    w.pair(70, 9);
+    w.pair(0, "ENDSEC");
+    w.pair(0, "SECTION");
+    w.pair(2, "TABLES");
+    w.pair(0, "TABLE");
+    w.pair(2, "LTYPE");
+    let lines = table_handle(&mut w, 0);
+    w.pair(100, "AcDbSymbolTable");
+    w.pair(70, 1);
+    w.pair(0, "LTYPE");
+    table_handle(&mut w, lines);
+    w.pair(100, "AcDbSymbolTableRecord");
+    w.pair(100, "AcDbLinetypeTableRecord");
+    w.pair(2, "CONTINUOUS");
+    w.pair(70, 0);
+    w.pair(3, "Solid line");
+    w.pair(72, 65);
+    w.pair(73, 0);
+    w.pair(40, 0);
+    w.pair(0, "ENDTAB");
+    w.pair(0, "TABLE");
+    w.pair(2, "LAYER");
+    let layers = table_handle(&mut w, 0);
+    w.pair(100, "AcDbSymbolTable");
+    w.pair(70, names.len() + 1);
+    for (i, name) in std::iter::once("0")
+        .chain(names.iter().copied())
+        .enumerate()
+    {
+        w.pair(0, "LAYER");
+        table_handle(&mut w, layers);
+        w.pair(100, "AcDbSymbolTableRecord");
+        w.pair(100, "AcDbLayerTableRecord");
+        w.pair(2, name);
+        w.pair(70, 0);
+        w.pair(62, [7, 1, 3, 4, 6, 5, 7, 2, 4, 6][i]);
+        w.pair(6, "CONTINUOUS");
+    }
+    w.pair(0, "ENDTAB");
+    w.pair(0, "ENDSEC");
+    w.pair(0, "SECTION");
+    w.pair(2, "BLOCKS");
+    w.pair(0, "ENDSEC");
+    w.pair(0, "SECTION");
+    w.pair(2, "ENTITIES");
+    w
+}
+
+fn finish(mut w: Writer) -> Result<Vec<u8>, String> {
     w.pair(0, "ENDSEC");
     w.pair(0, "EOF");
     if w.text.len() > MAX_DXF_BYTES {

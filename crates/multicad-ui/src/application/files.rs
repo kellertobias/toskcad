@@ -10,6 +10,9 @@ mod symbol_tests;
 pub(super) enum PendingFile {
     ImportPreferences,
     ExportPreferences,
+    SheetDxf {
+        path: PathBuf,
+    },
     ViewportPng {
         path: PathBuf,
     },
@@ -330,6 +333,34 @@ impl Application {
             FileAction::SurfaceHeightMap(stamp) => self.read_surface_height_map(path, stamp),
             FileAction::PrintPackage => self.submit_print_package(path, channel),
             FileAction::PrintPlate(id) => self.submit_print_plate(id, path),
+            FileAction::SheetDxf(part, revision, index) => {
+                let mut path = path;
+                if path.extension().is_none() {
+                    path.set_extension("dxf");
+                }
+                if !path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"))
+                {
+                    return Err("Choose a destination with a .dxf extension".into());
+                }
+                let p = self.current();
+                if self.file_document != Some(p.local_id) {
+                    return Err("Return to the project that opened this DXF dialog".into());
+                }
+                let bytes = p
+                    .sheet_pattern
+                    .file(&p.session, part, revision, index)?
+                    .bytes
+                    .clone();
+                let id = self.storage.submit(FileRequest::WriteSheetDxf {
+                    path: path.clone(),
+                    bytes,
+                })?;
+                self.pending_files
+                    .insert(id, PendingFile::SheetDxf { path });
+                Ok(())
+            }
             FileAction::ScheduleCsv => self.write_schedule_csv(path),
             FileAction::ViewportPng => self.write_viewport_png(path),
             FileAction::ExportArchive => self.write_export_archive(path),
@@ -391,6 +422,13 @@ impl Application {
             }
             (PendingFile::ExportPreferences, FileResult::ExportedPreferences(result)) => {
                 self.finish_preference_transfer(result.map(|()| "Settings exported"))?;
+            }
+            (PendingFile::SheetDxf { path }, FileResult::SheetDxf(result)) => {
+                self.file_action = None;
+                self.file_document = None;
+                result.map_err(|error| format!("Could not export {}: {error}", path.display()))?;
+                self.message = format!("Exported sheet DXF to {}", path.display());
+                self.message_error = false;
             }
             (PendingFile::ViewportPng { path }, FileResult::ViewportPng(result)) => {
                 self.file_action = None;

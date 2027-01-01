@@ -91,6 +91,8 @@ pub struct DevelopedPattern {
     pub chart: DevelopedChart,
     pub bends: Vec<BendLine>,
     pub drills: Vec<DrillPoint>,
+    pub etchings: Vec<crate::sheet_metal::EtchStroke>,
+    pub welds: Vec<crate::sheet_metal::SheetWeldPath>,
     pub size_mm: [f64; 2],
     pub area_mm2: f64,
     pub diagnostics: Vec<Diagnostic>,
@@ -143,30 +145,7 @@ impl Model {
                 record,
             })
             .collect();
-        let mut base = PlanarLoop {
-            outer: true,
-            edges: layout.base.outer.iter().map(|edge| {
-                Ok(match *edge {
-                    CurvedEdge2d::Line { a, b } => PlanarEdge::Line { a, b },
-                    CurvedEdge2d::Arc { a, b, center, clockwise } =>
-                        planar_arc(a, b, center, clockwise),
-                    CurvedEdge2d::Circle { center, radius_mm } => {
-                        let a = [center[0] + radius_mm, center[1]];
-                        PlanarEdge::Arc {
-                            a,
-                            b: a,
-                            center,
-                            sweep_rad: std::f64::consts::TAU,
-                        }
-                    }
-                    CurvedEdge2d::BSpline(_) => return Err(error(
-                        Some(feature),
-                        "The developed sketch chart requires an exact line or circular-arc base outline",
-                    )),
-                })
-            }).collect::<Result<_, ModelError>>()?,
-        };
-        base.normalize_winding();
+        let base = base_outline(layout)?;
         let chart = DevelopedChart {
             base,
             legs: layout
@@ -257,6 +236,16 @@ impl Model {
         for f in &layout.flanges {
             let which = format!("flange.{}", f.flange.index);
             let fr = f.flange.inside_radius_mm;
+            if let Some(web) = f.flange.jog_web_mm() {
+                diagnostics.push(Diagnostic {
+                    kind: "jog_tooling",
+                    scope: DiagnosticScope::NeedsData,
+                    subject: Some(which.clone()),
+                    message: format!(
+                        "{which} has a {web:.3} mm straight between opposite bends. Confirm the bend spacing and die clearance with the fabricator."
+                    ),
+                });
+            }
             if f.flange.leg_mm < reach(fr) {
                 diagnostics.push(Diagnostic {
                     kind: "short_leg",
@@ -333,6 +322,7 @@ impl Model {
                 .into(),
         });
         Ok(DevelopedPattern {
+            welds: layout.weld_paths(&source),
             part,
             feature,
             name,
@@ -350,10 +340,48 @@ impl Model {
             chart,
             bends,
             drills,
+            etchings: layout.etchings.clone(),
             size_mm,
             diagnostics,
         })
     }
+}
+pub(crate) fn base_outline(layout: &crate::SheetLayout) -> Result<PlanarLoop, ModelError> {
+    let feature = layout.forming_feature;
+    if layout.flanges.iter().any(|f| f.flange.relief_mm.is_some())
+        && layout
+            .base
+            .outer
+            .iter()
+            .all(|e| matches!(e, CurvedEdge2d::Line { .. }))
+    {
+        return crate::sheet_metal::relieved_outline(layout).map_err(|e| error(Some(feature), e));
+    }
+    let mut base = PlanarLoop {
+            outer: true,
+            edges: layout.base.outer.iter().map(|edge| {
+                Ok(match *edge {
+                    CurvedEdge2d::Line { a, b } => PlanarEdge::Line { a, b },
+                    CurvedEdge2d::Arc { a, b, center, clockwise } =>
+                        planar_arc(a, b, center, clockwise),
+                    CurvedEdge2d::Circle { center, radius_mm } => {
+                        let a = [center[0] + radius_mm, center[1]];
+                        PlanarEdge::Arc {
+                            a,
+                            b: a,
+                            center,
+                            sweep_rad: std::f64::consts::TAU,
+                        }
+                    }
+                    CurvedEdge2d::BSpline(_) => return Err(error(
+                        Some(feature),
+                        "The developed sketch chart requires an exact line or circular-arc base outline",
+                    )),
+                })
+            }).collect::<Result<_, ModelError>>()?,
+        };
+    base.normalize_winding();
+    Ok(base)
 }
 fn planar_arc(a: [f64; 2], b: [f64; 2], center: [f64; 2], clockwise: bool) -> PlanarEdge {
     let start = (a[1] - center[1]).portable_atan2(a[0] - center[0]);

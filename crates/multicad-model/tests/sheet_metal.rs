@@ -157,6 +157,8 @@ fn rectangle(f: &Fixture, stock: EntityId) -> SheetDefinition {
         k_factor: None,
         flanges: vec![],
         cutouts: vec![],
+        welds: vec![],
+        etchings: vec![],
         fasteners: vec![],
     }
 }
@@ -774,6 +776,8 @@ fn linked_l_sheet_rebuilds_then_flanges_the_same_native_edge_in_place() {
             k_factor: None,
             flanges: vec![],
             cutouts: vec![],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );
@@ -901,6 +905,8 @@ fn sketch_region_sheet_keeps_openings_in_its_flat_pattern_and_reopens() {
             k_factor: None,
             flanges: vec![],
             cutouts: vec![],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![],
         },
     );
@@ -1342,4 +1348,184 @@ fn sheet_development_probe_bypasses_cached_publication_and_refuses_flat_only_con
     let reply = poll(&mut runtime);
     assert_eq!(reply.generation, generation);
     assert_eq!(reply.result.unwrap(), "native");
+}
+
+#[test]
+fn laser_etch_on_both_sides_is_linked_non_cutting_and_exports_exact_curves() {
+    use ::dxf::{Drawing, entities::EntityType};
+    use multicad_core::{
+        constraint_sketch::{Curve, CurveKind, SplineBasis},
+        exchange::LengthUnit,
+        model::{Cutout, CutoutFace, CutoutShape, EtchSide, SheetEtching},
+        sketch::{self, CreationPlane, PlaneOptions},
+    };
+    use multicad_model::export::sheet_dxf::{encode_developed, encode_etch_faces};
+
+    let mut f = fixture();
+    let mut sheet = rectangle(&f, f.steel);
+    sheet.cutouts.push(Cutout {
+        face: CutoutFace::Base,
+        shape: CutoutShape::Circle {
+            center: [length(100.), length(80.)],
+            diameter: length(8.),
+        },
+    });
+    let request = SheetRequest::new("Laser housing", sheet);
+    let initial = model::prepare_sheet(&f.s, f.s.revision(), actor(), &request).unwrap();
+    checked(&mut f.s, initial.prepared);
+    let part = request.body;
+    let before = compile(&f.s).unfold(f.s.document(), part).unwrap();
+    // A developed sketch already depends on the very sheet being marked.
+    let created = sketch::prepare_new(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        "Laser legend",
+        CreationPlane::DevelopedSheet {
+            part,
+            face: CutoutFace::Base,
+        },
+        PlaneOptions::default(),
+    )
+    .unwrap();
+    let sketch = created.sketch;
+    f.s.commit(created.prepared).unwrap();
+    let mut source = Source::read(f.s.document(), sketch).unwrap().0;
+    let [start, end, center, hidden] =
+        [[15., 20.], [30., 20.], [42., 38.], [-100., -100.]].map(|p| source.add_point(p));
+    source.add_line(start, end);
+    source.add_circle(center, 3.);
+    source.add_line(start, hidden);
+    source.sketch.curves.last_mut().unwrap().construction = true;
+    let [c, a, b] = [[80., 40.], [85., 40.], [80., 45.]].map(|p| source.add_point(p));
+    source.sketch.curves.push(Curve {
+        id: EntityId::new(),
+        construction: false,
+        kind: CurveKind::Arc {
+            center: c,
+            start: a,
+            end: b,
+            clockwise: false,
+        },
+    });
+    let poles = [[20., 66.], [31., 71.], [40., 66.]]
+        .map(|p| source.add_point(p))
+        .to_vec();
+    source.sketch.curves.push(Curve {
+        id: EntityId::new(),
+        construction: false,
+        kind: CurveKind::BSpline {
+            poles,
+            basis: SplineBasis::open_uniform(2, 3).unwrap(),
+        },
+    });
+    let edits = source.replace(f.s.document(), sketch).unwrap();
+    insert(&mut f.s, edits);
+    let mut marked = request.sheet.clone();
+    marked.etchings = [EtchSide::Front, EtchSide::Back]
+        .map(|side| SheetEtching { sketch, side })
+        .to_vec();
+    let edited =
+        model::prepare_sheet_edit(&f.s, f.s.revision(), actor(), request.feature, &marked).unwrap();
+    checked(&mut f.s, edited.prepared);
+    let file = ProjectFile::new(f.s.document().clone()).unwrap();
+    assert!(file.capabilities().contains(model::SHEET_ETCH_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(
+        model::read_sheet(&opened.document, request.feature).unwrap(),
+        marked
+    );
+    let native = Compiler::default().compile(&opened.document, 0).unwrap();
+    let pattern = native.unfold(&opened.document, part).unwrap();
+    assert_eq!(pattern.cut, before.cut);
+    assert_eq!(pattern.etchings.len(), 8);
+    assert_eq!(
+        native.sheet_etch_strokes(&opened.document)[0].1,
+        pattern.etchings
+    );
+    for stroke in &pattern.etchings {
+        assert_eq!(stroke.sketch, sketch);
+        for p in &stroke.world_mm {
+            near(
+                p[2],
+                if stroke.side == EtchSide::Front {
+                    6.5
+                } else {
+                    5.
+                },
+            );
+        }
+    }
+    let bytes =
+        encode_developed(&pattern, LengthUnit::Millimeter, &Default::default(), 1e-6).unwrap();
+    let drawing = Drawing::load(&mut bytes.as_slice()).unwrap();
+    for (layer, count) in [
+        ("ETCH_FRONT", 4),
+        ("ETCH_BACK", 4),
+        ("CUT", 1),
+        ("CUT_INNER", 1),
+    ] {
+        assert_eq!(
+            drawing
+                .entities()
+                .filter(|e| e.common.layer == layer)
+                .count(),
+            count
+        );
+    }
+    let files = encode_etch_faces(&pattern).unwrap();
+    assert_eq!(files.len(), 2);
+    for (face, side, bytes) in files {
+        assert_eq!(face, CutoutFace::Base);
+        let drawing = Drawing::load(&mut bytes.as_slice()).unwrap();
+        assert_eq!(
+            drawing
+                .entities()
+                .filter(|e| e.common.layer == "REFERENCE")
+                .count(),
+            2
+        );
+        let mut kinds = 0;
+        for entity in drawing.entities().filter(|e| e.common.layer != "REFERENCE") {
+            assert_eq!(
+                entity.common.layer,
+                if side == EtchSide::Front {
+                    "ETCH_FRONT"
+                } else {
+                    "ETCH_BACK"
+                }
+            );
+            kinds |= match &entity.specific {
+                EntityType::Line(line) => {
+                    near(line.p1.x, if side == EtchSide::Front { 15. } else { 185. });
+                    1
+                }
+                EntityType::Circle(_) => 2,
+                EntityType::Arc(_) => 4,
+                EntityType::Spline(_) => 8,
+                _ => panic!("only artwork and references belong in marking files"),
+            };
+        }
+        assert_eq!(kinds, 15);
+    }
+    marked.etchings.push(marked.etchings[0]);
+    assert!(marked.validate().is_err());
+
+    // Both endpoints remain on the plate but the mark crosses a through-hole.
+    let [a, b] = [[90., 80.], [110., 80.]].map(|p| source.add_point(p));
+    source.add_line(a, b);
+    let bad =
+        f.s.document()
+            .edited(&source.replace(f.s.document(), sketch).unwrap())
+            .unwrap();
+    let err = Compiler::default().compile(&bad, 1).err().unwrap();
+    assert!(err.message.contains("Laser etching"), "{err}");
 }

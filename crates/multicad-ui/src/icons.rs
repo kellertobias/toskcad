@@ -59,6 +59,7 @@ pub enum Icon {
     SheetFlange,
     SheetUnfold,
     SheetFold,
+    SheetMarks,
     SheetFasteners,
     Sweep,
     Loft,
@@ -743,6 +744,14 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
         Icon::SheetFold => {
             path(&[[2., 17.], [12., 12.], [22., 17.], [12., 22.], [2., 17.]]);
             path(&[[12., 12.], [12., 3.], [22., 8.], [22., 17.]]);
+        }
+        Icon::SheetMarks => {
+            path(&[[8., 2.], [16., 2.], [14., 7.], [10., 7.], [8., 2.]]);
+            line([12., 7.], [12., 14.]);
+            path(&[[8., 11.], [2., 15.], [12., 21.], [22., 15.], [16., 11.]]);
+            line([7., 13.], [9., 14.]);
+            line([15., 14.], [17., 13.]);
+            line([12., 16.], [12., 17.]);
         }
         Icon::SheetFasteners => {
             path(&[[7., 7.], [8.5, 3.], [15.5, 3.], [17., 7.], [7., 7.]]);

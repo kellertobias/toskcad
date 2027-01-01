@@ -96,6 +96,8 @@ fn sheet(
         k_factor: None,
         flanges,
         cutouts: vec![],
+        welds: vec![],
+        etchings: vec![],
         fasteners: vec![],
     }
 }

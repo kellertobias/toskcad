@@ -1625,6 +1625,8 @@ fn tool_discovery_is_complete_and_schemas_are_objects() {
         "sheet_step_exports",
         "set_sheet_step_export",
         "export_sheet_step",
+        "set_sheet_marks",
+        "export_sheet_etch",
         "import_sketch_artwork",
         "set_fence_type",
         "inspect_fence_type",
@@ -1666,6 +1668,7 @@ fn tool_discovery_is_complete_and_schemas_are_objects() {
             Some(
                 "inspect_part_pair"
                     | "export_sheet_step"
+                    | "export_sheet_etch"
                     | "preview_fence"
                     | "preview_compound_cutout"
                     | "preview_wood_box"

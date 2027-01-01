@@ -52,7 +52,7 @@ pub struct ResolvedFlange {
     pub position: Option<FlangePosition>,
     /// Inward distance from the input reference line to the bend tangent.
     pub bend_start_offset_mm: f64,
-    /// "bend", "hem" or "jog".
+    /// "bend", "hem", "jog" or "s_bend".
     pub kind: &'static str,
     pub direction: BendDirection,
     pub segments: Vec<StripSegment>,
@@ -64,6 +64,19 @@ pub struct ResolvedFlange {
     pub relief_mm: Option<[f64; 2]>,
 }
 impl ResolvedFlange {
+    /// Length of the common straight tangent between the two opposing bends.
+    pub fn jog_web_mm(&self) -> Option<f64> {
+        match self.segments.as_slice() {
+            [
+                StripSegment::Bend { .. },
+                StripSegment::Straight { length_mm },
+                StripSegment::Bend { .. },
+                ..,
+            ] => Some(*length_mm),
+            _ => None,
+        }
+    }
+
     /// Developed length from the base edge to the leg end: straight
     /// lengths plus the bend allowance of every bend.
     pub fn developed_mm(&self, thickness_mm: f64, k: f64) -> f64 {
@@ -302,23 +315,41 @@ pub fn resolve_sheet(
                     }],
                 )
             }
-            FlangeKind::Jog { angle, offset } => {
+            FlangeKind::Jog {
+                angle,
+                offset: measure,
+            }
+            | FlangeKind::SBend {
+                angle,
+                straight: measure,
+                ..
+            } => {
                 let a = deg(angle)?;
-                let h = mm(offset)?;
                 if !(a > 1e-9 && a <= pi / 2. + 1e-12) {
                     return Err(what("a jog angle must be above 0° and at most 90°"));
                 }
-                let t = thickness_mm;
-                let straight =
-                    (h - t - 2. * radius + (2. * radius + t) * a.portable_cos()) / a.portable_sin();
-                if straight < -1e-9 {
-                    return Err(what(&format!(
-                        "a {h} mm jog offset is too small for its bends; it needs at least {:.3} mm",
-                        t + 2. * radius - (2. * radius + t) * a.portable_cos()
-                    )));
-                }
+                // Preserve the authored dimension across stock edits. Only the
+                // offset-driven variant needs to solve for the common tangent.
+                let h = mm(measure)?;
+                let (kind, straight) = if matches!(f.kind, FlangeKind::SBend { .. }) {
+                    if h <= 0. {
+                        return Err(what("the straight length between S bends must be positive"));
+                    }
+                    ("s_bend", h)
+                } else {
+                    let t = thickness_mm;
+                    let straight = (h - t - 2. * radius + (2. * radius + t) * a.portable_cos())
+                        / a.portable_sin();
+                    if straight < -1e-9 {
+                        return Err(what(&format!(
+                            "a {h} mm jog offset is too small for its bends; it needs at least {:.3} mm",
+                            t + 2. * radius - (2. * radius + t) * a.portable_cos()
+                        )));
+                    }
+                    ("jog", straight.max(0.))
+                };
                 (
-                    "jog",
+                    kind,
                     radius,
                     vec![
                         StripSegment::Bend {
@@ -326,7 +357,7 @@ pub fn resolve_sheet(
                             radius_mm: radius,
                         },
                         StripSegment::Straight {
-                            length_mm: straight.max(0.),
+                            length_mm: straight,
                         },
                         StripSegment::Bend {
                             angle_rad: -sign * a,
@@ -412,6 +443,11 @@ pub fn resolve_sheet(
     }
     let patterns = resolve_patterns(&sheet.fasteners, &mm)?;
     for p in &patterns {
+        if p.preset.hole_mm() == 0. {
+            // A welded stud stands on intact sheet. Its seat is checked by
+            // the sheet evaluator and never becomes a drill operation.
+            continue;
+        }
         for (point, center) in p.points.iter().enumerate() {
             cutouts.push(ResolvedCutout {
                 face: p.face,

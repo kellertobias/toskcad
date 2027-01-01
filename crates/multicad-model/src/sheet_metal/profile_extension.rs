@@ -521,6 +521,8 @@ mod tests {
                         diameter: length(10.),
                     },
                 }],
+                welds: vec![],
+                etchings: vec![],
                 fasteners: vec![],
             },
         );

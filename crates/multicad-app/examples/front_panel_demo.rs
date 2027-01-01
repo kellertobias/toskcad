@@ -683,6 +683,8 @@ fn sheet_definition(document: &Document, stock: EntityId) -> Result<SheetDefinit
         }),
         flanges: vec![flange(0)?, flange(2)?],
         cutouts,
+        welds: vec![],
+        etchings: vec![],
         fasteners: vec![],
     })
 }

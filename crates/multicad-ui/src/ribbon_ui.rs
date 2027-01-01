@@ -595,6 +595,7 @@ fn tool_button(
         Command::Extension(key) if crate::registry::force_tool(key) => hint(tool.action, label),
         Command::Modeling(tool) => crate::localization::text(tool.requirements()).to_string(),
         Command::SheetFlange
+        | Command::SheetMarks
         | Command::SheetFasteners
         | Command::SheetView
         | Command::Drawing(crate::drawings::DrawingTool::Detail)

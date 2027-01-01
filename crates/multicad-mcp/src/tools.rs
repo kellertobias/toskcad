@@ -816,19 +816,25 @@ tools! {
         "Analyze a Part's current solid as a constant-thickness plate and, if supported, create a sheet Part whose base is the captured stationary face. Inclined faces, steps, thickness that differs from the stock and curved bend regions are refused with their measurements. The source Part is unchanged.",
         convert_to_sheet;
     "set_sheet_forming" => SheetFormingArgs, "Set sheet flanges and cutouts", false,
-        "Replace a sheet part's flanges, hems and jogs (on straight base edges, with angle, direction, leg length, inside radius, corner insets and reliefs) and its through-cutouts (circle or rectangle in the base or a flange leg). Overlapping or touching flanges, cutouts outside their face and flanges running into the base are refused with the failing feature; the document is unchanged. Evaluated natively before commit.",
+        "Replace a sheet part's flanges and through-cutouts. Use bend, hem, jog with offset, or s_bend with straight (distance between the two opposite bends). Length is the final leg. For rectangular stress relief give relief_width, relief_depth and an inset at each end to cut. Preview with sheet_edges. Native evaluation rejects invalid geometry before commit.",
         set_sheet_forming;
+    "set_sheet_marks" => sheet_metal::marks::Marks, "Mark sheet welds and laser etching", false,
+        "Replace the specified welded edge and/or laser sketch lists for a sheet feature. Flanges are zero-based. Start and end follow the bend, tip spans the free edge. Front is the thickness side, back the datum side. Omit a list to keep it. Use [] to clear it. Inspect the result with sheet_metal or unfold_sheet.",
+        sheet_metal::marks::set;
+    "export_sheet_etch" => sheet_metal::marks::EtchExport, "Export folded-face laser artwork", true,
+        "Export a 1:1 DXF of one marked face viewed from the specified side after folding. Omit flange for the base. Use a new bare .dxf file name in the MCP output folder.",
+        sheet_metal::marks::export;
     "sheet_metal" => NoArgs, "Sheet-metal records", true,
         "Every sheet Part measured from its evaluated solid: thickness and measured thickness, inside radius and K-factor with their source, volume, and the developed flat pattern of the same feature with its size and area.",
         sheet_metal;
     "sheet_edges" => SheetEdgesArgs, "Sheet edges and flange guides", true,
-        "Base edges of one sheet feature (index, label, world ends, length, outward direction, straightness and the flange on it), a guide per flange (kind, direction, bend angles, inside radius, leg, flange span, world leg start and end, mid-thickness cross-section) from the stock thickness and resolved radius with their sources, and pre-check findings (invalid bends, insets that leave no flange, reliefs wider than their inset, neighboring flanges touching at a corner). Pass candidate flanges to review them without changing the document.",
+        "Base edges of one sheet feature and a guide per flange with directions, signed bend angles, radius, straight and offset for opposite bends, relief dimensions, leg, span, world leg ends and mid-thickness cross-section. Reports invalid bends, insets that leave no flange, reliefs wider than their inset and neighboring flanges touching at a corner. Pass candidate flanges to review them without changing the document.",
         sheet_edges;
     "unfold_sheet" => UnfoldSheetArgs, "Unfold sheet part", true,
         "Develop one sheet Part without changing it: closed cut loops, bend lines (id, order, up/down, angle, inside radius, allowance, flat line), drill points for circular cutouts, size and area in explicit millimeters, and scoped diagnostics (hole-to-bend proximity, short legs, tight radii, missing or shallow reliefs as rules of thumb; stock-sheet fit against the model; tooling data that is not defined). Parts that are not sheet parts, or that later features change, are refused.",
         unfold_sheet;
     "export_sheet_dxf" => SheetDxfArgs, "Export developed sheet DXF", true,
-        "Unfold one sheet Part from a fresh evaluation and write its developed blank as a 1:1 DXF in the export folder: CUT and CUT_INNER closed contours (reliefs and openings included), BEND_UP and BEND_DOWN center lines, DRILL points for circular cutouts and LABEL texts naming each bend and cutout id. Failed unfolding or a source that changed during the export writes nothing.",
+        "Unfold one sheet Part from a fresh evaluation and write its developed blank as a 1:1 DXF in the export folder: CUT and CUT_INNER closed contours (reliefs and openings included), BEND_UP and BEND_DOWN center lines, DRILL points for circular cutouts, LABEL texts, and non-cutting WELD, ETCH_FRONT and ETCH_BACK layers when present. Use export_sheet_etch for individual post-bend artwork files. Failed unfolding or a source that changed during the export writes nothing.",
         export_sheet_dxf;
     "set_sheet_step_export" => sheet_step::SetSheetStep, "Configure sheet metal STEP export", false,
         "Save a new JLCPCB sheet metal STEP export set or replace its selection by set ID. Pass explicit part IDs from sheet_metal. Each design gets its own folded STEP. Review with export_sheet_step and preview_only=true.",
@@ -840,10 +846,10 @@ tools! {
         "Preview or write a saved sheet metal STEP set. Reports stock, thickness, bends and JLCPCB warnings per part. Writes verified files in a new folder under document_info.scope.drawing_render_directory. No upload.",
         sheet_step::export;
     "set_sheet_fasteners" => SheetFastenersArgs, "Set sheet mounting hardware", false,
-        "Replace a sheet part's mounting patterns: ISO 4762 screws (optional ISO 7089 washers and ISO 4032 nut, ISO 273 clearance holes), user-sized hex standoffs, or catalogue inserts with their designation, source, dimensions and sheet thickness range, on the base or a flange leg at points. Each pattern cuts receiving holes in the sheet; each purchased item is its own hardware Part. Evaluated natively before commit.",
+        "Replace mounting patterns on a sheet base or flange leg: ISO 4762 screws with optional washers and nuts, hex standoffs, catalogue inserts, or captive hardware (threaded_stud, spacer_stud, threaded_nut). Captive items require attachment (spot_weld, press_fit or rivet), thread, body_diameter and height. Studs also need length. Pressed or riveted items require hole_diameter and riveted items also need upset_height. Welded studs leave the sheet intact.",
         set_sheet_fasteners;
     "sheet_hardware" => NoArgs, "Sheet hardware list", true,
-        "Every attached hardware Part: designation, dimension source, quantity measured from its solids, receiving hole and compatibility findings (stack longer than the screw, sheet outside an insert's range, hardware intersecting the sheet). No torque, strength or installation data.",
+        "List hardware parts with designation, dimension source, measured quantity, receiving hole, captive attachment and dimensions, stack and fit findings. No torque or strength rating.",
         sheet_hardware;
     "reference_candidates" => CandidateArgs, "Reference repair candidates", true,
         "The current exact topology elements (face, edge, vertex) of a source feature with their analytic geometry, for choosing a replacement in a reference repair. Element keys are valid only at the reported revision.",

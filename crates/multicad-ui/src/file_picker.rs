@@ -22,6 +22,7 @@ pub enum Kind {
     SavePrintPackage,
     /// A schedule CSV destination.
     SaveCsv,
+    SaveSheetDxf,
     SaveViewportPng,
     SaveExportArchive,
     /// An existing folder that receives an export bundle.

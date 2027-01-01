@@ -23,7 +23,29 @@ use multicad_kernel::{
 use multicad_precision::PortableMath as _;
 
 mod channel;
+mod etching;
+pub use etching::EtchStroke;
+pub(crate) use etching::place_etchings;
+mod seams;
+pub use seams::SheetWeldPath;
+fn flange_guide(layout: &SheetLayout, flange: &PlacedFlange) -> model::FlangeGuide {
+    let end = std::array::from_fn(|i| flange.start[i] + flange.along[i] * flange.width);
+    let outward = std::array::from_fn(|i| {
+        layout.frame.u[i] * flange.outward[0] + layout.frame.v[i] * flange.outward[1]
+    });
+    model::FlangeGuide::from_spans(
+        &flange.flange,
+        [flange.start, end].map(|p| layout.frame.point(p)),
+        flange.reference_span.map(|p| layout.frame.point(p)),
+        outward,
+        layout.thickness_direction,
+        layout.thickness_mm,
+    )
+}
+
 mod inset;
+pub(crate) use etching::boundary as etch_boundary;
+pub(crate) use inset::relieved_outline;
 mod positioned;
 pub(crate) use positioned::{SketchBendLine, SketchBendLines};
 mod profile_cut;
@@ -64,6 +86,7 @@ pub struct SheetLayout {
     pub flanges: Vec<PlacedFlange>,
     pub cutouts: Vec<ResolvedCutout>,
     pub patterns: Vec<model::ResolvedPattern>,
+    pub etchings: Vec<EtchStroke>,
     pub(crate) profile_cuts: Vec<profile_cut::ProfileCut>,
     pub(crate) developed: Option<PlanarContours>,
     /// Why a certified folded solid has no valid flat pattern.
@@ -228,12 +251,14 @@ pub(crate) fn build(
         flanges,
         cutouts: sheet.cutouts.clone(),
         patterns: sheet.patterns.clone(),
+        etchings: vec![],
         profile_cuts: vec![],
         developed: None,
         developed_refusal: None,
         rust_base_origins: None,
         has_profile_extension: false,
     };
+    crate::sheet_hardware::check_seats(&layout, policy).map_err(m)?;
     if backend == GeometryBackend::Rust {
         if let Some(flange) = layout.flanges.first() {
             if let Some(touch) = touching_roots(&layout.flanges) {
@@ -780,6 +805,15 @@ impl Model {
             })
     }
 
+    /// The solved marks of each current sheet Part. Coordinates are in the
+    /// Part's frame, just like the flange guides.
+    pub fn sheet_etch_strokes(&self, document: &Document) -> Vec<(EntityId, Vec<EtchStroke>)> {
+        self.final_sheet_layouts(document)
+            .filter(|(_, layout)| !layout.etchings.is_empty())
+            .map(|(part, layout)| (part, layout.etchings.clone()))
+            .collect()
+    }
+
     /// Bend schedules for current sheet Parts from the evaluated folded layout.
     /// An unbent sheet has an empty schedule. Scoped evaluations omit schedules.
     pub fn sheet_bend_schedules(&self, document: &Document) -> Vec<(EntityId, Vec<BendRecord>)> {
@@ -798,23 +832,7 @@ impl Model {
                 let guides = layout
                     .flanges
                     .iter()
-                    .map(|flange| {
-                        let end = std::array::from_fn(|i| {
-                            flange.start[i] + flange.along[i] * flange.width
-                        });
-                        let outward = std::array::from_fn(|i| {
-                            layout.frame.u[i] * flange.outward[0]
-                                + layout.frame.v[i] * flange.outward[1]
-                        });
-                        model::FlangeGuide::from_spans(
-                            &flange.flange,
-                            [flange.start, end].map(|p| layout.frame.point(p)),
-                            flange.reference_span.map(|p| layout.frame.point(p)),
-                            outward,
-                            layout.thickness_direction,
-                            layout.thickness_mm,
-                        )
-                    })
+                    .map(|flange| flange_guide(layout, flange))
                     .collect();
                 (part, guides)
             })
@@ -1014,6 +1032,8 @@ impl ConversionAnalysis {
                 k_factor: None,
                 flanges: vec![],
                 cutouts: vec![],
+                welds: vec![],
+                etchings: vec![],
                 fasteners: vec![],
             },
         ))

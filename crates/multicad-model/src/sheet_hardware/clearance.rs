@@ -220,6 +220,31 @@ pub(super) fn envelopes(
     };
     let hexagon = |across_flats: f64| across_flats / 3f64.sqrt();
     match (preset, item) {
+        (ResolvedPreset::Captive(c), _) => {
+            let mut pieces = vec![cylinder(surface, out, c.height_mm, c.body_mm / 2., false)];
+            if let Some(length) = c.length_mm {
+                pieces.push(cylinder(
+                    add(surface, out, c.height_mm),
+                    out,
+                    length,
+                    c.thread.data().diameter / 2.,
+                    false,
+                ));
+            }
+            if c.attachment != multicad_core::model::SheetAttachment::SpotWeld {
+                pieces.push(cylinder(
+                    surface,
+                    back,
+                    dot(back, add(rear, surface, -1.)),
+                    preset.hole_mm() / 2.,
+                    true,
+                ));
+            }
+            if let Some(height) = c.upset_mm {
+                pieces.push(cylinder(rear, back, height, c.body_mm / 2., false));
+            }
+            pieces
+        }
         (
             ResolvedPreset::Screw {
                 thread,

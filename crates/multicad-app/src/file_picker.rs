@@ -40,6 +40,7 @@ impl FilePicker for NativePicker {
             Kind::ImportHeightMap => "Choose an 8-bit grayscale PNG height map",
             Kind::SavePrintPackage => "Save 3MF print package",
             Kind::SaveCsv => "Export schedule CSV",
+            Kind::SaveSheetDxf => "Export sheet DXF",
             Kind::SaveViewportPng => "Export viewport PNG",
             Kind::SaveExportArchive => "Save export ZIP",
             Kind::ChooseFolder => "Choose export output folder",
@@ -68,6 +69,7 @@ impl FilePicker for NativePicker {
             Kind::ImportHeightMap => dialog.add_filter(text("Grayscale PNG"), &["png"]),
             Kind::SavePrintPackage => dialog.add_filter(text("3MF print package"), &["3mf"]),
             Kind::SaveCsv => dialog.add_filter(text("CSV schedule"), &["csv"]),
+            Kind::SaveSheetDxf => dialog.add_filter("DXF", &["dxf"]),
             Kind::SaveViewportPng => dialog.add_filter(text("PNG image"), &["png"]),
             Kind::SaveExportArchive => dialog.add_filter(text("ZIP archive"), &["zip"]),
             Kind::ChooseFolder | Kind::ScriptEditor => dialog,
@@ -92,6 +94,7 @@ impl FilePicker for NativePicker {
                 | Kind::SavePrintPackage
                 | Kind::ExportPreferences
                 | Kind::SaveCsv
+                | Kind::SaveSheetDxf
                 | Kind::SaveViewportPng
                 | Kind::SaveExportArchive
         ) {

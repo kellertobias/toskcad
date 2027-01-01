@@ -19,7 +19,31 @@ pub trait Backend: Send {
 
 pub type BackendFactory = Arc<dyn Fn() -> Box<dyn Backend> + Send + Sync>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Weld,
+    Etch(multicad_core::model::EtchSide),
+}
+impl Mark {
+    pub(crate) fn color(self) -> Color32 {
+        use multicad_core::model::EtchSide;
+        match self {
+            Self::Weld => Color32::from_rgb(255, 115, 77),
+            Self::Etch(EtchSide::Front) => Color32::from_rgb(84, 224, 205),
+            Self::Etch(EtchSide::Back) => Color32::from_rgb(248, 136, 208),
+        }
+    }
+}
+
+pub struct SheetDxf {
+    pub artwork: Option<(CutoutFace, multicad_core::model::EtchSide)>,
+    pub name: String,
+    pub bytes: Arc<[u8]>,
+}
+
 pub struct Pattern {
+    pub marks: Vec<(Mark, Vec<[f64; 2]>)>,
+    pub files: Vec<Result<SheetDxf, String>>,
     pub name: String,
     pub cut: PlanarContours,
     pub size_mm: [f64; 2],
@@ -40,6 +64,7 @@ pub(crate) enum Show {
     Hidden,
     Visible,
     Sketch(CutoutFace, Channel),
+    SaveDxf(usize),
 }
 
 pub struct Bend {
@@ -116,6 +141,30 @@ impl Workspace {
 
     pub(crate) fn part(&self) -> Option<EntityId> {
         self.view.as_ref().map(|view| view.source.2)
+    }
+
+    pub(crate) fn file(
+        &self,
+        session: &Session,
+        part: EntityId,
+        revision: u64,
+        index: usize,
+    ) -> Result<&SheetDxf, String> {
+        let view = self
+            .view
+            .as_ref()
+            .filter(|v| {
+                v.source == (session.document().id(), revision, part)
+                    && session.revision() == revision
+            })
+            .ok_or("The sheet changed. Reopen the flat pattern.")?;
+        view.result
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|p| p.files.get(index))
+            .ok_or("The sheet file is no longer available")?
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     pub(crate) fn begin_pick(&mut self, channel: Channel) -> Result<(), String> {
@@ -273,11 +322,67 @@ impl Workspace {
                             pattern.bends.len(),
                             pattern.drills.len()
                         ));
-                        ui.horizontal(|ui| {
+                        use multicad_core::model::EtchSide;
+                        ui.horizontal_wrapped(|ui| {
                             ui.colored_label(CUT, crate::localization::text("Cut contours"));
                             ui.colored_label(BEND, crate::localization::text("Bend lines"));
                             ui.colored_label(DRILL, crate::localization::text("Drill centers"));
+                            for (mark, label) in [
+                                (Mark::Weld, "Welded edges"),
+                                (Mark::Etch(EtchSide::Front), "Etch front"),
+                                (Mark::Etch(EtchSide::Back), "Etch back"),
+                            ] {
+                                if pattern.marks.iter().any(|(m, _)| *m == mark) {
+                                    ui.colored_label(
+                                        mark.color(),
+                                        crate::localization::text(label),
+                                    );
+                                }
+                            }
                         });
+                        let mut save = None;
+                        ui.horizontal_wrapped(|ui| {
+                            for (i, file) in pattern.files.iter().enumerate() {
+                                match file {
+                                    Err(reason) => {
+                                        ui.colored_label(Color32::LIGHT_RED, reason);
+                                    }
+                                    Ok(file) => {
+                                        let label = match file.artwork {
+                                            None => crate::localization::text("Flat pattern DXF")
+                                                .to_owned(),
+                                            Some((face, side)) => {
+                                                let side = crate::localization::text(match side {
+                                                    EtchSide::Front => "Etch front",
+                                                    EtchSide::Back => "Etch back",
+                                                });
+                                                match face {
+                                                    CutoutFace::Base => {
+                                                        crate::localization::localized_format!(
+                                                            "{side} · base DXF",
+                                                            "{side} · Basis-DXF"
+                                                        )
+                                                    }
+                                                    CutoutFace::Flange { index } => {
+                                                        crate::localization::localized_format!(
+                                                            "{side} · flange {} DXF",
+                                                            "{side} · Flansch {} DXF",
+                                                            index + 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        };
+                                        if ui.button(label).on_hover_text(&file.name).clicked() {
+                                            save = Some(i);
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                        if let Some(i) = save {
+                            return Show::SaveDxf(i);
+                        }
                         let point = paint(
                             ui,
                             pattern,
@@ -486,6 +591,7 @@ impl Pattern {
                 ));
             }
         }
+        let mut labels: Vec<egui::Pos2> = Vec::new();
         for bend in &self.bends {
             let [a, b] = bend.line.map(&project);
             painter.extend(egui::Shape::dashed_line(
@@ -494,13 +600,30 @@ impl Pattern {
                 6.,
                 4.,
             ));
+            // Stagger the two lines of a tight jog even when zoomed out.
+            let center = [0.5, 0.35, 0.65, 0.2, 0.8]
+                .into_iter()
+                .map(|t| a.lerp(b, t))
+                .find(|at| labels.iter().all(|other| other.distance(*at) > 21.));
+            let Some(center) = center else { continue };
+            labels.push(center);
+            painter.circle_filled(center, 9., Color32::from_rgb(19, 26, 35));
             painter.text(
-                a.lerp(b, 0.5) - egui::vec2(0., 4.),
-                Align2::CENTER_BOTTOM,
+                center,
+                Align2::CENTER_CENTER,
                 bend.order + 1,
                 egui::FontId::proportional(12.),
                 BEND,
             );
+        }
+        for (mark, points) in &self.marks {
+            let path: Vec<_> = points.iter().copied().map(&project).collect();
+            let stroke = Stroke::new(if *mark == Mark::Weld { 3. } else { 1.6 }, mark.color());
+            if *mark == Mark::Etch(multicad_core::model::EtchSide::Back) {
+                painter.extend(egui::Shape::dashed_line(&path, stroke, 4., 3.));
+            } else {
+                painter.add(egui::Shape::line(path, stroke));
+            }
         }
         for center in &self.drills {
             let p = project(*center);

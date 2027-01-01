@@ -127,6 +127,8 @@ fn tray(f: &Fixture) -> SheetDefinition {
         k_factor: None,
         flanges: vec![bend(0, side.clone(), 20.), bend(2, side, 20.)],
         cutouts: vec![],
+        welds: vec![],
+        etchings: vec![],
         fasteners: vec![],
     }
 }
@@ -450,6 +452,64 @@ fn hems_jogs_corners_reliefs_and_cutouts_keep_their_intent() {
 }
 
 #[test]
+fn s_bend_preserves_the_specified_straight_when_radius_changes_and_relief_is_cut() {
+    let mut f = fixture(0.5);
+    let mut sheet = tray(&f);
+    sheet.flanges.clear();
+    let request = SheetRequest::new("Sliding cover", sheet);
+    let p = model::prepare_sheet(&f.s, f.s.revision(), actor(), &request).unwrap();
+    f.s.commit(p.prepared).unwrap();
+    let mut sheet = request.sheet.clone();
+    for radius in [1.5, 3.] {
+        sheet.flanges = vec![Flange {
+            kind: FlangeKind::SBend {
+                angle: angle(45.),
+                straight: length(1.),
+                reference: model::FlangeReference::Edge,
+            },
+            inside_radius: Some(length(radius)),
+            start_inset: Some(length(3.)),
+            end_inset: Some(length(4.)),
+            relief: Some(Relief {
+                width: length(2.),
+                depth: length(5.),
+            }),
+            ..bend(0, angle(90.), 15.)
+        }];
+        apply(&mut f, request.feature, &sheet);
+        let rec = record(&f.s);
+        assert_eq!(rec.solid_count, 1);
+        assert_eq!(rec.bends.len(), 2);
+        near(rec.bends[1].zone_mm[0] - rec.bends[0].zone_mm[1], 1.);
+        let offset = (2. * radius + 2.) * (1. - std::f64::consts::FRAC_1_SQRT_2)
+            + std::f64::consts::FRAC_1_SQRT_2;
+        near(bounds(&f.s, request.body).max[2], 2. + offset);
+        let area = 6000. - 2. * 2. * 5. + 93. * (PI / 2. * (radius + 1.) + 1. + 15.);
+        near(rec.flat_area_mm2, area);
+        near(rec.volume_mm3, area * 2.);
+    }
+    let mut bytes = Vec::new();
+    project_file::write(
+        &ProjectFile::new(f.s.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(
+        model::read_sheet(&opened, request.feature).unwrap().flanges,
+        sheet.flanges
+    );
+}
+
+#[test]
 fn positioned_sketch_flange_tracks_its_authored_line_in_fold_and_flat() {
     use multicad_core::{
         constraint_sketch::source::Source,
@@ -533,6 +593,27 @@ fn positioned_sketch_flange_tracks_its_authored_line_in_fold_and_flat() {
             near(p[1], root_y + allowance / 2.);
         }
     }
+
+    // S bends start at the sketch line and return parallel to the sheet.
+    sheet.flanges = vec![Flange {
+        kind: FlangeKind::SBend {
+            angle: angle(45.),
+            straight: length(1.),
+            reference,
+        },
+        ..bend(0, angle(45.), 20.)
+    }];
+    apply(&mut f, request.feature, &sheet);
+    let folded = compile(&f.s);
+    let guide = &folded.sheet_flange_guides(f.s.document())[&request.body][0];
+    assert_eq!(guide.reference, reference);
+    near(guide.span_mm[0][1], 35.);
+    near(guide.leg[1][1], guide.leg[0][1]);
+    let flat = folded.unfold(f.s.document(), request.body).unwrap();
+    near(
+        flat.cut.bounds_mm().unwrap()[1][1],
+        35. + allowance + 1. + 20.,
+    );
 
     sheet.flanges = vec![flange(FlangePosition::Center, -90.)];
     apply(&mut f, request.feature, &sheet);

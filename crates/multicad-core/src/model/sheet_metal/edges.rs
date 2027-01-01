@@ -67,6 +67,10 @@ pub struct FlangeGuide {
     /// Each bend: the section point halfway round it and its signed angle
     /// in degrees (positive toward the material side).
     pub bends: Vec<([f64; 2], f64)>,
+    /// Tangent-to-tangent distance between opposite bends.
+    pub straight_mm: Option<f64>,
+    /// Width and depth at each inset end.
+    pub relief_mm: Option<[f64; 2]>,
     pub leg_mm: f64,
     pub inside_radius_mm: f64,
     pub direction: BendDirection,
@@ -112,6 +116,8 @@ impl FlangeGuide {
             section: section.points,
             leg: section.leg,
             bends: section.bends,
+            straight_mm: flange.jog_web_mm(),
+            relief_mm: flange.relief_mm,
             leg_mm: flange.leg_mm,
             inside_radius_mm: flange.inside_radius_mm,
             direction: flange.direction,
@@ -120,6 +126,12 @@ impl FlangeGuide {
     }
     pub fn width_mm(&self) -> f64 {
         norm(sub(self.span_mm[1], self.span_mm[0]))
+    }
+
+    /// Distance between matching faces of the base and parallel return.
+    pub fn offset_mm(&self) -> Option<f64> {
+        self.straight_mm?;
+        Some((self.leg[0][1] - self.section.first()?[1]).abs())
     }
 }
 
@@ -525,6 +537,8 @@ pub fn review_flanges(
     let bare = SheetDefinition {
         flanges: vec![],
         cutouts: vec![],
+        welds: vec![],
+        etchings: vec![],
         fasteners: vec![],
         ..sheet.clone()
     };

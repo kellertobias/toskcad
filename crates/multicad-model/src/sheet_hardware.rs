@@ -14,7 +14,9 @@ use multicad_kernel::{
 use multicad_precision::PortableMath as _;
 use std::collections::BTreeMap;
 
+mod captive;
 mod clearance;
+pub(crate) use captive::check_seats;
 mod rust;
 #[cfg(test)]
 mod tests;
@@ -143,6 +145,19 @@ pub(crate) fn build(
         let surface = add(base, n, surface_offset);
         let rear = add(base, n, back_offset);
         let solid = match (&pattern.preset, h.item) {
+            (ResolvedPreset::Captive(c), _) => captive::build(
+                *c,
+                &rust::Mount {
+                    frame,
+                    surface,
+                    rear,
+                    out,
+                },
+                id,
+                policy,
+                backend,
+            )
+            .map_err(m)?,
             (
                 ResolvedPreset::Screw {
                     thread,
@@ -253,6 +268,7 @@ pub(crate) fn build(
 }
 fn pattern_items(preset: &ResolvedPreset) -> Vec<HardwareItem> {
     match preset {
+        ResolvedPreset::Captive(c) => vec![c.item.item()],
         ResolvedPreset::Screw { washers, nut, .. } => {
             let mut out = vec![HardwareItem::Screw];
             if *washers {
@@ -283,7 +299,9 @@ pub struct HardwareRecord {
     pub source: String,
     /// Measured: the number of separate solids in the hardware Part.
     pub quantity: usize,
-    /// Receiving hole diameter cut into the sheet.
+    /// Captive hardware includes the installation and nominal envelope.
+    pub captive: Option<model::ResolvedCaptive>,
+    /// Receiving hole diameter cut into the sheet. Zero for welded studs.
     pub hole_mm: f64,
     /// Compatibility findings: stack length, sheet thickness range, or
     /// hardware that intersects the sheet.
@@ -389,8 +407,8 @@ impl Model {
                             })
                     {
                         // Every flat-sheet piece seats outside the stock.
-                        // Only the screw shaft enters it, inside the retained
-                        // circular through-opening in the forming layout.
+                        // Captive shanks match their own holes by construction.
+                        // A screw shaft must fit its retained clearance hole.
                         matches!(&pattern.preset, ResolvedPreset::Screw { thread, .. }
                             if h.item == HardwareItem::Screw && thread.data().diameter > pattern.preset.hole_mm())
                     } else {
@@ -440,6 +458,10 @@ impl Model {
                 designation,
                 source,
                 quantity,
+                captive: match &pattern.preset {
+                    ResolvedPreset::Captive(c) => Some(*c),
+                    _ => None,
+                },
                 hole_mm: pattern.preset.hole_mm(),
                 findings,
             });

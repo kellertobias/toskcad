@@ -76,6 +76,23 @@ impl Backend {
                     let published = Arc::get_mut(&mut published)
                         .expect("publication is not shared before return");
                     published.set_sheet_faces(model.sheet_authoring_faces(document));
+                    use multicad_ui::sheet_pattern::Mark;
+                    let mut marks = Vec::new();
+                    for (part, paths) in model.sheet_weld_paths(document) {
+                        marks.extend(
+                            paths
+                                .into_iter()
+                                .map(|path| (part, Mark::Weld, path.world_mm)),
+                        );
+                    }
+                    for (part, paths) in model.sheet_etch_strokes(document) {
+                        marks.extend(
+                            paths
+                                .into_iter()
+                                .map(|path| (part, Mark::Etch(path.side), path.world_mm)),
+                        );
+                    }
+                    published.set_sheet_marks(marks);
                     published.set_sheet_flange_guides(model.sheet_flange_guides(document));
                     published.set_sheet_cut_previews(
                         snapshot

@@ -171,6 +171,8 @@ fn a_sheet_part_placed_by_an_assembly_keeps_its_records_and_flat_pattern() {
             k_factor: None,
             flanges: vec![],
             cutouts: vec![],
+            welds: vec![],
+            etchings: vec![],
             fasteners: vec![MountingPattern {
                 preset: HardwarePreset::Screw {
                     thread: Thread::M3,

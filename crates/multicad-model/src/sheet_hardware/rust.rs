@@ -101,6 +101,9 @@ pub(super) fn append_pieces(
     let back = out.map(|c| -c);
     let geometry = |e: multicad_kernel::GeometryError| e.to_string();
     let piece = match (preset, item) {
+        (ResolvedPreset::Captive(c), _) => {
+            super::captive::build(*c, &mount, feature, policy, GeometryBackend::Rust)?
+        }
         (
             ResolvedPreset::Screw {
                 thread,

@@ -112,7 +112,60 @@ impl sheet_pattern::Backend for Backend {
 }
 
 fn to_pattern(pattern: multicad_model::DevelopedPattern) -> Pattern {
+    use multicad_core::exchange::{LengthUnit, filename_token};
+    use multicad_model::export::sheet_dxf::{SheetDxfLayers, encode_developed, encode_etch_faces};
+    use sheet_pattern::{Mark, SheetDxf};
+    let stem = filename_token(&pattern.name);
+    let mut files = vec![
+        encode_developed(
+            &pattern,
+            LengthUnit::Millimeter,
+            &SheetDxfLayers::default(),
+            Compiler::default().policy.linear_tolerance_mm,
+        )
+        .map(|bytes| SheetDxf {
+            artwork: None,
+            name: format!("{stem}-flat.dxf"),
+            bytes: bytes.into(),
+        }),
+    ];
+    if !pattern.etchings.is_empty() {
+        match encode_etch_faces(&pattern) {
+            Ok(faces) => {
+                for (face, side, bytes) in faces {
+                    let artwork = Some((face, side));
+                    let face = match face {
+                        model::CutoutFace::Base => "base".into(),
+                        model::CutoutFace::Flange { index } => format!("flange-{}", index + 1),
+                    };
+                    let side = match side {
+                        model::EtchSide::Front => "front",
+                        model::EtchSide::Back => "back",
+                    };
+                    files.push(Ok(SheetDxf {
+                        artwork,
+                        name: format!("{stem}-laser-{face}-{side}.dxf"),
+                        bytes: bytes.into(),
+                    }));
+                }
+            }
+            Err(e) => files.push(Err(e)),
+        }
+    }
+    let marks = pattern
+        .welds
+        .into_iter()
+        .map(|w| (Mark::Weld, w.flat_mm.to_vec()))
+        .chain(
+            pattern
+                .etchings
+                .into_iter()
+                .map(|e| (Mark::Etch(e.side), e.flat_mm)),
+        )
+        .collect();
     Pattern {
+        files,
+        marks,
         name: pattern.name,
         cut: pattern.cut,
         size_mm: pattern.size_mm,
@@ -243,6 +296,10 @@ mod tests {
             )
             .unwrap();
         let expected = to_pattern(exported.pattern);
+        assert_eq!(
+            expected.files[0].as_ref().unwrap().bytes.as_ref(),
+            exported.bytes
+        );
         assert_eq!(pattern.cut, expected.cut);
         assert_eq!(pattern.drills, expected.drills);
         for (bend, expected) in pattern.bends.iter().zip(expected.bends) {

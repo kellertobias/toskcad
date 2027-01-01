@@ -387,6 +387,20 @@ struct WebEdge {
     overhang: [f64; 2],
 }
 
+pub(crate) fn relieved_outline(layout: &SheetLayout) -> Result<PlanarLoop, String> {
+    let mut edges = Vec::new();
+    for web in folded_web(layout)? {
+        edges.extend(
+            web.points
+                .windows(2)
+                .map(|p| PlanarEdge::Line { a: p[0], b: p[1] }),
+        );
+    }
+    let mut wire = PlanarLoop { outer: true, edges };
+    wire.normalize_winding();
+    Ok(wire)
+}
+
 /// The folded web outline. A relief as wide as its inset reaches the corner;
 /// at a right-angled corner its inward side then runs along the neighboring
 /// edge, which the web loses for the relief depth. A neighboring flange keeps

@@ -6285,3 +6285,48 @@ These contents can only be included at their original coordinates.	Diese Inhalte
 Reading the project to include…	Einzufügendes Projekt wird gelesen …
 Cancelled	Abgebrochen
 Checking the editable copy…	Bearbeitbare Kopie wird geprüft …
+Welds & etching	Schweißen & Gravur
+Welded edges	Schweißkanten
+Add a flange to mark a welded edge.	Erst einen Flansch hinzufügen, dann Schweißkanten markieren.
+Start and end follow the bend around the sides. The tip is the free edge.	Anfang und Ende folgen seitlich der Biegung. Die freie Kante liegt gegenüber der Biegelinie.
+Free edge	Freie Kante
+Laser etching	Lasergravur
+Choose a sketch and its marked sides. Front faces the thickness direction. Back is the base face.	Skizze und Seiten wählen. Die Vorderseite liegt in Richtung der Blechdicke, die Rückseite auf der Grundfläche.
+Draw a sketch on the sheet first. Open strokes are allowed.	Erst eine Skizze auf dem Blech erstellen. Offene Linien sind möglich.
+Back side	Rückseite
+These marks leave the solid unchanged. Open Fold/Unfold to review the paths.	Die Markierungen verändern den Körper nicht. Pfade über Falten/Abwickeln prüfen.
+Etch front	Gravur vorn
+Etch back	Gravur hinten
+Flat pattern DXF	Abwicklung als DXF
+Export sheet DXF	Blech-DXF exportieren
+Socket-head screw	Zylinderschraube
+Hex standoff	Sechskant-Abstandhalter
+Threaded stud	Gewindebolzen
+Spacer stud	Abstandsbolzen
+Threaded nut	Gewindemutter
+Spot weld	Punktschweißen
+Press fit	Einpressen
+Rivet	Nieten
+Add pattern	Muster hinzufügen
+Mounting side	Montageseite
+Edit catalogue inserts via MCP	Katalogeinsätze über MCP bearbeiten
+Across flats	Schlüsselweite
+Attachment	Befestigungsart
+Body diameter	Körperdurchmesser
+Shoulder height	Bundhöhe
+Spacer height	Abstandshöhe
+Nut height	Mutternhöhe
+Thread length	Gewindelänge
+Custom clearance hole	Eigene Durchgangsbohrung
+Welded studs leave the sheet intact.	Schweißbolzen benötigen keine Bohrung.
+Rear collar height	Höhe des Schließkopfs
+Nominal shape. Check dimensions and sheet thickness against the supplier's data.	Vereinfachte Form. Maße und Blechdicke mit den Herstellerangaben abgleichen.
+Width of the hexagonal body	Breite des Sechskantkörpers
+Height above the sheet	Höhe über dem Blech
+Installed outside diameter	Außendurchmesser nach der Montage
+Exposed length beyond the body	Freie Gewindelänge ab Körper
+Use the supplier's mounting hole diameter	Bohrungsdurchmesser laut Hersteller verwenden
+Set collar on the opposite side, same diameter as body	Schließkopf auf der Gegenseite, gleicher Durchmesser wie der Körper
+Captive fasteners are separate parts. Provide installation drawings with attachment, side and position. Welded studs have no mounting hole.	Unverlierbare Befestigungsteile sind eigene Bauteile. Montagezeichnung mit Befestigungsart, Seite und Position beilegen. Schweißbolzen haben keine Bohrung.
+Weld marks are annotations. Supply a drawing showing the complete weld paths.	Schweißkanten sind Markierungen. Eine Zeichnung mit vollständigen Schweißnähten beilegen.
+Export separate laser artwork for each marked side in its folded face view.	Für jede markierte Seite eine separate Gravuransicht im gefalteten Zustand exportieren.

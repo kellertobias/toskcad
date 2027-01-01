@@ -241,6 +241,7 @@ enum FileAction {
     PrintPackage,
     PrintPlate(EntityId),
     ScheduleCsv,
+    SheetDxf(EntityId, u64, usize),
     ViewportPng,
     ExportFolder,
     ExportArchive,
@@ -652,7 +653,7 @@ impl Application {
                 Command::Modeling(_) | Command::PlantPreset(_) | Command::WoodPreset(_) => {
                     self.current().sketch.model_creation_form_active()
                 }
-                Command::SheetFlange | Command::SheetFasteners => {
+                Command::SheetFlange | Command::SheetMarks | Command::SheetFasteners => {
                     self.current().sketch.model_active()
                 }
                 Command::Drawing(_) => {
@@ -2193,7 +2194,10 @@ impl Application {
                 self.tab = self.workbench_tab(Mode::Model, command);
                 self.message = "Transfer features · choose source geometry and receiving faces in the Inspector".into();
             }
-            Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
+            Command::SheetFlange
+            | Command::SheetMarks
+            | Command::SheetFasteners
+            | Command::SheetView => {
                 if !args.is_empty() {
                     return Err("This Sheet Metal tool takes no command arguments".into());
                 }
@@ -2455,9 +2459,10 @@ impl Application {
             }
             Command::Apply => self.current().editor.can_apply(&self.current().session),
             Command::Discard | Command::Preview => self.current().editor.dirty(),
-            Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
-                self.sheet_action_ready(command).is_ok()
-            }
+            Command::SheetFlange
+            | Command::SheetMarks
+            | Command::SheetFasteners
+            | Command::SheetView => self.sheet_action_ready(command).is_ok(),
             Command::Modeling(_) => {
                 matches!(self.mode, Mode::Sketch | Mode::Model)
                     && !self.current().editor.dirty()
@@ -3439,7 +3444,10 @@ impl Application {
         }
         if matches!(
             command,
-            Command::SheetFlange | Command::SheetFasteners | Command::SheetView
+            Command::SheetFlange
+                | Command::SheetMarks
+                | Command::SheetFasteners
+                | Command::SheetView
         ) && let Err(reason) = self.sheet_action_ready(command)
         {
             return crate::localization::text(&reason).into();

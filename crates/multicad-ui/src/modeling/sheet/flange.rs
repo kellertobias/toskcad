@@ -12,7 +12,7 @@ use multicad_core::{
     constraint_sketch::Dimension,
     document::Document,
     model::{
-        self, BendDirection, Flange, FlangeFoldSide, FlangeGuide, FlangeGuideSection, FlangeKind,
+        self, BendDirection, Flange, FlangeFoldSide, FlangeGuide, FlangeGuideSection,
         FlangePosition, FlangeReference, FlangeReview,
     },
 };
@@ -148,13 +148,7 @@ impl SketchBend {
 }
 
 pub(super) fn is_sketch_bend(flange: &Flange) -> bool {
-    matches!(
-        &flange.kind,
-        FlangeKind::PositionedBend {
-            reference: FlangeReference::SketchLine { .. },
-            ..
-        }
-    )
+    matches!(flange.reference(), FlangeReference::SketchLine { .. })
 }
 
 fn position_label(position: FlangePosition) -> &'static str {
@@ -252,6 +246,7 @@ impl SheetPanel {
 
     pub(super) fn show_sketch_bend(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
+        let review = self.review(document);
         let draft = &mut self.sketch_bend;
         let button = if draft.picking {
             "Cancel line selection"
@@ -289,15 +284,7 @@ impl SheetPanel {
             ui,
             "Left and right follow the directed line. The viewport highlights the side that folds.",
         );
-        if let Some(bend) = &mut draft.row.positioned {
-            changed |= bend.show(ui);
-        }
-        changed |= draft.row.length.show_named(
-            ui,
-            "sheet-sketch-flange-length",
-            text("Leg length"),
-            text("Straight leg beyond the last bend"),
-        );
+        changed |= draft.row.show_fields(ui, document, review.as_ref(), true);
         changed
     }
 
@@ -319,7 +306,7 @@ impl SheetPanel {
         self.rows
             .as_ref()?
             .get(self.selected?)
-            .filter(|row| row.on && row.kind == RowKind::Bend)
+            .filter(|row| row.on && row.kind != RowKind::Hem)
     }
 
     pub(super) fn sketch_flange_index(&self) -> Option<usize> {
@@ -372,15 +359,17 @@ impl SheetPanel {
             ReferenceMode::Edge => self
                 .selected
                 .and_then(|index| self.rows.as_mut()?.get_mut(index))
-                .filter(|row| row.on && row.kind == RowKind::Bend),
+                .filter(|row| row.on && row.kind != RowKind::Hem),
             _ => None,
         };
         let Some(row) = row else {
             return false;
         };
-        let (field, value) = match &mut row.positioned {
-            Some(bend) => (&mut bend.angle, angle),
-            None => (&mut row.angle, angle.abs()),
+        let (field, value) = match (row.kind, &mut row.positioned) {
+            (RowKind::SBend, _) => (&mut row.s_angle, angle.abs().min(90.)),
+            (RowKind::Jog, _) => (&mut row.angle, angle.abs().min(90.)),
+            (_, Some(bend)) => (&mut bend.angle, angle),
+            (_, None) => (&mut row.angle, angle.abs()),
         };
         let mut next = field.clone();
         next.set_exact_literal(value, "deg");
@@ -404,6 +393,12 @@ impl SheetPanel {
             return;
         };
         let schematic = if let Some(guide) = self.selected_bend_guide(review) {
+            if let (Some(straight), Some(offset)) = (guide.straight_mm, guide.offset_mm()) {
+                ui.small(crate::localization::localized_format!(
+                    "Straight {straight:.3} mm · offset {offset:.3} mm",
+                    "Gerade {straight:.3} mm · Versatz {offset:.3} mm"
+                ));
+            }
             folded_section(
                 &guide.section,
                 guide.leg,

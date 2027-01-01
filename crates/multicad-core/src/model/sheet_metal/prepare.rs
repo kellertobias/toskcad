@@ -230,6 +230,7 @@ pub fn prepare_sheet_fasteners(
     revision(session, expected_revision)?;
     let document = session.document();
     let mut sheet = read_sheet(document, feature)?;
+    let previous = resolve_sheet(document, session.parameters(), &sheet).ok();
     sheet.fasteners = patterns.to_vec();
     resolve_sheet(document, session.parameters(), &sheet)?;
     let sheet_name = document
@@ -276,10 +277,32 @@ pub fn prepare_sheet_fasteners(
     let resolved = resolve_sheet(&candidate, &parameters, &sheet)?;
     let mut hardware = vec![];
     for (pattern, item) in wanted {
+        let (designation, _) = resolved.patterns[pattern as usize].preset.identity(item);
+        let name = format!("{sheet_name} {designation}");
         if let Some((_, _, f, part)) = existing
             .iter()
             .find(|(p, i, ..)| *p == pattern && *i == item)
         {
+            // Reflect an edited installation in generated tree labels, leaving
+            // both feature and part names alone if the user renamed them.
+            if let Some(old) = previous
+                .as_ref()
+                .and_then(|s| s.patterns.get(pattern as usize))
+            {
+                let old_name = format!("{sheet_name} {}", old.preset.identity(item).0);
+                if old_name != name {
+                    for (id, suffix) in [(*part, ""), (*f, " feature")] {
+                        if let Some(entity) = document
+                            .get(id)
+                            .filter(|e| e.name == format!("{old_name}{suffix}"))
+                        {
+                            let mut updated = entity.clone();
+                            updated.name = format!("{name}{suffix}");
+                            edits.push(Mutation::Replace(updated));
+                        }
+                    }
+                }
+            }
             hardware.push((
                 pattern,
                 item,
@@ -300,8 +323,6 @@ pub fn prepare_sheet_fasteners(
             pattern,
             item,
         };
-        let (designation, _) = resolved.patterns[pattern as usize].preset.identity(item);
-        let name = format!("{sheet_name} {designation}");
         let mut f = Entity::new(
             format!("{name} feature"),
             EntityData::Feature {

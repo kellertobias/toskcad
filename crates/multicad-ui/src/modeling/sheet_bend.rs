@@ -21,6 +21,7 @@ pub(super) struct ViewportBend {
     pub fold: Point,
     pub normal: Point,
     pub angle_degrees: f64,
+    pub limit_degrees: f64,
     pub bend_start: Point,
     pub free_end: Point,
 }
@@ -114,6 +115,7 @@ impl Dial {
 
 struct BendDrag {
     dial: Dial,
+    limit_degrees: f64,
     previous_pointer_angle: f64,
     angle: f64,
     displayed_angle: f64,
@@ -129,7 +131,7 @@ impl BendDrag {
         if delta == 0. {
             return None;
         }
-        self.angle = (self.angle + delta).clamp(-180., 180.);
+        self.angle = (self.angle + delta).clamp(-self.limit_degrees, self.limit_degrees);
         let rounded = (self.angle * 10.).round() / 10.;
         // A flat sheet has no bend. Keep its nearest valid sample on the
         // crossed side while the dial travels smoothly through zero.
@@ -234,6 +236,7 @@ impl BendInteraction {
         {
             self.drag = Some(BendDrag {
                 dial,
+                limit_degrees: bend.limit_degrees,
                 previous_pointer_angle,
                 angle: bend.angle_degrees,
                 displayed_angle: bend.angle_degrees,
@@ -267,8 +270,8 @@ impl BendInteraction {
         }
         let painter = crate::viewport::overlay_painter(ui, input.rect);
         paint_fold_reference(&painter, input.camera, input.rect, bend.span, bend.fold);
-        if let Some(path) = (0..=72)
-            .map(|i| dial.project(dial.point(f64::from(i * 5 - 180), radius)))
+        if let Some(path) = (-36..=36)
+            .map(|i| dial.project(dial.point(f64::from(i) * bend.limit_degrees / 36., radius)))
             .collect::<Option<Vec<_>>>()
         {
             painter.add(egui::Shape::line(path, Stroke::new(1.25, COLOR)));
@@ -367,6 +370,7 @@ mod tests {
         let point = |angle| dial.project(dial.point(angle, dial.radius())).unwrap();
         let mut drag = BendDrag {
             dial,
+            limit_degrees: 180.,
             previous_pointer_angle: dial.pointer_angle(point(60.)).unwrap(),
             angle: 60.,
             displayed_angle: 60.,
@@ -377,5 +381,7 @@ mod tests {
         assert_eq!(drag.advance(point(-40.)), Some(-40.));
         assert_eq!(drag.advance(point(0.)).unwrap().abs(), 0.1);
         assert_eq!(drag.advance(point(35.)), Some(35.));
+        drag.limit_degrees = 90.;
+        assert_eq!(drag.advance(point(115.)), Some(90.));
     }
 }

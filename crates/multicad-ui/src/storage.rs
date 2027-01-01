@@ -178,6 +178,10 @@ pub enum FileRequest {
     ReadHeightMap(PathBuf),
     ReadImage(PathBuf),
     ReadMesh(PathBuf),
+    WriteSheetDxf {
+        path: PathBuf,
+        bytes: std::sync::Arc<[u8]>,
+    },
     WriteViewportPng {
         path: PathBuf,
         image: eframe::egui::ColorImage,
@@ -196,6 +200,7 @@ pub enum FileResult {
     Included(Result<Box<IncludedFile>, String>),
     ImportedPreferences(Result<crate::preferences::Preferences, String>),
     ExportedPreferences(Result<(), String>),
+    SheetDxf(Result<(), String>),
     ViewportPng(Result<(), String>),
     ProjectReference(Result<Box<multicad_core::symbols::SymbolPrepared>, String>),
     HeightMap(Result<multicad_core::model::SurfaceStructurePattern, String>),
@@ -214,6 +219,15 @@ pub struct FileWorker {
     sender: Option<SyncSender<(u64, FileRequest)>>,
     receiver: Receiver<FileReply>,
     next: u64,
+}
+fn write_sheet_dxf(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file =
+        tempfile::NamedTempFile::new_in(path.parent().ok_or(std::io::ErrorKind::InvalidInput)?)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(path).map_err(|e| e.error)?;
+    Ok(())
 }
 impl FileWorker {
     pub fn new(mut storage: Box<dyn DocumentStorage>) -> Result<Self, String> {
@@ -271,6 +285,9 @@ impl FileWorker {
                         FileRequest::ReadHeightMap(path) => {
                             FileResult::HeightMap(crate::surface_height_map::read(&path))
                         }
+                        FileRequest::WriteSheetDxf { path, bytes } => FileResult::SheetDxf(
+                            write_sheet_dxf(&path, &bytes).map_err(|e| e.to_string()),
+                        ),
                         FileRequest::WriteViewportPng { path, image } => FileResult::ViewportPng(
                             crate::preview_capture::write_png(&path, &image),
                         ),

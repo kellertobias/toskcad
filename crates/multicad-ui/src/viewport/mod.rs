@@ -37,4 +37,4 @@ mod visibility;
 pub use visibility::VisibilityFilter;
 pub(crate) use visibility::source_visible;
 mod welds;
-pub(crate) use welds::ViewportWelds;
+pub(crate) use welds::{ViewportWelds, paint_sheet_marks};

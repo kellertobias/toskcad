@@ -1094,20 +1094,51 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         capabilities.insert(super::SHEET_PLACEMENT_CAPABILITY.into());
     }
     if saved_feature_matches(document, |type_id, data| {
+        type_id == super::SHEET_TYPE && data.get("etchings").is_some()
+    }) {
+        capabilities.insert(super::SHEET_ETCH_CAPABILITY.into());
+    }
+    for (kind, capability) in [
+        ("positioned_bend", super::SHEET_POSITIONED_BEND_CAPABILITY),
+        ("s_bend", super::SHEET_S_BEND_CAPABILITY),
+    ] {
+        if saved_feature_matches(document, |type_id, data| {
+            type_id == super::SHEET_TYPE
+                && data
+                    .get("flanges")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|flanges| {
+                        flanges.iter().any(|flange| {
+                            flange
+                                .pointer("/kind/kind")
+                                .and_then(serde_json::Value::as_str)
+                                == Some(kind)
+                        })
+                    })
+        }) {
+            capabilities.insert(capability.into());
+        }
+    }
+    if saved_feature_matches(document, |type_id, data| {
+        type_id == super::SHEET_TYPE && data.get("welds").is_some()
+    }) {
+        capabilities.insert(super::SHEET_WELD_CAPABILITY.into());
+    }
+    if saved_feature_matches(document, |type_id, data| {
         type_id == super::SHEET_TYPE
             && data
-                .get("flanges")
+                .get("fasteners")
                 .and_then(serde_json::Value::as_array)
-                .is_some_and(|flanges| {
-                    flanges.iter().any(|flange| {
-                        flange
-                            .pointer("/kind/kind")
+                .is_some_and(|patterns| {
+                    patterns.iter().any(|pattern| {
+                        pattern
+                            .pointer("/preset/kind")
                             .and_then(serde_json::Value::as_str)
-                            == Some("positioned_bend")
+                            == Some("captive")
                     })
                 })
     }) {
-        capabilities.insert(super::SHEET_POSITIONED_BEND_CAPABILITY.into());
+        capabilities.insert(super::CAPTIVE_HARDWARE_CAPABILITY.into());
     }
     fn has_face_grip(value: &serde_json::Value) -> bool {
         match value {

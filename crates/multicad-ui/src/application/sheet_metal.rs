@@ -32,7 +32,7 @@ impl Application {
         })
         .ok_or("Select one sheet-metal part in the model tree or viewport")?;
         match command {
-            Command::SheetFlange | Command::SheetFasteners => {
+            Command::SheetFlange | Command::SheetMarks | Command::SheetFasteners => {
                 if !project.sketch.modeling_available() {
                     return Err("Finish the active Model tool first".into());
                 }
@@ -82,6 +82,16 @@ impl Application {
                 self.message = crate::localization::localized_format!(
                     "Add flange · choose a bend line in the viewport or switch to Sheet edge",
                     "Flansch hinzufügen · Biegelinie in der Ansicht wählen oder zu Blechkante wechseln"
+                );
+            }
+            Command::SheetMarks => {
+                p.sketch
+                    .begin_sheet_marks(&p.session, &p.resources, part, channel)?;
+                p.sheet_pattern.close();
+                self.active_tool = Some((self.active, command));
+                self.message = crate::localization::localized_format!(
+                    "Mark a welded edge or choose a sketch for laser etching",
+                    "Schweißkante markieren oder Skizze für die Lasergravur wählen"
                 );
             }
             Command::SheetFasteners => {
@@ -211,6 +221,21 @@ impl Application {
         let result = p.sheet_pattern.show(ui, &p.session, &p.scene);
         let folded = !p.sheet_pattern.active();
         match result {
+            crate::sheet_pattern::Show::SaveDxf(index) => {
+                let revision = p.session.revision();
+                let local = p.local_id;
+                if self.file_busy() || self.file_action.is_some() || self.file_picker.is_none() {
+                    self.message = "The file picker is unavailable or busy".into();
+                    self.message_error = true;
+                } else {
+                    self.file_action = Some(FileAction::SheetDxf(part, revision, index));
+                    self.file_document = Some(local);
+                    self.file_path.clear();
+                    self.picker_started = false;
+                    self.replacement = None;
+                }
+                true
+            }
             crate::sheet_pattern::Show::Sketch(face, channel) => {
                 p.sheet_pattern.set_authoring(true);
                 p.sketch.set_developed_pattern(p.sheet_pattern.backdrop());

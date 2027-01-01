@@ -41,13 +41,13 @@ fn apply_sketch(session: &mut Session, id: EntityId, source: &Source) {
         .unwrap();
 }
 
-fn cut(
+fn draw_attached(
     session: &mut Session,
     model: &Model,
     part: EntityId,
     face: CutoutFace,
     draw: impl FnOnce(&mut Source, &dyn Fn([f64; 2]) -> [f64; 2]),
-) -> (EntityId, EntityId) {
+) -> EntityId {
     let producer = model.snapshot().body_sources[&part];
     let frames = model.sheet_authoring_faces(session.document());
     let frame = frames
@@ -104,8 +104,20 @@ fn cut(
     session.commit(created.prepared).unwrap();
     let mut source = source(session, id);
     draw(&mut source, &to_sketch);
-    let region = sketch_regions::extract(&source).regions[0].intent();
     apply_sketch(session, id, &source);
+    id
+}
+
+fn cut(
+    session: &mut Session,
+    model: &Model,
+    part: EntityId,
+    face: CutoutFace,
+    draw: impl FnOnce(&mut Source, &dyn Fn([f64; 2]) -> [f64; 2]),
+) -> (EntityId, EntityId) {
+    let producer = model.snapshot().body_sources[&part];
+    let id = draw_attached(session, model, part, face, draw);
+    let region = sketch_regions::extract(&source(session, id)).regions[0].intent();
     let feature = EntityId::new();
     let request = SheetProfileCutDefinition {
         output: BodyOutput { body: part },
@@ -659,4 +671,86 @@ fn rust_rebuilds_live_sketch_cuts_on_folded_and_developed_c_channel_faces() {
         evaluate(&session).unfold(session.document(), part).unwrap(),
         actual
     );
+}
+
+#[test]
+fn laser_etch_on_folded_flange_tracks_edited_text_and_keeps_weld_layer_separate() {
+    use multicad_core::{
+        constraint_sketch::text::{SketchText, TextStyle},
+        model::{EtchSide, SheetEtching, SheetWeld, WeldEdge},
+    };
+    use multicad_model::export::sheet_dxf::{encode_developed, encode_etch_faces};
+    let mut session = Session::new(
+        project_file::read(
+            &mut include_bytes!("../../../examples/front-panel.tcd").as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document,
+    )
+    .unwrap();
+    let part = session
+        .document()
+        .entities()
+        .find(|e| e.name == "Front panel sheet")
+        .unwrap()
+        .id;
+    let forming = model::sheet_feature(session.document(), part).unwrap();
+    let compiler = Compiler::default();
+    let mut cache = EvaluationCache::default();
+    let mut compile = |s: &Session| {
+        compiler
+            .compile_cached(&mut cache, s.document(), s.revision(), None)
+            .unwrap()
+    };
+    let initial = compile(&session);
+    let face = CutoutFace::Flange { index: 0 };
+    let sketch = draw_attached(&mut session, &initial, part, face, |source, uv| {
+        source.sketch.texts.push(SketchText {
+            id: EntityId::new(),
+            style: TextStyle::new("A", 3., uv([45., 22.])),
+        });
+    });
+    let mut sheet = model::read_sheet(session.document(), forming).unwrap();
+    sheet.etchings.push(SheetEtching {
+        sketch,
+        side: EtchSide::Back,
+    });
+    sheet
+        .welds
+        .push(SheetWeld::new(&sheet.flanges[0], WeldEdge::Tip));
+    let prepared =
+        model::prepare_sheet_edit(&session, session.revision(), actor(), forming, &sheet).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let marked = compile(&session);
+    let pattern = marked.unfold(session.document(), part).unwrap();
+    assert!(!pattern.etchings.is_empty());
+    assert!(pattern.etchings.iter().all(|s| s.face == face));
+    let bytes =
+        encode_developed(&pattern, LengthUnit::Millimeter, &Default::default(), 1e-6).unwrap();
+    let drawing = ::dxf::Drawing::load(&mut bytes.as_slice()).unwrap();
+    assert_eq!(
+        drawing
+            .entities()
+            .filter(|e| e.common.layer == "WELD")
+            .count(),
+        1
+    );
+    let files = encode_etch_faces(&pattern).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!((files[0].0, files[0].1), (face, EtchSide::Back));
+    let artwork = ::dxf::Drawing::load(&mut files[0].2.as_slice()).unwrap();
+    assert!(
+        artwork
+            .entities()
+            .all(|e| matches!(e.common.layer.as_str(), "ETCH_BACK" | "REFERENCE"))
+    );
+    let mut updated = source(&session, sketch);
+    updated.sketch.texts[0].style.text = "B".into();
+    apply_sketch(&mut session, sketch, &updated);
+    let after = compile(&session).unfold(session.document(), part).unwrap();
+    assert_eq!(pattern.cut, after.cut);
+    assert_ne!(pattern.etchings, after.etchings);
 }

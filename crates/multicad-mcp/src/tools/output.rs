@@ -73,6 +73,16 @@ pub(super) fn publish(
     ensure_directory(host, directory)?;
     let mut staged = tempfile::NamedTempFile::new_in(directory).map_err(io_error)?;
     staged.write_all(bytes).map_err(io_error)?;
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"))
+        && std::fs::read(staged.path()).map_err(io_error)? != bytes
+    {
+        return Err(ToolError::new(
+            "export_failed",
+            "DXF readback differs from the evaluated output",
+        ));
+    }
     let call = call.call.clone();
     with(host, move |target| {
         call.check()?;

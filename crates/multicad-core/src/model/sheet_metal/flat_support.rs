@@ -48,6 +48,8 @@ pub fn flat_sheet_source(
 ) -> Result<SheetDefinition, DocumentError> {
     let mut definition = read_sheet(document, sheet)?;
     definition.flanges.clear();
+    definition.etchings.clear();
+    definition.welds.clear();
     definition
         .cutouts
         .retain(|cut| cut.face == CutoutFace::Base);
