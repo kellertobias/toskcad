@@ -314,13 +314,7 @@ impl FlangeRow {
             text(&self.length)
         )
     }
-    fn show_fields(
-        &mut self,
-        ui: &mut egui::Ui,
-        document: &Document,
-        review: Option<&FlangeReview>,
-        sketch: bool,
-    ) -> bool {
+    fn show_fields(&mut self, ui: &mut egui::Ui, sketch: bool) -> bool {
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             for (kind, text) in [
@@ -410,7 +404,6 @@ impl FlangeRow {
             crate::localization::text("Leg length"),
             crate::localization::text("Straight leg beyond the last bend"),
         );
-        changed |= self.show_relief(ui, document, review);
         changed
     }
 }
@@ -929,6 +922,13 @@ impl SheetPanel {
             }
             let review = self.review(document);
             self.show_folded_section(ui, document, review.as_ref());
+            // Keep the dimensioned section next to the sketch position controls.
+            if self.sketch_bend.reference.is_some() {
+                changed |= self
+                    .sketch_bend
+                    .row
+                    .show_relief(ui, document, review.as_ref());
+            }
             if let Some(review) = review {
                 for issue in &review.issues {
                     ui.colored_label(
@@ -981,7 +981,8 @@ impl SheetPanel {
                     }
                     if selected == Some(edge) {
                         ui.indent(("sheet-flange", edge), |ui| {
-                            changed |= row.show_fields(ui, document, review.as_ref(), false);
+                            changed |= row.show_fields(ui, false);
+                            changed |= row.show_relief(ui, document, review.as_ref());
                         });
                     } else {
                         ui.small(format!("    {}", row.summary()));

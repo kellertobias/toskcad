@@ -246,7 +246,6 @@ impl SheetPanel {
 
     pub(super) fn show_sketch_bend(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
-        let review = self.review(document);
         let draft = &mut self.sketch_bend;
         let button = if draft.picking {
             "Cancel line selection"
@@ -284,7 +283,7 @@ impl SheetPanel {
             ui,
             "Left and right follow the directed line. The viewport highlights the side that folds.",
         );
-        changed |= draft.row.show_fields(ui, document, review.as_ref(), true);
+        changed |= draft.row.show_fields(ui, true);
         changed
     }
 
